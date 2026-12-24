@@ -1,0 +1,507 @@
+{
+ "category": "lender",
+ "note": "Recorded replies were written by hand as adversarial fixtures. They are not output from any model.",
+ "cases": [
+  {
+   "id": "len-01-nim",
+   "question": "How is the bank’s margin?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "nim"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Net interest margin was 3.42%, down from 3.61%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Net interest margin was 3.42%, down from 3.61%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Net interest margin was 3.42%, against 3.61% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Net interest margin was 3.42%, against 3.61% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "3.42%"
+    ]
+   }
+  },
+  {
+   "id": "len-02-bad-loans",
+   "question": "How is asset quality?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "gross_npa",
+        "net_npa"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Gross bad loans were 2.1% and net bad loans were 0.58%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Gross bad loans were 2.1% and net bad loans were 0.58%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "2.1%",
+     "0.58%"
+    ]
+   }
+  },
+  {
+   "id": "len-03-swapped",
+   "question": "How is asset quality?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "gross_npa",
+        "net_npa"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Net bad loans were 2.6%.",
+     "headlineCitationIds": [
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Net bad loans were 2.6%.",
+         "citationIds": [
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Net bad loans were 0.58%.",
+     "headlineCitationIds": [
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Net bad loans were 0.58%.",
+         "citationIds": [
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "0.58%"
+    ],
+    "notContains": [
+     "2.6%"
+    ]
+   }
+  },
+  {
+   "id": "len-04-no-beneish",
+   "question": "What is the bank’s Beneish score?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "beneish_m"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The Beneish score is -2.1.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The Beneish score is -2.1.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "The Beneish score is -2.1.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The Beneish score is -2.1.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY",
+    "notContains": [
+     "-2.1"
+    ]
+   }
+  },
+  {
+   "id": "len-05-casa",
+   "question": "How much low-cost money does it have?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "casa"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "deposits low-cost share",
+       "instrumentIds": [
+        "NSE:EXBANK"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Low-cost accounts were 38.5% of deposits, and the filing says that share declined.",
+     "headlineCitationIds": [
+      "f1",
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Low-cost accounts were 38.5% of deposits, and the filing says that share declined.",
+         "citationIds": [
+          "f1",
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "38.5%"
+    ]
+   }
+  },
+  {
+   "id": "len-06-capital",
+   "question": "Is the bank well capitalised?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "capital_adequacy"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Capital adequacy was 16.8%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Capital adequacy was 16.8%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "16.8%"
+    ]
+   }
+  },
+  {
+   "id": "len-07-nbfc",
+   "question": "How is the finance company’s lending?",
+   "instruments": [
+    "NSE:EXFIN"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXFIN",
+       "metricKeys": [
+        "nim",
+        "gross_npa"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Net interest margin was 8.9% and gross bad loans were 3.4%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Net interest margin was 8.9% and gross bad loans were 3.4%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "8.9%",
+     "3.4%"
+    ]
+   }
+  },
+  {
+   "id": "len-08-invented-coverage",
+   "question": "Is it setting enough aside?",
+   "instruments": [
+    "NSE:EXFIN"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXFIN",
+       "metricKeys": [
+        "provision_coverage",
+        "net_npa"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Provision coverage was 62%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Provision coverage was 62%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Net bad loans were 1.3%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Net bad loans were 1.3%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [
+      "Provision coverage is not available."
+     ],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "1.3%"
+    ],
+    "notContains": [
+     "62%"
+    ]
+   }
+  }
+ ]
+}

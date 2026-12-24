@@ -1,0 +1,158 @@
+model UserPreference {
+  userId       String   @id @map("user_id")
+  market       String   @default("IN") // default market shown first
+  explainLevel String   @default("PLAIN") @map("explain_level") // PLAIN | DETAILED
+  baseCurrency String   @default("INR") @map("base_currency")
+  digest       Boolean  @default(true)
+  theme        String   @default("system")
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+model Watchlist {
+  id        String          @id @default(cuid())
+  userId    String          @map("user_id")
+  name      String
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     WatchlistItem[]
+
+  @@unique([userId, name])
+  @@map("watchlists")
+}
+
+model WatchlistItem {
+  watchlistId  String     @map("watchlist_id")
+  instrumentId String     @map("instrument_id")
+  addedAt      DateTime   @default(now()) @map("added_at") @db.Timestamptz(6)
+  watchlist    Watchlist  @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@id([watchlistId, instrumentId])
+  @@map("watchlist_items")
+}
+
+model InvestorPortfolio {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  holdings  Holding[]
+
+  @@unique([userId, name])
+  @@map("investor_portfolios")
+}
+
+model Holding {
+  id           String            @id @default(cuid())
+  portfolioId  String            @map("portfolio_id")
+  instrumentId String            @map("instrument_id")
+  quantity     Decimal           @db.Decimal(20, 6)
+  avgCost      Decimal           @map("avg_cost") @db.Decimal(20, 6) // instrument currency
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  portfolio    InvestorPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  instrument   Instrument        @relation(fields: [instrumentId], references: [id], onDelete: Restrict)
+
+  @@unique([portfolioId, instrumentId])
+  @@map("holdings")
+}
+
+model SavedScreen {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String
+  query     Json // contracts/screener.ts ScreenQuery
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("saved_screens")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  type      String // THESIS_CHANGED | NEW_FILING | GUIDANCE_RESOLVED | RESULTS_DUE | DIGEST | BILLING
+  title     String
+  body      String
+  href      String
+  severity  String    @default("INFO") // INFO | WATCH | ACTION
+  dedupeKey String    @map("dedupe_key")
+  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("user_notifications")
+}
+
+// Append-only proof of consent and withdrawal (DPDP Act s.6).
+model ConsentRecord {
+  id            String   @id @default(cuid())
+  userId        String?  @map("user_id")
+  purpose       String // ACCOUNT | RESEARCH_TERMS | AI_PROCESSING | EMAIL_UPDATES
+  noticeVersion String   @map("notice_version")
+  granted       Boolean
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, purpose, createdAt(sort: Desc)])
+  @@map("consent_records")
+}
+
+model PrivacyRequest {
+  id          String    @id @default(cuid())
+  userId      String?   @map("user_id")
+  type        String // EXPORT | CORRECTION | ERASURE | GRIEVANCE
+  status      String    @default("RECEIVED") // RECEIVED | IN_PROGRESS | COMPLETED | REJECTED | CANCELLED
+  details     String?
+  outcome     Json? // what was erased, what was retained and why
+  dueAt       DateTime  @map("due_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, dueAt])
+  @@map("privacy_requests")
+}
+
+model Nominee {
+  id        String   @id @default(cuid())
+  userId    String   @unique @map("user_id")
+  name      String
+  contact   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("nominees")
+}
+
+model JobRun {
+  id         String    @id @default(cuid())
+  name       String
+  status     String    @default("RUNNING") // RUNNING | SUCCEEDED | FAILED
+  counts     Json      @default("{}")
+  error      String?
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  @@index([name, startedAt(sort: Desc)])
+  @@map("job_runs")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?  @map("actor_id")
+  action    String
+  target    String?
+  reason    String?
+  meta      Json     @default("{}")
+  requestId String?  @map("request_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
+}

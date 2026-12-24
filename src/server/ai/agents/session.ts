@@ -1,0 +1,71 @@
+import type { z } from 'zod';
+import type { InstrumentRef } from '../../../contracts/company.ts';
+import { RUN_CEILING } from '../config.ts';
+import { EvidenceLedger } from '../evidence/ledger.ts';
+import { safeLabel } from '../evidence/untrusted.ts';
+import { composeInstructions, refs, type Prompt } from '../prompts/index.ts';
+import type { AgentResult, PromptRef, RunLimits, RuntimeTool, StepInfo } from '../runtime/port.ts';
+import type { ToolContext } from '../tools/index.ts';
+import type { AiDeps } from '../types.ts';
+
+export type ProgressStage = 'planning' | 'reading' | 'calculating' | 'writing' | 'checking' | 'repairing';
+export interface CopilotInput {
+  /** Whether the question may be sent to an AI provider to search by meaning. */
+  allowEmbedding: boolean;
+  runId: string; userId: string; question: string; depth: 'quick' | 'deep';
+  instruments: InstrumentRef[]; includePortfolio: boolean; reframe: boolean;
+  history: { role: 'user' | 'assistant'; content: string }[];
+  lens: { slug: string; version: number; title: string; body: string } | null;
+  signal: AbortSignal;
+  onProgress(stage: ProgressStage, label: string): void;
+  onStep(step: StepInfo): void;
+}
+
+/** One run's shared state: evidence, money spent, prompts used. */
+export class CopilotSession {
+  readonly ledger = new EvidenceLedger();
+  readonly draft: ToolContext['draft'] = { thesis: null };
+  readonly usage = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
+  readonly promptRefs = new Map<string, PromptRef>();
+  modelId: string | null = null;
+  private readonly deadline: number;
+
+  constructor(readonly input: CopilotInput, readonly deps: AiDeps) {
+    this.deadline = Date.now() + RUN_CEILING[input.depth].timeoutMs;
+    this.ledger.setUserCompanies(input.instruments);
+  }
+
+  get toolContext(): ToolContext {
+    const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep } = this.input;
+    return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, onProgress, onStep };
+  }
+
+  /** Runs one model call or loop inside what is left of the run's budget. */
+  async call<T>(purpose: string, prompts: readonly Prompt[], message: string, output: z.ZodType<T>, limits: RunLimits, extra: { tools?: RuntimeTool[]; withHistory?: boolean; /** Small checks always use the cheap model and never see the lens. */ check?: boolean } = {}): Promise<AgentResult<T>> {
+    const left = RUN_CEILING[this.input.depth].costMicroUsd - this.usage.costMicroUsd;
+    const timeLeft = this.deadline - Date.now();
+    if (left <= 0 || timeLeft < 1000) return { output: null, stop: 'limit', modelId: null, inputTokens: 0, outputTokens: 0, costMicroUsd: 0, error: 'run_budget' };
+    const used = refs(prompts);
+    const lens = extra.check ? null : this.input.lens;
+    if (lens) used.push({ id: `lens:${lens.slug}`, version: String(lens.version) });
+    for (const p of used) this.promptRefs.set(p.id, p);
+    const result = await this.deps.runtime.run({
+      purpose, model: extra.check ? 'quick' : this.input.depth, instructions: composeInstructions(prompts, lens), output, tools: extra.tools,
+      messages: [...(extra.withHistory ? this.input.history : []), { role: 'user', content: message }],
+      limits: { ...limits, maxCostMicroUsd: Math.min(limits.maxCostMicroUsd, left), timeoutMs: Math.min(limits.timeoutMs, timeLeft) },
+      signal: this.input.signal, trace: { runId: this.input.runId, prompts: used }, onStep: this.input.onStep,
+    });
+    this.usage.inputTokens += result.inputTokens;
+    this.usage.outputTokens += result.outputTokens;
+    this.usage.costMicroUsd += result.costMicroUsd;
+    if (!extra.check) this.modelId = result.modelId ?? this.modelId;
+    return result;
+  }
+
+  /** The question plus what the user selected on screen. */
+  brief(): string {
+    const { instruments, question } = this.input;
+    const about = instruments.length ? `Companies the user selected:\n${instruments.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n\n` : '';
+    return `${about}Question:\n${question}`;
+  }
+}

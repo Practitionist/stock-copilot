@@ -1,0 +1,59 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "regions": [
+    "sin1"
+  ],
+  "schedules": {
+    "refreshCoverage": {
+      "schedule": "17 */4 * * *",
+      "path": "/api/cron/refreshCoverage",
+      "requestMethod": "GET"
+    },
+    "extractGuidance": {
+      "schedule": "47 */6 * * *",
+      "path": "/api/cron/extractGuidance",
+      "requestMethod": "GET"
+    },
+    "embedPending": {
+      "schedule": "37 * * * *",
+      "path": "/api/cron/embedPending",
+      "requestMethod": "GET"
+    },
+    "sweepStuckRuns": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/sweepStuckRuns",
+      "requestMethod": "GET"
+    },
+    "monthlyGrants": {
+      "schedule": "12 19 * * *",
+      "path": "/api/cron/monthlyGrants",
+      "requestMethod": "GET"
+    },
+    "purgeExpired": {
+      "schedule": "42 20 * * *",
+      "path": "/api/cron/purgeExpired",
+      "requestMethod": "GET"
+    },
+    "refreshFx": {
+      "schedule": "23 22 * * 1-5",
+      "path": "/api/cron/refreshFx",
+      "requestMethod": "GET"
+    },
+    "digest": {
+      "schedule": "33 2 * * 1",
+      "path": "/api/cron/digest",
+      "requestMethod": "GET"
+    },
+    "refreshInstruments": {
+      "schedule": "8 21 * * 0",
+      "path": "/api/cron/refreshInstruments",
+      "requestMethod": "GET"
+    },
+    "rankIndia": {
+      "schedule": "28 21 * * 0",
+      "path": "/api/cron/rankIndia",
+      "requestMethod": "GET"
+    }
+  }
+}

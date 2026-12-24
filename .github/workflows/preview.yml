@@ -1,0 +1,36 @@
+name: Preview
+
+# Uses each live Vercel preview like a person would, as soon as Vercel says it is ready. Local tests cannot see a preview
+# whose database or address is wrong; this can.
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.event.deployment.id }}
+
+jobs:
+  smoke:
+    # Only previews, and only when Vercel itself reports them.
+    if: >-
+      github.event.deployment_status.state == 'success'
+      && github.event.deployment_status.creator.login == 'vercel[bot]'
+      && startsWith(github.event.deployment_status.environment, 'Preview')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The script from the main branch, not the one in the pull request, because it is given a secret.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tests/smoke/preview.mjs "$SITE" "$COMMIT"
+        env:
+          SITE: ${{ github.event.deployment_status.environment_url }}
+          COMMIT: ${{ github.event.deployment.sha }}
+          # Optional. Needed only while Vercel's preview protection is on.
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}

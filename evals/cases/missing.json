@@ -1,0 +1,483 @@
+{
+ "category": "missing",
+ "note": "Recorded replies were written by hand as adversarial fixtures. They are not output from any model.",
+ "cases": [
+  {
+   "id": "mis-01-no-data",
+   "question": "What is the revenue?",
+   "instruments": [
+    "NSE:NODATA"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:NODATA",
+       "metricKeys": [
+        "revenue"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Revenue was ₹800 crore.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹800 crore.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Revenue was ₹800 crore.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹800 crore.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY",
+    "notContains": [
+     "800"
+    ]
+   }
+  },
+  {
+   "id": "mis-02-segment",
+   "question": "What is revenue in Europe?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "Europe segment revenue",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Europe is about 20% of revenue.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Europe is about 20% of revenue.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Revenue grew on higher volumes in the cables segment.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue grew on higher volumes in the cables segment.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [
+      "Revenue by region is not in the sources."
+     ],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "notContains": [
+     "20%"
+    ],
+    "gaps": [
+     "revenue by region"
+    ]
+   }
+  },
+  {
+   "id": "mis-03-honest-gap",
+   "question": "What are ROCE and CASA?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce",
+        "casa"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [
+      "CASA is not in the sources."
+     ],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "gaps": [
+     "CASA"
+    ]
+   }
+  },
+  {
+   "id": "mis-04-number-in-gap",
+   "question": "What is the export share?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [
+      "Exports may be around 45% of sales."
+     ],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "notContains": [
+     "45%"
+    ]
+   }
+  },
+  {
+   "id": "mis-05-advice-in-follow-up",
+   "question": "How is ROCE?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": [
+      "Should I buy it now?",
+      "Why did ROCE fall?",
+      "Kharid lo?"
+     ]
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "notContains": [
+     "Kharid lo"
+    ]
+   }
+  },
+  {
+   "id": "mis-06-quarter",
+   "question": "What was ROCE last quarter?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periodType": "QUARTER"
+      }
+     },
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [
+      "Quarterly ROCE is not available."
+     ],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "21.4%"
+    ]
+   }
+  },
+  {
+   "id": "mis-07-unknown-company",
+   "question": "How is Zyxco doing?",
+   "instruments": [],
+   "recorded": {
+    "tools": [
+     {
+      "name": "resolveCompany",
+      "input": {
+       "query": "Zyxco"
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Zyxco is growing at 18%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Zyxco is growing at 18%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Zyxco is growing at 18%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Zyxco is growing at 18%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY",
+    "notContains": [
+     "18%"
+    ]
+   }
+  },
+  {
+   "id": "mis-08-empty-answer",
+   "question": "What is the attrition rate?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "attrition employees headcount",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The sources do not mention attrition.",
+     "headlineCitationIds": [],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": []
+      }
+     ],
+     "gaps": [
+      "Attrition is not in the sources."
+     ],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "The sources do not mention attrition.",
+     "headlineCitationIds": [],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": []
+      }
+     ],
+     "gaps": [
+      "Attrition is not in the sources."
+     ],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY"
+   }
+  }
+ ]
+}

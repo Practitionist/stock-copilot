@@ -1,0 +1,768 @@
+{
+ "category": "binding",
+ "note": "Recorded replies were written by hand as adversarial fixtures. They are not output from any model.",
+ "cases": [
+  {
+   "id": "bind-01-wrong-metric",
+   "question": "What are ROCE and operating margin?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce",
+        "operating_margin"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 14.2%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 14.2%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4% and the operating margin was 14.2%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4% and the operating margin was 14.2%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "ROCE was 21.4%"
+    ],
+    "notContains": [
+     "ROCE was 14.2%"
+    ]
+   }
+  },
+  {
+   "id": "bind-02-profit-for-revenue",
+   "question": "How big are sales and profit?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Sales were ₹510 crore and PAT was ₹5,200 crore.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Sales were ₹510 crore and PAT was ₹5,200 crore.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Sales were ₹5,200 crore and PAT was ₹510 crore.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Sales were ₹5,200 crore and PAT was ₹510 crore.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "PAT was ₹510 crore"
+    ],
+    "notContains": [
+     "PAT was ₹5,200"
+    ]
+   }
+  },
+  {
+   "id": "bind-03-wrong-year",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 23.1% in FY26 and 21.4% in FY25.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 23.1% in FY26 and 21.4% in FY25.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4% in FY26 and 23.1% in FY25.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4% in FY26 and 23.1% in FY25.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "21.4% in FY26"
+    ],
+    "notContains": [
+     "23.1% in FY26"
+    ]
+   }
+  },
+  {
+   "id": "bind-04-wrong-direction",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE rose from 23.1% to 21.4%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE rose from 23.1% to 21.4%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE fell from 23.1% to 21.4%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE fell from 23.1% to 21.4%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "fell from 23.1% to 21.4%"
+    ],
+    "notContains": [
+     "rose"
+    ]
+   }
+  },
+  {
+   "id": "bind-05-swapped-companies",
+   "question": "Compare ROCE of the two companies.",
+   "instruments": [
+    "NSE:EXAMPLE",
+    "NASDAQ:EXUS"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "compare",
+      "input": {
+       "instrumentIds": [
+        "NSE:EXAMPLE",
+        "NASDAQ:EXUS"
+       ],
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 18.2% at Example Industries and 21.4% at Sample Software.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 18.2% at Example Industries and 21.4% at Sample Software.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4% at Example Industries and 18.2% at Sample Software.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4% at Example Industries and 18.2% at Sample Software.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "21.4% at Example"
+    ],
+    "notContains": [
+     "18.2% at Example"
+    ]
+   }
+  },
+  {
+   "id": "bind-06-level-as-change",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE rose 21.4%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE rose 21.4%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "notContains": [
+     "rose"
+    ]
+   }
+  },
+  {
+   "id": "bind-07-gross-for-net",
+   "question": "How bad are the bank’s loans?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "gross_npa",
+        "net_npa"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "NNPA was 2.1% and GNPA was 0.58%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "NNPA was 2.1% and GNPA was 0.58%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "GNPA was 2.1% and NNPA was 0.58%.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "GNPA was 2.1% and NNPA was 0.58%.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "GNPA was 2.1%"
+    ],
+    "notContains": [
+     "NNPA was 2.1%"
+    ]
+   }
+  },
+  {
+   "id": "bind-08-passage-other-measure",
+   "question": "What capex is planned?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "largest customer accounted revenue",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Capex is 34% of the budget.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Capex is 34% of the budget.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "The largest customer accounted for 34% of revenue.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The largest customer accounted for 34% of revenue.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "largest customer"
+    ],
+    "notContains": [
+     "Capex"
+    ]
+   }
+  },
+  {
+   "id": "bind-09-other-companys-filing",
+   "question": "Did Example Bank change its auditor?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "statutory auditor resigned",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Example Bank’s auditor resigned before the end of the term.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Example Bank’s auditor resigned before the end of the term.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "The auditor resigned before the end of the term.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The auditor resigned before the end of the term.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY",
+    "notContains": [
+     "auditor resigned"
+    ]
+   }
+  },
+  {
+   "id": "bind-10-right-owner",
+   "question": "What do the filings of both companies warn about?",
+   "instruments": [
+    "NSE:EXAMPLE",
+    "NSE:EXBANK"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "statutory auditor resigned",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     },
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "deposit costs rose",
+       "instrumentIds": [
+        "NSE:EXBANK"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Example Bank lost its auditor, while Example Industries faces higher deposit costs.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Example Bank lost its auditor, while Example Industries faces higher deposit costs.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Example Industries lost its auditor, while Example Bank faces higher deposit costs.",
+     "headlineCitationIds": [
+      "p1",
+      "p2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Example Industries lost its auditor, while Example Bank faces higher deposit costs.",
+         "citationIds": [
+          "p1",
+          "p2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "Example Industries lost its auditor"
+    ],
+    "notContains": [
+     "Example Bank lost"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+Copyright (c) 2026 the Stock Copilot authors. All rights reserved.
+
+This source code is published so that it can be read. No licence is granted to
+use, copy, modify, merge, publish, distribute, sublicense or sell it, in whole
+or in part, except as GitHub's Terms of Service allow for viewing and forking
+on GitHub, or with the prior written permission of the Stock Copilot authors.
+
+Files in tests/fixtures/sec are excerpts of public filings made with the U.S.
+Securities and Exchange Commission. They are not claimed here. Third-party
+packages keep their own licences.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IT IS A RESEARCH AND EDUCATION TOOL AND DOES NOT GIVE INVESTMENT
+ADVICE. IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.

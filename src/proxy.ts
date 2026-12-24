@@ -1,0 +1,35 @@
+import { getSessionCookie } from 'better-auth/cookies';
+import { NextResponse, type NextRequest } from 'next/server';
+import { contentSecurityPolicy } from './server/csp';
+
+const PRIVATE = /^\/(?:welcome|home|ask|theses|screener|compare|watchlists|portfolio|inbox|documents|billing|settings|admin)(?:\/|$)/;
+
+/**
+ * Two things for every page: the content security policy with a fresh nonce, which Next puts on its own scripts, and
+ * a convenience: people with no session cookie go to sign-in before a private page renders. That proves nothing.
+ * Pages call requireUser and API routes use route(), which check the session itself.
+ */
+export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (PRIVATE.test(pathname) && !getSessionCookie(request)) {
+    const login = new URL('/login', request.url);
+    login.searchParams.set('callbackUrl', pathname + search);
+    return NextResponse.redirect(login);
+  }
+  const nonce = btoa(crypto.randomUUID());
+  const policy = contentSecurityPolicy({
+    nonce, development: process.env.NODE_ENV === 'development', sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    https: (request.headers.get('x-forwarded-proto') ?? request.nextUrl.protocol).startsWith('https'),
+  });
+  const headers = new Headers(request.headers);
+  headers.set('x-nonce', nonce);
+  headers.set('content-security-policy', policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set('content-security-policy', policy);
+  return response;
+}
+
+export const config = {
+  // Everything a person can open. API answers have their own policy (next.config.ts); files and workflow callbacks need none.
+  matcher: ['/((?!api/|_next/|\\.well-known/|.*\\.(?:ico|svg|png|jpg|webp|txt|xml|webmanifest|json|js|css|woff2)$).*)'],
+};

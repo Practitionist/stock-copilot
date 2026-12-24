@@ -1,0 +1,47 @@
+import type { AskRequest, CopilotEvent, MessageContent } from '../../contracts/copilot.ts';
+
+export interface ThreadItem { key: string; runId: string | null; content: MessageContent }
+export type AskInput = Omit<AskRequest, 'idempotencyKey' | 'conversationId'>;
+export interface Problem { code: string; message: string }
+/** Until the server has said whether the stopped answer used the allowance. */
+export const STOPPED_NOTE: MessageContent = { type: 'error', message: 'Stopped.', charged: false };
+export interface AskState {
+  items: ThreadItem[];
+  /** The question being worked on. Null when idle. `key` ties events to it. */
+  running: { key: string; input: AskInput; runId: string | null; steps: string[]; reconnecting: boolean } | null;
+  /** The last question that failed before an answer was stored, kept so it can be sent again. */
+  failed: { input: AskInput; problem: Problem } | null;
+  conversationId: string | null;
+}
+type Action =
+  | { type: 'ask'; input: AskInput; key: string; conversationId: string }
+  | { type: 'event'; event: CopilotEvent; key: string }
+  | { type: 'reconnecting' }
+  | { type: 'fail'; problem: Problem }
+  /** Shown at once. What the server says about it replaces the note later. */
+  | { type: 'stopped' }
+  | { type: 'settled'; key: string; runId: string | null; message: MessageContent };
+
+export function reduceAsk(state: AskState, action: Action): AskState {
+  const { running } = state;
+  switch (action.type) {
+    case 'ask':
+      return {
+        ...state, failed: null, conversationId: action.conversationId, running: { key: action.key, input: action.input, runId: null, steps: [], reconnecting: false },
+        items: [...state.items, { key: `${action.key}:q`, runId: null, content: { type: 'question', text: action.input.question, depth: action.input.depth } }],
+      };
+    case 'reconnecting': return running ? { ...state, running: { ...running, reconnecting: true } } : state;
+    case 'fail': return running ? { ...state, running: null, failed: { input: running.input, problem: action.problem } } : state;
+    case 'stopped': return running ? { ...state, running: null, items: [...state.items, { key: `${running.key}:a`, runId: running.runId, content: STOPPED_NOTE }] } : state;
+    case 'settled': return { ...state, items: state.items.map((i) => (i.key === `${action.key}:a` ? { ...i, runId: action.runId, content: action.message } : i)) };
+    case 'event': {
+      const { event } = action;
+      // An event of a question that was stopped must not touch the one asked after it.
+      if (!running || running.key !== action.key) return state;
+      if (event.type === 'started') return { ...state, conversationId: event.conversationId || state.conversationId, running: { ...running, runId: event.runId, reconnecting: false } };
+      if (event.type === 'progress') return running.steps.at(-1) === event.label ? state : { ...state, running: { ...running, reconnecting: false, steps: [...running.steps, event.label] } };
+      if (event.type === 'error') return { ...state, running: null, failed: { input: running.input, problem: { code: event.code, message: event.message } } };
+      return { ...state, running: null, items: [...state.items, { key: `${action.key}:a`, runId: event.runId, content: event.message }] };
+    }
+  }
+}

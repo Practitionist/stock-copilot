@@ -1,0 +1,8 @@
+{
+  "cik": "0001135951",
+  "recordedAt": "2026-12-24",
+  "documents": {
+    "https://data.sec.gov/submissions/CIK0001135951.json": "submissions.json",
+    "https://data.sec.gov/api/xbrl/companyfacts/CIK0001135951.json": "companyfacts.json"
+  }
+}

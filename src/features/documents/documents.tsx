@@ -1,0 +1,134 @@
+'use client';
+import { FileText } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CompanySearch } from '@/components/shell/company-search';
+import { Badge, type BadgeTone } from '@/components/ui/badge';
+import { Button, LinkButton } from '@/components/ui/button';
+import { Dialog, DialogClose } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
+import type { InstrumentRef } from '@/contracts';
+import { errorText, request } from '@/features/copilot/http';
+import { formatDate } from '@/lib/format';
+import { maxMb, sendDocument, type Phase, type UploadConfig } from './send';
+
+const nameOf = (f: File | null) => (f ? f.name.replace(/\.pdf$/i, '').slice(0, 200) : '');
+
+export function UploadForm({ company: initial, config }: { company: InstrumentRef | null; config: UploadConfig }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [company, setCompany] = useState(initial);
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [phase, setPhase] = useState<Phase>({ name: 'idle' });
+  const input = useRef<HTMLInputElement>(null);
+  const abort = useRef<AbortController | null>(null);
+  const busy = phase.name !== 'idle';
+  // Leaving now would lose the file, so the browser asks first.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
+
+  const choose = (f: File | null) => {
+    setError(null);
+    // A name we filled in belongs to the earlier file. One the person typed stays.
+    const typed = title !== '' && title !== nameOf(file);
+    setFile(f);
+    if (!typed) setTitle(nameOf(f));
+    if (!f) return;
+    if (f.size > config.maxBytes) setError(`This file is ${(f.size / 1024 / 1024).toFixed(0)} MB. The limit is ${maxMb(config)} MB.`);
+    else if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') setError('Choose a PDF file.');
+  };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!file) return setError('Choose a PDF file.');
+    if (error || busy) return;
+    abort.current = new AbortController();
+    setPhase({ name: 'sending', percent: 0 });
+    try {
+      await sendDocument({ file, title: title.trim() || nameOf(file), instrumentId: company?.id ?? null }, config, setPhase, abort.current.signal);
+      toast({ title: 'Uploaded and read', description: 'You can ask about it now.' });
+      setFile(null);
+      setTitle('');
+      if (input.current) input.current.value = '';
+      router.refresh();
+    } catch (err) {
+      if (!abort.current.signal.aborted) setError(errorText(err));
+    } finally { setPhase({ name: 'idle' }); }
+  };
+  if (!config.available) return <p className="border-y border-rule py-4 text-ink-soft">Uploads are not switched on for this site yet. Documents you already uploaded stay available below.</p>;
+  return (
+    <form onSubmit={submit} noValidate className="max-w-xl space-y-4">
+      <Field label="Report" hint={`A PDF with text in it, up to ${maxMb(config)} MB and 600 pages. Scanned pages cannot be read yet.`} error={error}>
+        <Input ref={input} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => choose(e.target.files?.[0] ?? null)} className="file:mr-3 file:rounded-sm file:border-0 file:bg-pen-wash file:px-2 file:py-1 file:font-semibold file:text-pen" />
+      </Field>
+      {company
+        ? <p className="flex flex-wrap items-center gap-x-3"><span className="text-ink-soft">Company:</span><strong>{company.name}</strong><Button variant="quiet" size="sm" disabled={busy} onClick={() => setCompany(null)}>Change</Button></p>
+        : <CompanySearch hideLabel={false} label="Company it belongs to" placeholder="Company name or symbol" onSelect={setCompany} />}
+      <Field label="Name" optional><Input maxLength={200} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} placeholder="Annual report 2026" /></Field>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" pending={busy} disabled={!file || error !== null}>Upload</Button>
+        {phase.name === 'sending' ? <Button variant="quiet" onClick={() => abort.current?.abort()}>Stop</Button> : null}
+        {!company && file ? <p className="text-sm text-ink-soft">Without a company we can store it, but answers will not find it.</p> : null}
+      </div>
+      {busy ? (
+        <div>
+          <progress className="h-2 w-full accent-pen" aria-label="Upload progress" max={100} {...(phase.name === 'sending' ? { value: phase.percent } : {})} />
+          <p role="status" className="text-sm text-ink-soft">{phase.name === 'sending' ? (phase.percent < 100 ? 'Sending the file' : 'Sent') : 'Reading the pages. A long report takes up to a minute.'}</p>
+          <p className="text-sm">Keep this tab open until it finishes.</p>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+export interface DocumentRow { id: string; title: string; status: string; error: string | null; uploadedAt: string | null; company: InstrumentRef | null }
+const STATUS: Record<string, { word: string; tone: BadgeTone }> = { INDEXED: { word: 'Ready', tone: 'up' }, FAILED: { word: 'Could not be read', tone: 'down' } };
+
+export function DocumentList({ documents }: { documents: DocumentRow[] }) {
+  return (
+    <ul className="divide-y divide-rule border-y border-rule">
+      {documents.map((d) => {
+        const status = STATUS[d.status] ?? { word: 'Being read', tone: 'neutral' as const };
+        return (
+          <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+            <FileText aria-hidden className="hidden size-5 shrink-0 text-ink-faint sm:block" />
+            <div className="min-w-0 flex-1 basis-64">
+              <p className="flex flex-wrap items-center gap-2"><span className="min-w-0 font-semibold break-words">{d.title}</span><Badge tone={status.tone}>{status.word}</Badge></p>
+              <p className="text-[13px] text-ink-faint">{[d.company?.name ?? 'No company chosen', d.uploadedAt ? `uploaded ${formatDate(d.uploadedAt)}` : null].filter(Boolean).join(' · ')}</p>
+              {d.status === 'FAILED' && d.error ? <p className="text-sm text-ink-soft">{d.error}</p> : null}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {d.status === 'INDEXED' && d.company ? <LinkButton size="sm" variant="secondary" href={`/ask?company=${encodeURIComponent(d.company.id)}`}>Ask about it</LinkButton> : null}
+              <a href={`/api/documents/${encodeURIComponent(d.id)}/file`} className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-pen hover:underline sm:min-h-8">Download<span className="sr-only"> {d.title}</span></a>
+              <DeleteDocument {...d} />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function DeleteDocument({ id, title }: Pick<DocumentRow, 'id' | 'title'>) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const router = useRouter();
+  const toast = useToast();
+  return (
+    <Dialog
+      open={open} onOpenChange={setOpen} title="Delete this document?" description="The file and the text we read from it are removed for good. Saved answers and thesis checks stay, but the quotes they took from it are replaced with “Source deleted”."
+      trigger={<Button variant="quiet" size="sm" aria-label={`Delete ${title}`}>Delete</Button>}
+      footer={<><DialogClose render={<Button variant="secondary" />}>Keep it</DialogClose><Button variant="danger" pending={pending} onClick={async () => {
+        setPending(true);
+        try { await request(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }); setOpen(false); router.refresh(); } catch (e) { toast({ title: 'Not deleted', description: errorText(e), tone: 'error' }); } finally { setPending(false); }
+      }}>Delete</Button></>}
+    ><p className="break-words">{title}</p></Dialog>
+  );
+}

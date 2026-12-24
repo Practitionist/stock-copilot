@@ -1,0 +1,4 @@
+import { getCustomer } from '@/server/admin';
+import { route } from '@/server/lib/route';
+
+export const GET = route({ access: ['business_admin'] }, ({ params }) => getCustomer(params.id));

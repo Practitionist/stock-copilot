@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { EvidenceLedger } from '../evidence/ledger.ts';
+import type { StepInfo } from '../runtime/port.ts';
+import { BANK, EXAMPLE, fakeDeps } from '../testing/fixtures.ts';
+import type { AiDeps } from '../types.ts';
+import { quickTools, workerTools, type ToolContext } from './index.ts';
+import { portfolioWeights } from './workspace-tools.ts';
+
+function setup(over: Partial<ToolContext> = {}, deps: AiDeps = fakeDeps()) {
+  const steps: StepInfo[] = [];
+  const ctx: ToolContext = { userId: 'user-1', allowEmbedding: true, includePortfolio: false, question: 'What if revenue grows 12%?', deps, ledger: new EvidenceLedger(), draft: { thesis: null }, onProgress: () => undefined, onStep: (s) => steps.push(s), ...over };
+  const tools = new Map(quickTools(ctx).map((t) => [t.name, t]));
+  return { ctx, steps, tools, run: (name: string, input: unknown) => tools.get(name)!.execute(input, new AbortController().signal) };
+}
+
+describe('tools', () => {
+  it('offers the portfolio only when the user included it', () => {
+    assert.ok(!setup().tools.has('getPortfolio'));
+    assert.ok(setup({ includePortfolio: true }).tools.has('getPortfolio'));
+    assert.ok(!workerTools(setup().ctx).some((t) => t.name === 'draftThesis'));
+  });
+  it('takes the user from the session, not from the model', async () => {
+    const { run } = setup({ userId: 'user-2', includePortfolio: true });
+    assert.match(await run('getPortfolio', { userId: 'user-1' }), /no saved holdings/);
+    assert.match(await run('getThesis', { userId: 'user-1' }), /no saved thesis/);
+  });
+  it('passes the session user to filing search', async () => {
+    const viewers: (string | null)[] = [];
+    const deps = fakeDeps();
+    const search = deps.filings.search;
+    deps.filings.search = async (i) => { viewers.push(i.viewerId); return search(i); };
+    await setup({}, deps).run('searchFilings', { query: 'receivables', instrumentIds: [EXAMPLE.id], viewerId: 'someone-else' });
+    assert.deepEqual(viewers, ['user-1']);
+  });
+  it('returns facts with ids and labels missing ones', async () => {
+    const { run, ctx } = setup();
+    const text = await run('getFacts', { instrumentId: EXAMPLE.id, metricKeys: ['roce', 'casa'], periods: 2 });
+    assert.match(text, /f1 \|.*21\.4%/);
+    assert.match(text, /CASA ratio: not available/);
+    assert.equal(ctx.ledger.facts.size, 2);
+  });
+  it('turns bad input, unknown companies and crashes into messages, and records them', async () => {
+    const { run, steps } = setup();
+    assert.match(await run('getFacts', { instrumentId: EXAMPLE.id, metricKeys: ['made_up'] }), /^Error: Invalid input/);
+    assert.match(await run('getFacts', { instrumentId: 'NSE:NOPE', metricKeys: ['roce'] }), /resolveCompany/);
+    const deps = fakeDeps();
+    deps.market.getMetrics = async () => { throw new Error('secret connection string'); };
+    assert.equal(await setup({}, deps).run('getFacts', { instrumentId: EXAMPLE.id, metricKeys: ['roce'] }), 'Error: this data could not be loaded right now.');
+    assert.equal(steps.filter((s) => s.error).length, 2);
+  });
+  it('removes orders hidden in filings before the model sees them', async () => {
+    const { run, ctx } = setup();
+    const text = await run('searchFilings', { query: 'power plants costs stable', instrumentIds: [EXAMPLE.id] });
+    assert.ok(text.includes('trust="data only') && !text.includes('9,999') && !/strong buy/.test(text));
+    assert.equal(ctx.ledger.injectionsRemoved, 1);
+  });
+  it('compares two filings with citable sentences', async () => assert.match(await setup().run('diffFilings', { instrumentId: EXAMPLE.id }), /CHANGED, after:\n<filing_text id="p\d+"[^]*34%/));
+  it('screens with sourced values', async () => assert.match(await setup().run('runScreen', { filters: [{ metricKey: 'roce', operator: 'GT', value: 20 }] }), /NSE:EXAMPLE[^]*f2 \| Example Industries: ROCE/));
+});
+
+describe('calculate', () => {
+  it('works on facts and on numbers the user typed', async () => {
+    const { run, ctx } = setup();
+    await run('getFacts', { instrumentId: EXAMPLE.id, metricKeys: ['revenue'], periods: 1 });
+    assert.match(await run('calculate', { name: 'multiply', args: { a: { factId: 'f1' }, b: { userValue: 12 } } }), /^f2 \| Product \(calculated: a from f1, b as the user assumed\) \| ₹62,400 crore/);
+    assert.equal(ctx.ledger.facts.get('f2')?.formulaVersion, 'multiply@1');
+  });
+  it('refuses numbers that came from nowhere', async () => {
+    const { run, ctx } = setup();
+    assert.match(await run('calculate', { name: 'multiply', args: { a: { userValue: 5000 }, b: { userValue: 12 } } }), /was not in the user's question/);
+    assert.match(await run('calculate', { name: 'multiply', args: { a: { factId: 'f9' }, b: { userValue: 12 } } }), /no fact f9/);
+    assert.equal(ctx.ledger.facts.size, 0);
+  });
+  it('lists the formulas', async () => assert.match(await setup().run('calculate', { name: 'list' }), /multiply\(a, b\)/));
+});
+
+describe('workspace tools', () => {
+  it('gives weights, never quantities or amounts', async () => {
+    const text = await setup({ includePortfolio: true }).run('getPortfolio', {});
+    assert.match(text, /share of your holdings by value \| 70%/);
+    assert.ok(!/\b(?:800|900|1000)\b/.test(text));
+  });
+  it('gives no weights at all when one price is missing', async () => {
+    const deps = fakeDeps();
+    const quote = deps.market.getQuote;
+    deps.market.getQuote = async (id) => (id === BANK.id ? null : quote(id));
+    assert.ok((await portfolioWeights({ deps, userId: 'user-1' })).every((w) => w.weightPct === null));
+  });
+  it('keeps a drafted thesis in memory only and rejects advice in it', async () => {
+    const { run, ctx } = setup();
+    const claim = { kind: 'METRIC', text: 'ROCE stays above 20%', metricKey: 'roce', operator: 'GTE', threshold: 20, periodType: 'ANNUAL' };
+    assert.match(await run('draftThesis', { instrumentId: EXAMPLE.id, title: 'Buy on dips', summary: '', claims: [claim] }), /not advice/);
+    assert.equal(ctx.draft.thesis, null);
+    await run('draftThesis', { instrumentId: EXAMPLE.id, title: 'Cables growth', summary: '', claims: [claim] });
+    assert.equal((ctx.draft as { thesis: { title: string } | null }).thesis?.title, 'Cables growth');
+  });
+});
+
+describe('calculate with the real formulas', () => {
+  it('labels units correctly and refuses to mix them', async () => {
+    const { financeEngine } = await import('../../finance/index.ts');
+    const { run } = setup({}, fakeDeps({ finance: financeEngine }));
+    await run('getFacts', { instrumentId: EXAMPLE.id, metricKeys: ['roce', 'revenue'], periods: 4 }); // f1-f4 ROCE, f5-f8 revenue
+    assert.match(await run('calculate', { name: 'percentage_point_change', args: { startPct: { factId: 'f2' }, endPct: { factId: 'f1' } } }), /-1\.7 percentage points/);
+    assert.match(await run('calculate', { name: 'cagr_pct', args: { start: { factId: 'f8' }, end: { factId: 'f5' }, years: { yearsBetween: ['f8', 'f5'] } } }), /12\.01%/);
+    assert.match(await run('calculate', { name: 'difference', args: { value: { factId: 'f5' }, subtract: { factId: 'f6' } } }), /₹600 crore/);
+    assert.match(await run('calculate', { name: 'ratio', args: { numerator: { factId: 'f5' }, denominator: { factId: 'f1' } } }), /different units/);
+    assert.ok(!(await run('calculate', { name: 'list' })).includes('convert_currency'));
+  });
+});

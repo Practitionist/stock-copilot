@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { closeDb } from './auth.support.ts';
+import { clearMarket, makeInstrument, statementItems } from '../fixtures/market/factories.ts';
+import { answerFromRecordings, RECORDED_COMPANIES } from '../../scripts/seed/recorded.ts';
+import { screenQuerySchema } from '@/contracts';
+import { db } from '@/server/db';
+import { env } from '@/server/env';
+import { marketService } from '@/server/market';
+import { ingestMarketData } from '@/server/market/ingest';
+import { resolveProvider } from '@/server/market/providers/router';
+import { setSecFetcher } from '@/server/market/providers/sec/client';
+import { saveStatements } from '@/server/market/statements';
+import { readCompanyList, upsertInstruments } from '@/server/market/company-list';
+
+const INDIAN = ['NSE:INFY', 'NSE:WIPRO', 'NSE:DRREDDY', 'NSE:HDFCBANK'];
+before(async () => {
+  await clearMarket();
+  await upsertInstruments((await readCompanyList('')).filter((r) => [...INDIAN, 'NASDAQ:AMZN'].includes(r.id)));
+  await makeInstrument({ id: 'NYSE:RDY', name: 'DR REDDYS LABORATORIES LTD', cik: '0001135951' });
+  await makeInstrument({ id: 'NYSE:HDB', name: 'HDFC BANK LTD', cik: '0001144967' });
+  await answerFromRecordings(env().DATABASE_URL);
+  for (const id of [...INDIAN, 'NASDAQ:AMZN']) await ingestMarketData(id);
+});
+after(async () => { setSecFetcher(null); await closeDb(); });
+
+const annual = async (id: string, key: string) => (await marketService.getMetrics(id, [key], { periodType: 'ANNUAL' }))[0];
+
+describe('Indian companies from their US annual reports', () => {
+  // Read by hand from the filed 20-F for the year to March 2025, in millions: revenue, net profit, total assets, and the year before.
+  const FILED: [string, string, number[], number[]][] = [
+    ['NSE:INFY', 'USD', [19_277, 3_158, 17_419], [18_562, 3_167, 16_523]],
+    ['NSE:WIPRO', 'INR', [890_884, 131_354, 1_286_520], [897_603, 110_452, 1_152_459]],
+    ['NSE:DRREDDY', 'INR', [325_535, 56_544, 492_989], [279_164, 55_684, 387_518]],
+    ['NSE:HDFCBANK', 'INR', [2_190_128.1, 673_508.3, 48_187_671.1], [1_853_871.2, 622_656.6, 44_118_573]],
+  ];
+  it('match the filed report, in one currency', async () => {
+    for (const [id, currency, now, before_] of FILED) {
+      const lines = await marketService.getStatementLines(id, { limit: 20 });
+      assert.deepEqual([...new Set(lines.map((l) => l.currency))], [currency]);
+      assert.ok(lines.length >= 10);
+      const read = (i: number) => [lines[i].values.revenue, lines[i].values.netIncome, lines[i].values.totalAssets].map((v) => v! / 1e6);
+      assert.deepEqual([lines[0].periodEnd, lines[0].fiscalLabel, read(0), read(1)], ['2025-03-31', 'FY2025', now, before_], id);
+      assert.match(lines[0].provenance.source, /^Annual report filed in the US \(Form 20-F\), (IFRS|US GAAP) accounts/);
+      assert.equal(lines[0].provenance.licence, 'PUBLIC');
+      assert.match(lines[0].provenance.sourceUrl ?? '', /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\//);
+      assert.ok(lines.every((l) => l.values.eps === null && l.values.sharesOutstanding === null));
+      assert.deepEqual(await marketService.getStatementLines(id, { periodType: 'QUARTER' }), []);
+    }
+  });
+  it('give the parts of a sales-to-profit chart, and null where the report has no such line', async () => {
+    const [wipro] = await marketService.getStatementLines('NSE:WIPRO', { limit: 1 });
+    assert.deepEqual([wipro.values.grossProfit, wipro.values.operatingExpenses, wipro.values.ebit].map((v) => v! / 1e6), [273_082, 121_811, 151_271]);
+    assert.deepEqual(wipro.derived, ['operatingExpenses']);
+    const [bank] = await marketService.getStatementLines('NSE:HDFCBANK', { limit: 1 });
+    assert.deepEqual([bank.values.costOfRevenue, bank.values.grossProfit, bank.values.operatingExpenses, bank.values.ebit], [null, null, null, null]);
+  });
+  it('are found first by name, on the Indian listing', async () => {
+    for (const [q, id] of [['infosys', 'NSE:INFY'], ['dr reddy', 'NSE:DRREDDY'], ['hdfc bank', 'NSE:HDFCBANK'], ['wipro', 'NSE:WIPRO']]) {
+      const [first] = await marketService.searchInstruments(q);
+      assert.deepEqual([first.id, first.coverage], [id, true]);
+    }
+    assert.equal((await marketService.searchInstruments('RDY'))[0].id, 'NYSE:RDY');
+  });
+  it('say what the figures are and what is missing', async () => {
+    const bank = (await marketService.getCompany('NSE:HDFCBANK'))!;
+    const gaps = bank.dataGaps.join('\n');
+    for (const text of [/Form 20-F\), prepared under US GAAP/, /share count are not shown/, /merged into HDFC Bank in July 2023/, /year to 2026-03-31 has been filed/]) assert.match(gaps, text);
+    assert.deepEqual([bank.instrument.entityType, bank.instrument.sector], ['BANK', 'Financials']);
+    assert.match((await annual('NSE:HDFCBANK', 'pe')).reason ?? '', /share count/);
+    const unit = (await marketService.getCompany('NYSE:HDB'))!;
+    assert.match(unit.dataGaps.join('\n'), /shown under NSE:HDFCBANK/);
+  });
+  it('give HDFC Bank the lender measures the report supports, and no others', async () => {
+    const at = async (key: string) => Number((await annual('NSE:HDFCBANK', key)).value?.toFixed(2));
+    assert.deepEqual([await at('gross_npa'), await at('casa')], [1.31, 34.75]); // the report states 1.3 percent
+    for (const key of ['nim', 'net_npa', 'capital_adequacy']) assert.deepEqual([(await annual('NSE:HDFCBANK', key)).value, (await annual('NSE:HDFCBANK', key)).status], [null, 'INSUFFICIENT_DATA']);
+    assert.ok((await marketService.getMetrics('NSE:HDFCBANK', ['roce'])).every((m) => m.status === 'NOT_APPLICABLE'));
+  });
+  it('carry the currency of the accounts, which for Infosys is not the share’s', async () => {
+    const [infosys, wipro, margin] = [await annual('NSE:INFY', 'revenue'), await annual('NSE:WIPRO', 'revenue'), await annual('NSE:INFY', 'operating_margin')];
+    assert.deepEqual([infosys.value, infosys.currency, infosys.status], [19_277_000_000, 'USD', 'OK']);
+    assert.deepEqual([wipro.value, wipro.currency], [890_884_000_000, 'INR']);
+    assert.equal(margin.currency, null);
+    const company = (await marketService.getCompany('NSE:INFY'))!;
+    assert.equal(company.instrument.currency, 'INR');
+    assert.match(company.dataGaps.join('\n'), /reports in US dollars, so amounts are shown in US dollars/);
+  });
+  it('are not ranked against rupee amounts in the screener', async () => {
+    const { rows, missingData } = await marketService.runScreen(screenQuerySchema.parse({ country: 'IN', sort: { metricKey: 'revenue', direction: 'desc' } }));
+    assert.deepEqual(rows.map((r) => r.instrument.id), ['NSE:HDFCBANK', 'NSE:WIPRO', 'NSE:DRREDDY', 'NSE:INFY']);
+    assert.deepEqual([rows[3].values.revenue, missingData], [null, 1]);
+    assert.match(rows[3].reasons?.revenue ?? '', /US dollars/);
+  });
+  it('add nothing the second time', async () => {
+    const again = await ingestMarketData('NSE:HDFCBANK');
+    assert.deepEqual([again.statementsAdded, again.statementsCorrected, again.newFilingIds], [0, 0, []]);
+  });
+});
+
+describe('statement lines', () => {
+  it('count only fiscal years for a company that also reports the last twelve months', async () => {
+    const ends = (await marketService.getStatementLines('NASDAQ:AMZN', { limit: 20 })).map((l) => l.periodEnd.slice(5));
+    assert.deepEqual([...new Set(ends)], ['12-31']);
+  });
+  it('are empty for an unknown company and hide fixture rows from production', async () => {
+    assert.deepEqual(await marketService.getStatementLines('NSE:NOPE'), []);
+    const { id } = await makeInstrument();
+    await saveStatements(id, 'fixture', 'TEST', [{ basis: 'CONSOLIDATED', periodType: 'ANNUAL', periodEnd: '2025-12-31', fiscalLabel: 'FY2025', currency: 'USD', items: statementItems(), source: 'fixture', sourceUrl: null, filedAt: null, filingRef: null }]);
+    assert.equal((await marketService.getStatementLines(id)).length, 1);
+  });
+});
+
+it('a US listing keeps its own figures, and a US unit of an Indian company has none', async () => {
+  const provider = async (id: string) => resolveProvider('statements', await db.instrument.findUniqueOrThrow({ where: { id } })).provider?.id ?? null;
+  assert.deepEqual([await provider('NASDAQ:AMZN'), await provider('NYSE:RDY'), await provider('NSE:DRREDDY')], ['sec-edgar', null, 'sec-edgar']);
+  assert.equal(RECORDED_COMPANIES.length, 12);
+});

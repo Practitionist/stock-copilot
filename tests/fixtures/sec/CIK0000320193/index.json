@@ -1,0 +1,10 @@
+{
+  "cik": "0000320193",
+  "recordedAt": "2026-12-24",
+  "documents": {
+    "https://data.sec.gov/submissions/CIK0000320193.json": "submissions.json",
+    "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json": "companyfacts.json",
+    "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm": "2026-09-26-10-K-excerpt.htm",
+    "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm": "2025-09-27-10-K-excerpt.htm"
+  }
+}

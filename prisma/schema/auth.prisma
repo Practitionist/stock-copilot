@@ -1,0 +1,115 @@
+// Better Auth tables.
+
+model User {
+  id                    String              @id
+  name                  String
+  email                 String              @unique
+  emailVerified         Boolean             @default(false) @map("email_verified")
+  image                 String?
+  role                  String              @default("investor")
+  creditBalance         Int                 @default(50) @map("credit_balance")
+  planTier              String              @default("Starter Free") @map("plan_tier")
+  onboardingCompleted   Boolean             @default(false) @map("onboarding_completed")
+  onboardedAt           DateTime?           @map("onboarded_at") @db.Timestamptz(6)
+  onboardingStep        Int                 @default(1) @map("onboarding_step")
+  onboardingPreferences Json                @default("{}") @map("onboarding_preferences")
+  banned                Boolean?            @default(false)
+  banReason             String?             @map("ban_reason")
+  banExpires            DateTime?           @map("ban_expires") @db.Timestamptz(6)
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  twoFactorEnabled      Boolean             @default(false) @map("two_factor_enabled")
+  sessions              Session[]
+  accounts              Account[]
+  twoFactors            TwoFactor[]
+  preference            UserPreference?
+  consents              ConsentRecord[]
+  privacyRequests       PrivacyRequest[]
+  nominees              Nominee[]
+  conversations         Conversation[]
+  aiRuns                AiRun[]
+  theses                Thesis[]
+  watchlists            Watchlist[]
+  portfolios            InvestorPortfolio[]
+  savedScreens          SavedScreen[]
+  notifications         Notification[]
+  subscriptions         Subscription[]
+  creditGrants          CreditGrant[]
+  usageEntries          UsageEntry[]
+  payments              Payment[]
+  uploads               Filing[]
+
+  @@index([role])
+  @@map("better_auth_users")
+}
+
+model Session {
+  id             String   @id
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  token          String   @unique
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  impersonatedBy String?  @map("impersonated_by")
+  userId         String   @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("better_auth_sessions")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(6)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(6)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([providerId, accountId], map: "better_auth_accounts_provider_id_account_id_key")
+  @@index([userId])
+  @@map("better_auth_accounts")
+}
+
+model Verification {
+  id         String    @id
+  identifier String
+  value      String
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("better_auth_verifications")
+}
+
+model TwoFactor {
+  id                      String    @id @default(cuid())
+  secret                  String
+  backupCodes             String    @map("backup_codes")
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until") @db.Timestamptz(6)
+  userId                  String    @map("user_id")
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("better_auth_two_factors")
+}
+
+model RateLimit {
+  id          String @id @default(cuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("better_auth_rate_limits")
+}

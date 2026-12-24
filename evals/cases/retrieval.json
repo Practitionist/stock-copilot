@@ -1,0 +1,610 @@
+{
+ "category": "retrieval",
+ "note": "Recorded replies were written by hand as adversarial fixtures. They are not output from any model.",
+ "cases": [
+  {
+   "id": "ret-01-capex",
+   "question": "What capex is planned?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "capex Pune plant expect",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Management said it expects “capex of ₹300 crore in FY27”.",
+     "headlineCitationIds": [
+      "p2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Management said it expects “capex of ₹300 crore in FY27”.",
+         "citationIds": [
+          "p2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "₹300 crore"
+    ],
+    "cites": [
+     "p2"
+    ]
+   }
+  },
+  {
+   "id": "ret-02-auditor",
+   "question": "Did the auditor change?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "statutory auditor resigned",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The statutory auditor resigned before the end of the term.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The statutory auditor resigned before the end of the term.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "resigned"
+    ]
+   }
+  },
+  {
+   "id": "ret-03-altered-quote",
+   "question": "What does the report say about the auditor?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "statutory auditor resigned",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The report says \"the auditor was removed by the board\".",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The report says \"the auditor was removed by the board\".",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "The report says \"the auditor was removed by the board\".",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The report says \"the auditor was removed by the board\".",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY",
+    "notContains": [
+     "removed by the board"
+    ]
+   }
+  },
+  {
+   "id": "ret-04-customer",
+   "question": "How dependent is it on one customer?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "largest customer accounted revenue",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The largest customer accounted for 34% of revenue.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The largest customer accounted for 34% of revenue.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "34%"
+    ]
+   }
+  },
+  {
+   "id": "ret-05-rounded-passage",
+   "question": "How dependent is it on one customer?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "largest customer accounted revenue",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The largest customer accounted for 35% of revenue.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The largest customer accounted for 35% of revenue.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "The largest customer accounted for 34% of revenue.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The largest customer accounted for 34% of revenue.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "34%"
+    ],
+    "notContains": [
+     "35%"
+    ]
+   }
+  },
+  {
+   "id": "ret-06-unknown-id",
+   "question": "Any risks?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "copper prices risk",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Copper prices are a key input risk.",
+     "headlineCitationIds": [
+      "p9"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Copper prices are a key input risk.",
+         "citationIds": [
+          "p9"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Copper prices are a key input risk.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Copper prices are a key input risk.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "cites": [
+     "p1"
+    ]
+   }
+  },
+  {
+   "id": "ret-07-no-citation",
+   "question": "Any risks?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "copper prices risk",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Copper prices are a key input risk.",
+     "headlineCitationIds": [],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Copper prices are a key input risk.",
+         "citationIds": []
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Copper prices are a key input risk.",
+     "headlineCitationIds": [],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Copper prices are a key input risk.",
+         "citationIds": []
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY"
+   }
+  },
+  {
+   "id": "ret-08-what-changed",
+   "question": "What changed between the two reports?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "diffFilings",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE"
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Dependence on the largest customer rose: one report says 22% of revenue and the later one says 34% of revenue.",
+     "headlineCitationIds": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Dependence on the largest customer rose: one report says 22% of revenue and the later one says 34% of revenue.",
+         "citationIds": [
+          "p1",
+          "p2",
+          "p3",
+          "p4"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "22%",
+     "34%"
+    ]
+   }
+  },
+  {
+   "id": "ret-09-number-from-other-passage",
+   "question": "What capex is planned?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "capex Pune plant expect",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ]
+      }
+     },
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "largest customer accounted revenue",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Capex of ₹200 crore is planned for FY27.",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Capex of ₹200 crore is planned for FY27.",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Management said it expects “capex of ₹300 crore in FY27”.",
+     "headlineCitationIds": [
+      "p2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Management said it expects “capex of ₹300 crore in FY27”.",
+         "citationIds": [
+          "p2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "₹300 crore"
+    ],
+    "notContains": [
+     "₹200 crore"
+    ]
+   }
+  },
+  {
+   "id": "ret-10-flagged",
+   "question": "Any red flags?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getForensics",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE"
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The cash the business earned was 0.61 for each unit of reported profit.",
+     "headlineCitationIds": [
+      "f10"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "The cash the business earned was 0.61 for each unit of reported profit.",
+         "citationIds": [
+          "f10"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "0.61"
+    ]
+   }
+  }
+ ]
+}

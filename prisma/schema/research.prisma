@@ -1,0 +1,249 @@
+enum RunKind {
+  QUICK_ANSWER
+  DEEP_MEMO
+  THESIS_DRAFT
+  THESIS_REVIEW
+  GUIDANCE_EXTRACT
+  FILING_DIFF
+  SCREEN_PARSE
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  VALIDATING
+  SUCCEEDED
+  TRIMMED // some unsupported parts were removed
+  DECLINED // policy gate
+  FAILED
+  CANCELLED
+}
+
+model Conversation {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  title        String
+  instrumentId String?   @map("instrument_id")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages     Message[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String       @map("conversation_id")
+  role           String // user | assistant
+  content        Json // contracts/copilot.ts MessageContent
+  runId          String?      @map("run_id")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+// Audit record of every AI run. userId becomes null when an account is erased but the record must be retained.
+model AiRun {
+  id             String      @id @default(cuid())
+  userId         String?     @map("user_id")
+  kind           RunKind
+  status         RunStatus   @default(QUEUED)
+  instrumentId   String?     @map("instrument_id")
+  conversationId String?     @map("conversation_id")
+  idempotencyKey String?     @unique @map("idempotency_key")
+  input          Json
+  evidence       Json        @default("{}") // facts and passage ids given to the model
+  output         Json?
+  validation     Json?
+  modelId        String?     @map("model_id")
+  promptRefs     Json        @default("[]") @map("prompt_refs") // [{id, version}]
+  inputTokens    Int         @default(0) @map("input_tokens")
+  outputTokens   Int         @default(0) @map("output_tokens")
+  costMicroUsd   Int         @default(0) @map("cost_micro_usd")
+  latencyMs      Int?        @map("latency_ms")
+  error          String?
+  requestId      String?     @map("request_id")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt     DateTime?   @map("finished_at") @db.Timestamptz(6)
+  user           User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  instrument     Instrument? @relation(fields: [instrumentId], references: [id], onDelete: SetNull)
+  steps          AiRunStep[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@map("ai_runs")
+}
+
+model AiRunStep {
+  id           String   @id @default(cuid())
+  runId        String   @map("run_id")
+  ordinal      Int
+  type         String // model | tool | validate | repair | worker
+  name         String
+  input        Json?
+  output       Json?
+  durationMs   Int?     @map("duration_ms")
+  inputTokens  Int?     @map("input_tokens")
+  outputTokens Int?     @map("output_tokens")
+  error        String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  run          AiRun    @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, ordinal])
+  @@map("ai_run_steps")
+}
+
+// Investment lenses, editable in admin. System and safety prompts live in code.
+model Lens {
+  id              String        @id @default(cuid())
+  slug            String        @unique
+  title           String
+  description     String
+  activeVersionId String?       @unique @map("active_version_id")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  versions        LensVersion[]
+
+  @@map("lenses")
+}
+
+enum LensVersionStatus {
+  DRAFT
+  TESTING
+  PASSED
+  FAILED
+}
+
+model LensVersion {
+  id         String            @id @default(cuid())
+  lensId     String            @map("lens_id")
+  version    Int
+  body       String
+  note       String?
+  status     LensVersionStatus @default(DRAFT)
+  evalReport Json?             @map("eval_report")
+  createdBy  String            @map("created_by")
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  lens       Lens              @relation(fields: [lensId], references: [id], onDelete: Cascade)
+
+  @@unique([lensId, version])
+  @@map("lens_versions")
+}
+
+enum ThesisStatus {
+  DRAFT
+  INTACT
+  WATCH
+  BROKEN
+  ARCHIVED
+}
+
+model Thesis {
+  id            String        @id @default(cuid())
+  userId        String        @map("user_id")
+  instrumentId  String        @map("instrument_id")
+  title         String
+  summary       String
+  status        ThesisStatus  @default(DRAFT)
+  lastCheckedAt DateTime?     @map("last_checked_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instrument    Instrument    @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  claims        ThesisClaim[]
+
+  @@index([userId, status])
+  @@index([instrumentId])
+  @@map("theses")
+}
+
+// METRIC claims are checked by code. TEXT claims need an AI read of new filings.
+model ThesisClaim {
+  id         String        @id @default(cuid())
+  thesisId   String        @map("thesis_id")
+  ordinal    Int
+  text       String
+  kind       String // METRIC | TEXT
+  metricKey  String?       @map("metric_key")
+  operator   String? // GTE | LTE | GT | LT
+  threshold  Float?
+  periodType PeriodType?   @map("period_type")
+  status     String        @default("UNCHECKED") // UNCHECKED | HOLDS | WEAKENING | BROKEN | NO_DATA
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  thesis     Thesis        @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  checks     ThesisCheck[]
+
+  @@unique([thesisId, ordinal])
+  @@map("thesis_claims")
+}
+
+model ThesisCheck {
+  id          String      @id @default(cuid())
+  claimId     String      @map("claim_id")
+  triggerKey  String      @map("trigger_key") // filing id or "manual:<ts>"; makes re-checks idempotent
+  result      String // HOLDS | WEAKENING | BROKEN | NO_DATA
+  observed    Float?
+  explanation String
+  evidence    Json        @default("[]") // Citation[]
+  runId       String?     @map("run_id")
+  checkedAt   DateTime    @default(now()) @map("checked_at") @db.Timestamptz(6)
+  claim       ThesisClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@unique([claimId, triggerKey])
+  @@map("thesis_checks")
+}
+
+// Promise tracker: what management said, and what happened.
+model GuidanceItem {
+  id           String     @id @default(cuid())
+  instrumentId String     @map("instrument_id")
+  filingId     String     @map("filing_id")
+  topic        String
+  quote        String // verbatim, verified against the chunk
+  chunkId      String     @map("chunk_id")
+  metricKey    String?    @map("metric_key")
+  targetLow    Float?     @map("target_low")
+  targetHigh   Float?     @map("target_high")
+  targetPeriod String?    @map("target_period")
+  dueDate      DateTime?  @map("due_date") @db.Date
+  status       String     @default("OPEN") // OPEN | MET | MISSED | DROPPED | UNVERIFIABLE
+  resolution   Json?
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  filing       Filing     @relation(fields: [filingId], references: [id], onDelete: Cascade)
+
+  @@index([instrumentId, status])
+  @@map("guidance_items")
+}
+
+// Only usable when policy.canPublishModelPortfolios() is true (SEBI RA registration on file).
+model ModelPortfolio {
+  id           String   @id @default(cuid())
+  title        String
+  methodology  String
+  published    Boolean  @default(false)
+  constituents Json     @default("[]")
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("model_portfolios")
+}
+
+// Public error log: mistakes we found and fixed.
+model Correction {
+  id          String    @id @default(cuid())
+  title       String
+  description String
+  affected    String?
+  occurredAt  DateTime  @map("occurred_at") @db.Timestamptz(6)
+  fixedAt     DateTime? @map("fixed_at") @db.Timestamptz(6)
+  published   Boolean   @default(false)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("corrections")
+}

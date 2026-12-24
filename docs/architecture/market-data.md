@@ -1,0 +1,121 @@
+# Market data
+
+Decision record: [ADR-0002](../adr/ADR-0002-data-licensing-and-provider-port.md).
+
+## The rule
+
+**If we do not have the right to show it, it does not reach production.** This is enforced in code, not by memory.
+
+## The licence gate
+
+Each stored fact has a licence. `visibleLicences()` in `src/server/policy.ts` decides what each environment may show.
+
+| Licence | Meaning | Tests | Development | Production |
+| --- | --- | --- | --- | --- |
+| `PUBLIC` | Government or public-domain source | Yes | Yes | Yes |
+| `COMMERCIAL` | We have a signed licence | Yes | Yes | Yes |
+| `USER` | One user's upload. Shown only to that user | Yes | Yes | Yes |
+| `UNLICENSED` | No right to display | Yes | Yes | **No** |
+| `TEST` | Made-up fixture rows | Yes | **No** | **No** |
+
+The gate works twice. The router will not fetch from a provider whose licence is not allowed here. Reads filter by licence as well, so a row that got in by mistake still cannot be shown.
+
+## The provider port
+
+Every source sits behind one interface, `MarketDataProvider` in `src/server/market/providers/types.ts`. It has an id, a label, a licence, a readiness check and up to six capabilities:
+
+| Capability | Gives |
+| --- | --- |
+| `profile` | Name, sector, entity type, description |
+| `statements` | Versioned statements, and the filings they came from |
+| `filings` | List of filings and their documents |
+| `events` | Results dates, dividends, auditor and management changes |
+| `shareholding` | Promoter, pledge, institutional and public holdings |
+| `bars` | Daily prices |
+
+`resolveProvider(capability, instrument)` in `providers/router.ts` returns the first provider that offers the capability, covers the company, has an allowed licence and is configured. Otherwise it returns a plain-English reason. That reason is what the user reads next to "Not available". See the [routing flowchart](../diagrams/flowcharts.md#provider-routing).
+
+To add a vendor, write one adapter and add it to the registry. Nothing else changes.
+
+## Sources
+
+### SEC EDGAR (US)
+- Company facts, submissions and filing documents from `data.sec.gov` and `www.sec.gov`.
+- Licence `PUBLIC`.
+- At most 8 requests a second per process. The SEC's limit is 10. Bulk jobs run one company at a time so that server instances do not add up past it.
+- Only https to those two hosts is allowed, including after redirects. A 403 stops the job.
+- `SEC_USER_AGENT` identifies us. The SEC asks for a company name and a contact address. Use a shared business mailbox, set in the environment. Never commit a person's email. With the default name, `data.sec.gov` (figures) answers but `www.sec.gov` (report text) refuses with a 403.
+
+### Indian companies, from their US annual reports
+A few Indian companies also trade in the US and file a yearly report there (form 20-F). The SEC publishes those figures, so we can show them without a licence.
+
+| Indian listing | Files as | Rulebook | Currency | Years held |
+| --- | --- | --- | --- | --- |
+| `NSE:INFY` | INFY | IFRS | US dollars only | March 2016 to March 2025 |
+| `NSE:WIPRO` | WIT | IFRS | Rupees | March 2016 to March 2025 |
+| `NSE:DRREDDY` | RDY | IFRS | Rupees | March 2016 to March 2025 |
+| `NSE:HDFCBANK` | HDB | US GAAP | Rupees | March 2014 to March 2025 |
+
+- **The match is a reviewed table**, `providers/sec/india.ts`. Nothing is matched by name. Add a row only after comparing at least six lines for two years with the filed report.
+- **ICICI Bank is left out.** It files a 20-F, but `companyfacts` answers 404 for it.
+- **Figures sit on the Indian listing only.** The US-traded unit (`NYSE:HDB` and so on) points to it.
+- **The source says so:** "Annual report filed in the US (Form 20-F), IFRS accounts". They can differ from the accounts published in India. The company page says this too.
+- **Yearly only.** There are no quarterly figures in this source.
+- **Nothing per share, and no share count.** One US unit can stand for several Indian shares (three for HDFC Bank).
+- **One currency per company.** Rupees are used when the report gives them; the dollar translation beside them is ignored. Infosys gives only dollars. So every amount carries its own currency (`MetricPoint.currency`, `StatementLines.currency`). Always format with that one, never with the share's. The screener does not rank Infosys's dollar amounts against rupee ones and says so. Thesis limits on amounts are in the currency the company reports in.
+- **HDFC Bank:** bad loans are loans 90 days past due, the amount behind the report's own 1.3 percent. Net interest margin, net bad loans and capital adequacy stay empty, because their inputs are not in the structured data. HDFC Ltd merged in on 1 July 2023, and the page warns about comparing across it.
+- **A licensed Indian vendor comes first in the router.** Before switching one on, retire these rows, or the two sources would sit side by side.
+
+**Why March 2026 is missing.** All four companies filed their March 2026 reports between May and July 2026, and the SEC marks them as having structured data. But on 24 December 2026 `companyfacts` held at most one fact from each (the share count on the cover). TSMC and Toyota, which filed in April and June 2026, had the same gap. SAP, which filed in February 2026, did not. So the gap is on the SEC's side, and we do not know its cause. The company page names the missing year. The next ingest picks the figures up if the SEC adds them. The other route is to read the XBRL file attached to each report on `www.sec.gov`. That needs a declared `SEC_USER_AGENT` and is not built.
+
+### Recorded data
+`npm run db:seed -- --recorded` loads twelve companies from `tests/fixtures/sec` without a network: the four above, Apple, Microsoft, NVIDIA, Alphabet, Amazon, Costco, Coca-Cola and JPMorgan Chase. The figures are real but frozen. It takes about 10 seconds, can be repeated, and refuses to write to a production database.
+
+`scripts/record-sec-fixture.ts` refreshes it and warns if trimming changed any figure. Only Apple has report text so far. `www.sec.gov` refuses clients that do not name themselves, so run it with `--text` after setting `SEC_USER_AGENT`.
+
+### Licensed India vendor
+- An adapter exists as a **placeholder**. Its wire format is assumed, because no vendor is connected. Expect to change `providers/india-vendor/schema.ts` when one is.
+- It needs `INDIA_VENDOR_BASE_URL`, `INDIA_VENDOR_API_KEY` and `INDIA_VENDOR_LICENCE_REF`. Without the licence reference it refuses to run.
+
+### User uploads
+- A PDF the user adds. Licence `USER`, visible only to the owner. It gives searchable text, not computed metrics.
+
+### Not allowed
+- **NSE, BSE and Yahoo must not be scraped.** There is no code path to them.
+
+## The company list
+
+`src/server/market/small-list.ts` holds 42 companies typed by hand: the twelve with recorded figures and thirty large Indian names. That is enough to run and test the app.
+
+A full list is private. Set `INSTRUMENT_LIST_SOURCE` to a file path or an https address, and `npm run db:seed` and the weekly `refreshInstruments` job add its rows to ours. If the list is set but cannot be read, the job fails instead of loading less. On Vercel use an address, because a file outside the repository is not deployed.
+
+`scripts/build-company-list.mjs` writes such a file with the US companies from the SEC's public ticker file. Indian listings must come from a licensed source. Never commit a list: exchanges and brokers have terms on theirs.
+
+## Phases
+
+| Phase | Coverage | Blocked by |
+| --- | --- | --- |
+| 1 | Top 500 Indian companies | Licence |
+| 2 | Rest of NSE | Licence |
+| 3 | BSE-only | BSE terms |
+| 4 | US | Nothing. Built first because the data is public |
+
+`Instrument.phase` stores this. US filings prove the pipeline. US **prices** also need a licensed source, so US market value and P/E stay "Not available" until one exists.
+
+## Raw statement lines
+
+`marketService.getStatementLines(id, { periodType, limit })` returns the accounts as reported, newest first, for charts such as sales to profit. Every line is a number or null. `derived` names lines worked out exactly from two reported ones: gross profit, cost of revenue, and `operatingExpenses` (gross profit minus EBIT, so after other operating income). `breaks` names lines whose definition changed, so a chart must not join them to earlier years. Always format amounts with the returned `currency`.
+
+## Freshness and labels
+
+- Each quote is `EOD` or `DELAYED` and shows its date. We never say "live" or "real-time".
+- Statements show the period end and the filing date.
+- Staff see the newest row per source in `/admin/system`.
+- Targets are NFR-DATA-01 and NFR-DATA-02 in [non-functional.md](../requirements/non-functional.md).
+
+## Numbers and currency
+
+- Money is stored in the statement's own currency and in absolute units. Lakh and crore are display formats only.
+- Portfolio totals convert with `FxRate` and show the rate's date. Without a rate there is no total.
+- We store raw and adjusted closes. Splits and bonuses change the adjusted one.
+- An unknown or ambiguous symbol is never guessed.

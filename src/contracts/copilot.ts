@@ -1,0 +1,45 @@
+import { z } from 'zod';
+import { citationSchema } from './common.ts';
+
+export const askRequestSchema = z.object({
+  question: z.string().trim().min(3).max(2000),
+  depth: z.enum(['quick', 'deep']).default('quick'),
+  conversationId: z.string().max(64).optional(),
+  /** Chosen by the browser for a new conversation, so that its address exists before the first reply. */
+  newConversationId: z.string().uuid().optional(),
+  instrumentIds: z.array(z.string().max(40)).max(5).default([]),
+  includePortfolio: z.boolean().default(false),
+  lensSlug: z.string().max(64).optional(),
+  idempotencyKey: z.string().uuid(),
+});
+export type AskRequest = z.infer<typeof askRequestSchema>;
+
+export const answerBlockSchema = z.object({ text: z.string(), citationIds: z.array(z.string()) });
+export const answerSchema = z.object({
+  headline: z.string(), // one-sentence direct answer
+  headlineCitationIds: z.array(z.string()),
+  sections: z.array(z.object({ title: z.string(), blocks: z.array(answerBlockSchema) })),
+  gaps: z.array(z.string()), // what we could not find or removed
+  followUps: z.array(z.string()).max(4),
+});
+export type Answer = z.infer<typeof answerSchema>;
+
+/** Stored in Message.content. */
+export const messageContentSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('question'), text: z.string(), depth: z.enum(['quick', 'deep']) }),
+  z.object({
+    type: z.literal('answer'), answer: answerSchema, citations: z.array(citationSchema),
+    outcome: z.enum(['VERIFIED', 'TRIMMED', 'DECLINED', 'FACTS_ONLY']), charged: z.boolean(), modelLabel: z.string().nullable(), disclosure: z.string(),
+  }),
+  z.object({ type: z.literal('error'), message: z.string(), /** True only for a stopped answer after several free stops in a day. */ charged: z.boolean() }),
+]);
+export type MessageContent = z.infer<typeof messageContentSchema>;
+
+/** Server-sent events from POST /api/copilot. Draft prose is never sent before validation. */
+export const copilotEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('started'), runId: z.string(), conversationId: z.string() }),
+  z.object({ type: z.literal('progress'), stage: z.enum(['planning', 'reading', 'calculating', 'writing', 'checking', 'repairing']), label: z.string() }),
+  z.object({ type: z.literal('done'), runId: z.string(), message: messageContentSchema }),
+  z.object({ type: z.literal('error'), code: z.string(), message: z.string() }),
+]);
+export type CopilotEvent = z.infer<typeof copilotEventSchema>;

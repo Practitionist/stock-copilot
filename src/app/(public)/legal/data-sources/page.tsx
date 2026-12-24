@@ -1,0 +1,24 @@
+import type { Metadata } from 'next';
+import { LegalPage } from '@/components/public/legal-page';
+
+export const metadata: Metadata = { title: 'Data sources' };
+
+export default function DataSourcesPage() {
+  return (
+    <LegalPage title="Data sources">
+      <p>Each figure shows its source and date. We show only data we are allowed to show.</p>
+      <h2>In use</h2>
+      <ul>
+        <li><strong>US company filings and statements:</strong> the Securities and Exchange Commission&rsquo;s EDGAR system, which is public. We are not affiliated with or endorsed by the SEC.</li>
+        <li><strong>A few Indian companies:</strong> Infosys, Wipro, HDFC Bank and Dr. Reddy&rsquo;s also file annual reports in the United States (Form 20-F), and we use those. They follow US or international accounting rules, so they can differ from the accounts published in India.</li>
+        <li><strong>Price charts:</strong> supplied by TradingView, and loaded only when you ask for one. We do not use those prices in our own figures.</li>
+        <li><strong>Your uploads:</strong> documents you add yourself. They are used only for your account.</li>
+      </ul>
+      <h2>Not yet available</h2>
+      <p>We do not yet hold a licence for Indian share prices, or for the accounts of other Indian companies. Until we do, those figures show as &ldquo;Not available&rdquo;. We do not copy data from the NSE, BSE or Yahoo websites.</p>
+      <h2>Prices and calculations</h2>
+      <p>Where prices are shown they are end-of-day or delayed. Calculated figures are our own, from the formulas listed in the methodology, and are not endorsed by the source of the inputs.</p>
+      <p>Company names and trademarks belong to their owners.</p>
+    </LegalPage>
+  );
+}

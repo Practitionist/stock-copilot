@@ -1,0 +1,146 @@
+// QUICK: one quick answer. DEEP: one deep memo.
+enum UsageUnit {
+  QUICK
+  DEEP
+}
+
+model Plan {
+  id            String         @id // free | plus | pro
+  name          String
+  rank          Int
+  quickPerMonth Int            @map("quick_per_month")
+  deepPerMonth  Int            @map("deep_per_month")
+  thesisLimit   Int            @map("thesis_limit")
+  features      Json           @default("[]")
+  active        Boolean        @default(true)
+  prices        PlanPrice[]
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model PlanPrice {
+  id             String         @id @default(cuid())
+  planId         String         @map("plan_id")
+  interval       String // MONTH | YEAR
+  currency       String
+  amountMinor    Int            @map("amount_minor") // GST-inclusive
+  razorpayPlanId String?        @map("razorpay_plan_id")
+  active         Boolean        @default(true)
+  plan           Plan           @relation(fields: [planId], references: [id])
+  subscriptions  Subscription[]
+
+  @@unique([planId, interval, currency])
+  @@map("plan_prices")
+}
+
+model TopupPack {
+  id          String    @id
+  name        String
+  unit        UsageUnit
+  quantity    Int
+  currency    String
+  amountMinor Int       @map("amount_minor")
+  validDays   Int       @default(365) @map("valid_days")
+  active      Boolean   @default(true)
+
+  @@map("topup_packs")
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  PAST_DUE
+  CANCELLED // keeps access until currentPeriodEnd
+  EXPIRED
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  userId             String             @map("user_id")
+  planId             String             @map("plan_id")
+  priceId            String             @map("price_id")
+  status             SubscriptionStatus @default(PENDING)
+  razorpayId         String?            @unique @map("razorpay_id")
+  currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz(6)
+  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan               Plan               @relation(fields: [planId], references: [id])
+  price              PlanPrice          @relation(fields: [priceId], references: [id])
+
+  @@index([userId, status])
+  @@map("subscriptions")
+}
+
+// A bucket of usage. Debits consume the soonest-expiring grant first.
+model CreditGrant {
+  id             String       @id @default(cuid())
+  userId         String       @map("user_id")
+  unit           UsageUnit
+  amount         Int
+  remaining      Int
+  source         String // PLAN | FREE | TOPUP | ADMIN
+  idempotencyKey String       @unique @map("idempotency_key")
+  startsAt       DateTime     @default(now()) @map("starts_at") @db.Timestamptz(6)
+  expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries        UsageEntry[]
+
+  @@index([userId, unit, expiresAt])
+  @@map("credit_grants")
+}
+
+// Append-only. remaining = amount + SUM(delta) for a grant (checked by a nightly job).
+model UsageEntry {
+  id             String      @id @default(cuid())
+  userId         String      @map("user_id")
+  grantId        String      @map("grant_id")
+  delta          Int
+  kind           String // DEBIT | REFUND | EXPIRE | ADJUST
+  runId          String?     @map("run_id")
+  idempotencyKey String      @unique @map("idempotency_key")
+  reason         String?
+  actorId        String?     @map("actor_id")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grant          CreditGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([runId])
+  @@map("usage_entries")
+}
+
+// Financial record: kept when the account is erased (userId becomes null).
+model Payment {
+  id                String   @id @default(cuid())
+  userId            String?  @map("user_id")
+  purpose           String // SUBSCRIPTION | TOPUP
+  refId             String   @map("ref_id") // price id or topup pack id
+  razorpayOrderId   String?  @unique @map("razorpay_order_id")
+  razorpayPaymentId String?  @unique @map("razorpay_payment_id")
+  amountMinor       Int      @map("amount_minor")
+  currency          String
+  status            String   @default("CREATED") // CREATED | CAPTURED | FAILED | REFUNDED | HELD (needs staff) | SUPERSEDED (newer checkout opened)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user              User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("payments")
+}
+
+model WebhookEvent {
+  id          String    @id // provider event id
+  provider    String
+  type        String
+  payload     Json
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  error       String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("webhook_events")
+}

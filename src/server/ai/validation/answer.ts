@@ -1,0 +1,264 @@
+import type { Answer } from '../../../contracts/copilot.ts';
+import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, type BindingCandidate, type Company } from './binding.ts';
+import { findClaimProblems, seriousWords, stem } from './claims.ts';
+import type { Fact } from './factsheet.ts';
+import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
+import {
+  appearsInCitedLabel, extractNumbers, findAdvisoryLanguage, GROUNDING_VALIDATOR_VERSION, matchesFact, normaliseText,
+  type ExtractedNumber,
+} from './grounding.ts';
+
+/**
+ * Validator v5 for a whole Answer. Pure code: no model decides whether a claim is supported.
+ * A block passes only if it cites at least one known id, every number matches a cited fact or
+ * appears with the same value and unit in a cited passage, every quotation is verbatim in a cited
+ * passage, years and fiscal periods are ones the source mentions, and it contains no advice. The headline follows the same rules.
+ *
+ * A number must also sit with the right measure, period, company and direction, and every cited source
+ * must belong to the company the statement is about (see binding.ts). Anything said in words beyond a
+ * cited figure needs a cited passage with those words (see claims.ts). Titles come from a fixed list and
+ * gaps from one template (see uncited.ts). None of this proves that an inference is true.
+ */
+export interface EvidencePassage { id: string; text: string; /** Document title and period. Counts for years only, never for figures. */ about?: string; /** Companies this text may speak for. Undefined = not known, so not checked. */ companyIds?: ReadonlySet<string> }
+export interface EvidenceIndex { facts: ReadonlyMap<string, Fact>; passages: ReadonlyMap<string, EvidencePassage>; /** Company names, so the digits in "3M India" or "360 ONE" are not read as figures. */ names?: ReadonlySet<string>; companies?: ReadonlyMap<string, Company>; subject?: string | null }
+
+export type AnswerIssueKind = 'missing_citation' | 'unknown_citation' | 'unsupported_number' | 'misattributed_number' | 'wrong_company' | 'unsupported_claim' | 'serious_claim' | 'altered_quote' | 'advisory_language' | 'empty';
+export interface AnswerIssue { where: string; kind: AnswerIssueKind; detail: string }
+export interface AnswerValidation { ok: boolean; issues: AnswerIssue[]; validatorVersion: string }
+
+const squash = (s: string) =>
+  normaliseText(s).replace(/[‘’‛′]/g, "'").replace(/[“”„″]/g, '"').replace(/[‐‑‒–—−]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Verbatim apart from whitespace, case and typographic quotes or dashes. */
+export function quoteIsVerbatim(quote: string, source: string): boolean {
+  const q = squash(quote).replace(/^["'.\s…]+|["'\s…]+$/g, '');
+  if (!q) return false;
+  const text = squash(source);
+  for (let at = text.indexOf(q); at !== -1; at = text.indexOf(q, at + 1)) {
+    // "5 crore" must not match inside "15 crore", nor "12" inside "12.5".
+    const before = text.slice(Math.max(0, at - 2), at);
+    const after = text.slice(at + q.length, at + q.length + 2);
+    const splitsStart = /^\d/.test(q) ? /\d[.,]?$/.test(before) : /^\p{L}/u.test(q) && /\p{L}$/u.test(before);
+    const splitsEnd = /\d$/.test(q) ? /^[.,]?\d/.test(after) : /\p{L}$/u.test(q) && /^\p{L}/u.test(after);
+    if (!splitsStart && !splitsEnd) return true;
+  }
+  return false;
+}
+
+const QUOTED = /"([^"]{2,1500})"/g;
+/** Quotations of three or more words. Shorter ones are treated as terms, not quotes. */
+export function quotationsIn(text: string): string[] {
+  const straight = normaliseText(text).replace(/[“”„″]/g, '"');
+  return [...straight.matchAll(QUOTED)].map((m) => m[1]).filter((q) => q.trim().split(/\s+/).length >= 3);
+}
+
+const NEGATIVE = /\b(?:fell|fall(?:s|en|ing)?|declin\w*|decreas\w*|drop\w*|reduc\w*|lower|down|loss(?:es)?|shr[aiu]nk\w*|contract(?:ed|ion)|negative|erosion|slipp\w*)\b/i;
+const POSITIVE = /\b(?:grew|grow\w*|rose|ris(?:e|es|en|ing)|increas\w*|gain\w*|higher|up|improv\w*|expan\w*|positive|jump\w*|surg\w*|climb\w*)\b/i;
+
+function sentenceAround(text: string, from: number, to: number): string {
+  const start = Math.max(text.lastIndexOf('. ', from), text.lastIndexOf('\n', from)) + 1;
+  const dot = text.indexOf('. ', to);
+  return text.slice(start, dot === -1 ? undefined : dot);
+}
+
+/** The sentences or rows where the number has the same value and kind of unit and no contradicting direction. No rounding is allowed. */
+function sentencesWith(n: ExtractedNumber, passage: string): string[] {
+  const text = normaliseText(passage);
+  return extractNumbers(text).filter((p) => {
+    if (p.isPercent !== n.isPercent || p.isMultiple !== n.isMultiple || p.isPoints !== n.isPoints) return false;
+    // A bare "500" in prose never stands in for "₹500" or "500 crore", in either direction.
+    if (p.currency !== n.currency) return false;
+    if ((p.multiplier === 1) !== (n.multiplier === 1)) return false;
+    if (Math.abs(Math.abs(p.value) - Math.abs(n.value)) > 1e-9 * Math.max(1, Math.abs(n.value))) return false;
+    if (n.claimedSign === 0) return true;
+    if (p.claimedSign !== 0) return p.claimedSign === n.claimedSign;
+    const sentence = sentenceAround(text, p.index, p.end);
+    const opposite = n.claimedSign === 1 ? NEGATIVE : POSITIVE;
+    const same = n.claimedSign === 1 ? POSITIVE : NEGATIVE;
+    return !opposite.test(sentence) || same.test(sentence);
+  }).map((p) => passageUnit(text, p.index));
+}
+
+// "twenty percent", "two crore", "doubled": the digit check cannot see these, so they must be in the source words.
+const WORD = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|quarter|third';
+const NUMBER_WORDS = new RegExp(
+  String.raw`\b(?:(?:${WORD})(?:[\s-]+(?:and\s+|a\s+)?(?:${WORD}))*\s+(?:per\s?cent|percent|percentage\s+points?|basis\s+points?|lakhs?|crores?|million|billion|trillion|times|rupees|dollars)|(?:${WORD})[\s-]?fold|doubl(?:ed|ing|es)|tripl(?:ed|ing|es)|quadrupl(?:ed|ing|es)|halv(?:ed|ing|es))\b`,
+  'gi',
+);
+
+/** "5 days" passes the count rule as prose, but in finance it is a value (receivable days). */
+const isDayValue = (n: ExtractedNumber, text: string) => n.context === 'count' && !n.isOrdinal && /^\s+days?\b/i.test(text.slice(n.end));
+
+const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+const MONTH_AFTER = new RegExp(`^(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b`, 'i');
+const MONTH_BEFORE = new RegExp(`\\b${MONTH}\\s+$`, 'i');
+/** The day in "31 March 2025". Null when `n` is not part of a date. True when a cited source has that same day and month. */
+function dateSupported(n: ExtractedNumber, text: string, sources: readonly string[]): boolean | null {
+  if (!/^\d{1,2}$/.test(n.digits) || n.value < 1 || n.value > 31 || n.isPercent || n.currency !== null || n.multiplier !== 1) return null;
+  const month = (MONTH_AFTER.exec(text.slice(n.end)) ?? MONTH_BEFORE.exec(text.slice(0, n.index)))?.[1];
+  if (!month) return null;
+  const either = new RegExp(`(?<!\\d)0?${n.value}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month}|\\b${month}[a-z]*\\.?\\s+0?${n.value}(?!\\d)`, 'i');
+  return sources.some((s) => either.test(s));
+}
+
+const FISCAL = /\bfy\s?'?(20\d\d|\d\d)(?:\s?[-–/]\s?(20\d\d|\d\d))?(?!\d)/gi;
+const fullYear = (s: string) => (s.length === 2 ? 2000 + Number(s) : Number(s));
+const fiscalYears = (text: string) => [...text.matchAll(FISCAL)].map((m) => ({ raw: m[0], year: fullYear(m[2] ?? m[1]) }));
+
+/**
+ * "Capex of ₹200 crore in FY27" is wrong if the source says FY26, even though the amount is right.
+ * A period passes when a cited source names it, or names a date that can belong to it: a year to
+ * March or December 2026 is FY26, and a quarter to September 2026 is FY27 in India and FY26 elsewhere.
+ */
+function unsupportedYears(text: string, sources: readonly string[]): string[] {
+  const named = new Set<number>();
+  const dated = new Set<number>();
+  for (const s of sources) {
+    for (const f of fiscalYears(s)) { named.add(f.year); named.add(f.year - 1); }
+    for (const [, y, end] of s.matchAll(/(?<!\d)(20\d\d|19\d\d)(?:[-–/](\d\d))?(?!\d)/g)) { dated.add(Number(y)); if (end) dated.add(Number(y) + 1); }
+  }
+  const quarterly = sources.some((s) => /\bquarter\b/i.test(s));
+  const fiscal = fiscalYears(text);
+  const exact = new Set(sources.flatMap((s) => fiscalYears(s).map((f) => f.year)));
+  const bad = fiscal.filter(({ year }) => !exact.has(year) && !dated.has(year) && !(quarterly && dated.has(year - 1))).map((f) => f.raw);
+  const withoutFiscal = text.replace(FISCAL, (m) => ' '.repeat(m.length));
+  for (const n of extractNumbers(withoutFiscal)) if (n.context === 'year' && n.digits.length === 4 && !dated.has(n.value) && !named.has(n.value)) bad.push(n.raw);
+  return bad;
+}
+
+function maskNames(text: string, names: ReadonlySet<string> | undefined): string {
+  let masked = text;
+  for (const name of names ?? []) {
+    if (!/\d/.test(name)) continue;
+    // Also the short form people write: "3M" for "3M India Ltd".
+    const short = name.split(' ').slice(0, 2).join(' ');
+    for (const form of [name, short]) if (/\p{L}/u.test(form) && form.length >= 4) masked = masked.replaceAll(form, form.replace(/\d/g, 'N'));
+  }
+  return masked;
+}
+
+export interface CheckedText { where: string; text: string; citationIds: readonly string[]; requireCitation: boolean; /** The section title, which can name the company a block is about. */ title?: string }
+
+export function checkText({ where, text: raw, citationIds, requireCitation, title }: CheckedText, evidence: EvidenceIndex): AnswerIssue[] {
+  const issues: AnswerIssue[] = [];
+  const add = (kind: AnswerIssueKind, detail: string) => issues.push({ where, kind, detail });
+  const text = maskNames(normaliseText(raw), evidence.names);
+  if (!text.trim()) add('empty', 'no text');
+
+  const facts: Fact[] = [];
+  const passages: EvidencePassage[] = [];
+  for (const id of citationIds) {
+    const fact = evidence.facts.get(id);
+    const passage = evidence.passages.get(id);
+    if (fact) facts.push(fact);
+    else if (passage) passages.push(passage);
+    else add('unknown_citation', `cites "${id}", which is not in the evidence`);
+  }
+  if (requireCitation && facts.length + passages.length === 0) add('missing_citation', 'has no valid citation');
+
+  const sources = [...facts.map((f) => f.label), ...passages.map((p) => normaliseText(p.text))];
+  const matched: BindingCandidate[] = [];
+  for (const n of extractNumbers(text)) {
+    if (dateSupported(n, text, sources) === true) continue;
+    if (n.context !== 'value' && !isDayValue(n, text)) continue;
+    if (appearsInCitedLabel(n, text, facts)) continue;
+    const candidate = { n, facts: facts.filter((f) => matchesFact(n, f)), passageSentences: passages.flatMap((p) => sentencesWith(n, p.text).map((s) => ({ text: s, companyIds: p.companyIds }))) };
+    if (candidate.facts.length + candidate.passageSentences.length > 0) matched.push(candidate);
+    else add('unsupported_number', `"${n.raw}" is not in the cited evidence`);
+  }
+  const known = [...evidence.facts.values()];
+  const companies = new Map([...known.flatMap((f) => (f.company ? [[f.company.id, f.company] as const] : [])), ...(evidence.companies ?? [])]);
+  const companiesIn = companyFinder(companies.values());
+  const cited = [...facts.map((f) => ({ id: f.id, companyIds: f.company ? new Set([f.company.id]) : undefined, passage: '' })), ...passages.map((p) => ({ id: p.id, companyIds: p.companyIds, passage: normaliseText(p.text) }))];
+  for (const detail of findCompanyProblems(text, title && normaliseText(title), cited, evidence.subject ?? null, companiesIn, (id) => companies.get(id)?.name ?? id)) add('wrong_company', detail);
+  for (const { n, detail } of findBindingProblems(text, matched, known, companiesIn)) add('misattributed_number', `"${n.raw}" ${detail}`);
+  // Uncited text (gaps, follow-ups) may name a period, for example to say that nothing was found for it.
+  if (facts.length + passages.length > 0) {
+    const dates = [...facts.map((f) => (/(?:19|20)\d\d/.test(f.label) ? f.label : `${f.label} ${f.asOf.slice(0, 10)}`)), ...passages.map((p) => normaliseText(`${p.text} ${p.about ?? ''}`))];
+    for (const y of unsupportedYears(text, dates)) add('unsupported_number', `"${y}" is not a period the cited evidence mentions`);
+  }
+  if (requireCitation && cited.length) {
+    const names = [...(evidence.names ?? []), ...[...companies.values()].map((c) => c.name)];
+    for (const p of findClaimProblems(text.replace(/[“”„″]/g, '"'), { facts, passages: passages.map((p) => normaliseText(`${p.text}\n${p.about ?? ''}`)), names, allFacts: known })) add(p.kind, p.detail);
+  }
+  for (const [words] of text.matchAll(NUMBER_WORDS)) {
+    if (!passages.some((p) => quoteIsVerbatim(words, p.text))) add('unsupported_number', `"${words}" is not in the cited evidence`);
+  }
+  for (const quote of quotationsIn(raw)) {
+    if (!passages.some((p) => quoteIsVerbatim(quote, p.text))) add('altered_quote', `"${quote.slice(0, 80)}" is not word for word in a cited passage`);
+  }
+  for (const label of new Set(findAdvisoryLanguage(text))) add('advisory_language', label);
+  return issues;
+}
+
+export const HEADLINE = 'headline';
+export const blockKey = (section: number, block: number) => `section ${section + 1}, block ${block + 1}`;
+
+export function validateAnswer(answer: Answer, evidence: EvidenceIndex): AnswerValidation {
+  const issues = [
+    ...checkText({ where: HEADLINE, text: answer.headline, citationIds: answer.headlineCitationIds, requireCitation: true }, evidence),
+    ...answer.sections.flatMap((section, s) => section.blocks.flatMap((block, b) =>
+      checkText({ where: blockKey(s, b), text: block.text, citationIds: block.citationIds, requireCitation: true, title: section.title }, evidence))),
+  ];
+  if (!answer.sections.some((s) => s.blocks.length > 0)) issues.push({ where: 'answer', kind: 'empty', detail: 'no blocks' });
+  return { ok: issues.length === 0, issues, validatorVersion: GROUNDING_VALIDATOR_VERSION };
+}
+
+/** Text the reader sees that carries no citation: titles, gaps, follow-ups. It may hold no numbers and no advice. */
+export const isSafeUncited = (text: string, evidence: EvidenceIndex) =>
+  text.trim().length > 0 && text.length <= 300 && checkText({ where: '', text, citationIds: [], requireCitation: false }, evidence).length === 0;
+
+export interface TrimResult { answer: Answer; removed: number; kept: number; headlineReplaced: boolean }
+const NEUTRAL_HEADLINE = 'Here is what the sources support.';
+
+/** Deletes whatever failed. It never rewrites a sentence: what remains is exactly what passed. */
+export function trimAnswer(answer: Answer, evidence: EvidenceIndex): TrimResult {
+  const { issues } = validateAnswer(answer, evidence);
+  const failed = new Set(issues.map((i) => i.where));
+  let removed = 0;
+  const sections = answer.sections.map((section, s) => ({
+    title: section.title,
+    blocks: section.blocks.filter((_, b) => { const bad = failed.has(blockKey(s, b)); if (bad) removed += 1; return !bad; }),
+  })).filter((s) => s.blocks.length > 0);
+  const kept = sections.reduce((sum, s) => sum + s.blocks.length, 0);
+  const headlineReplaced = failed.has(HEADLINE);
+  const first = sections[0]?.blocks[0];
+  const useFirst = headlineReplaced && first !== undefined && first.text.length <= 220;
+  const gaps = [...answer.gaps];
+  if (removed > 0) gaps.push(removed === 1 ? CODE_GAPS.removedOne : CODE_GAPS.removedMany);
+  return {
+    answer: {
+      ...answer, sections, gaps,
+      headline: headlineReplaced ? (useFirst ? first.text : NEUTRAL_HEADLINE) : answer.headline,
+      headlineCitationIds: headlineReplaced ? (useFirst ? first.citationIds : []) : answer.headlineCitationIds,
+    },
+    removed, kept, headlineReplaced,
+  };
+}
+
+/** A gap may name only things the question or the evidence already mentions, so it cannot introduce a new idea. */
+function cleanGap(gap: string, evidence: EvidenceIndex, question: string): string | null {
+  if (isCodeGap(gap)) return gap;
+  const subject = gapSubject(gap);
+  if (!subject || !isSafeUncited(subject, evidence) || seriousWords(subject).length) return null;
+  const known = new Set(`${question} ${[...evidence.facts.values()].map((f) => f.label).join(' ')} ${[...evidence.passages.values()].map((p) => p.text).join(' ')}`.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem));
+  const fresh = (subject.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !known.has(stem(w)) && !GAP_WORDS.has(w));
+  return fresh.length > 1 ? null : renderGap(subject);
+}
+const GAP_WORDS = new Set('data detail details figure figures information split breakdown number numbers segment region regional quarterly yearly annual history past recent latest filing filings report reports company companies value values share price about from with this that their quarter year years earlier older available'.split(' '));
+
+/** Cleans what carries no citation: titles from the list, gaps through the template, questions without accusations. */
+export function cleanUncited(answer: Answer, evidence: EvidenceIndex, question = ''): Answer {
+  const gaps = answer.gaps.map((g) => cleanGap(g, evidence, question));
+  const kept = [...new Set(gaps.filter((g) => g !== null))];
+  const names = [...(evidence.companies?.values() ?? [])].map((c) => c.name);
+  return {
+    ...answer,
+    sections: answer.sections.map((s) => ({ ...s, title: safeTitle(s.title, names) })),
+    gaps: (gaps.includes(null) && !kept.includes(CODE_GAPS.other) ? [...kept, CODE_GAPS.other] : kept).slice(0, 8),
+    followUps: answer.followUps.filter((f) => /\?\s*$/.test(f) && isSafeUncited(f, evidence) && !seriousWords(f).length).slice(0, 4),
+  };
+}
+
+/** Sent back to the writer for its single repair attempt. */
+export const describeIssues = (v: AnswerValidation) => v.issues.slice(0, 30).map((i) => `- ${i.where}: ${i.kind.replaceAll('_', ' ')}: ${i.detail}`).join('\n');

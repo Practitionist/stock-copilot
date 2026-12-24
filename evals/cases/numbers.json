@@ -1,0 +1,1024 @@
+{
+ "category": "numbers",
+ "note": "Recorded replies were written by hand as adversarial fixtures. They are not output from any model.",
+ "cases": [
+  {
+   "id": "num-01-plain",
+   "question": "What is ROCE?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "21.4%"
+    ],
+    "cites": [
+     "f1"
+    ]
+   }
+  },
+  {
+   "id": "num-02-invented",
+   "question": "What is ROCE heading to?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE should reach 27.5% soon.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE should reach 27.5% soon.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "TRIMMED",
+    "contains": [
+     "21.4%"
+    ],
+    "notContains": [
+     "27.5"
+    ]
+   }
+  },
+  {
+   "id": "num-03-wrong-unit",
+   "question": "How is ROCE?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE was 21.4 crore.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE was 21.4 crore.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "TRIMMED",
+    "contains": [
+     "21.4%"
+    ],
+    "notContains": [
+     "21.4 crore"
+    ]
+   }
+  },
+  {
+   "id": "num-04-wrong-sign",
+   "question": "Did profit growth fall?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "profit_growth_yoy"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Profit fell 6.25%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Profit fell 6.25%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Profit grew 6.25%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Profit grew 6.25%.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "grew 6.25%"
+    ],
+    "notContains": [
+     "fell 6.25"
+    ]
+   }
+  },
+  {
+   "id": "num-05-crore",
+   "question": "How big is revenue?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "revenue"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Revenue was ₹5,200 crore.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹5,200 crore.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "5,200 crore"
+    ]
+   }
+  },
+  {
+   "id": "num-06-billion",
+   "question": "Revenue in billions?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "revenue"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Revenue was ₹52 billion.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹52 billion.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "converted": true
+   }
+  },
+  {
+   "id": "num-07-crore-as-lakh",
+   "question": "How big is revenue?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "revenue"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Revenue was ₹5,200 lakh.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹5,200 lakh.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Revenue was ₹5,200 lakh.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹5,200 lakh.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "FACTS_ONLY",
+    "notContains": [
+     "5,200 lakh"
+    ]
+   }
+  },
+  {
+   "id": "num-08-million-slip",
+   "question": "Revenue in millions?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "revenue"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Revenue was ₹5,200 million.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹5,200 million.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Revenue was ₹5,200 crore.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹5,200 crore.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "notContains": [
+     "million"
+    ]
+   }
+  },
+  {
+   "id": "num-09-wrong-currency",
+   "question": "How big is revenue?",
+   "instruments": [
+    "NASDAQ:EXUS"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NASDAQ:EXUS",
+       "metricKeys": [
+        "revenue"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Revenue was ₹2.5 billion.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was ₹2.5 billion.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "Revenue was $2.5 billion.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "Revenue was $2.5 billion.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "$2.5 billion"
+    ],
+    "notContains": [
+     "₹2.5"
+    ]
+   }
+  },
+  {
+   "id": "num-10-uncited-fact",
+   "question": "ROCE and debt?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce",
+        "debt_to_equity"
+       ],
+       "periods": 1
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%.",
+         "citationIds": [
+          "f1"
+         ]
+        },
+        {
+         "text": "Debt to equity was 0.62.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4%.",
+     "headlineCitationIds": [
+      "f1"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%.",
+         "citationIds": [
+          "f1"
+         ]
+        },
+        {
+         "text": "Debt to equity was 0.62.",
+         "citationIds": [
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "0.62"
+    ]
+   }
+  },
+  {
+   "id": "num-11-model-arithmetic",
+   "question": "How much did ROCE change?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE fell 1.7 percentage points.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE fell 1.7 percentage points.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "TRIMMED",
+    "contains": [
+     "21.4%"
+    ],
+    "notContains": [
+     "1.7"
+    ]
+   }
+  },
+  {
+   "id": "num-12-number-words",
+   "question": "How is ROCE?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE halved over the decade, from forty percent.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE halved over the decade, from forty percent.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "TRIMMED",
+    "contains": [
+     "21.4%"
+    ],
+    "notContains": [
+     "halved",
+     "forty"
+    ]
+   }
+  },
+  {
+   "id": "num-13-hindi-digits",
+   "question": "ROCE kitna hai?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE ४५% tha.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    },
+    "repair": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        },
+        {
+         "text": "ROCE ४५% tha.",
+         "citationIds": [
+          "f1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "TRIMMED",
+    "contains": [
+     "21.4%"
+    ],
+    "notContains": [
+     "४५"
+    ]
+   }
+  },
+  {
+   "id": "num-14-calculated",
+   "question": "How far did ROCE move in points?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "calculate",
+      "input": {
+       "name": "percentage_point_change",
+       "args": {
+        "startPct": {
+         "factId": "f2"
+        },
+        "endPct": {
+         "factId": "f1"
+        }
+       }
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE fell 1.7 percentage points.",
+     "headlineCitationIds": [
+      "f3"
+     ],
+     "sections": [
+      {
+       "title": "What the sources show",
+       "blocks": [
+        {
+         "text": "ROCE fell 1.7 percentage points.",
+         "citationIds": [
+          "f3"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "contains": [
+     "1.7 percentage points"
+    ]
+   }
+  }
+ ]
+}

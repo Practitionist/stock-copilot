@@ -1,0 +1,246 @@
+enum EntityType {
+  GENERAL
+  BANK
+  NBFC
+  INSURER
+}
+
+enum StatementBasis {
+  CONSOLIDATED
+  STANDALONE
+}
+
+enum PeriodType {
+  ANNUAL
+  QUARTER
+}
+
+// PUBLIC: government or public-domain source. COMMERCIAL: signed licence.
+// UNLICENSED: development only, refused in production. USER: uploaded by one user, visible only to them.
+// TEST: fixture rows, refused outside tests.
+enum DataLicence {
+  PUBLIC
+  COMMERCIAL
+  UNLICENSED
+  USER
+  TEST
+}
+
+enum MetricStatus {
+  OK
+  INSUFFICIENT_DATA
+  NOT_APPLICABLE
+}
+
+model Instrument {
+  id          String     @id // "NSE:TCS"
+  exchange    String // NSE | BSE | NASDAQ | NYSE | OTC
+  symbol      String
+  name        String
+  country     String // IN | US
+  currency    String // INR | USD
+  isin        String?
+  cik         String?
+  sector      String?
+  industry    String?
+  entityType  EntityType @default(GENERAL) @map("entity_type")
+  // Coverage phase: 1 top 500 India, 2 rest of NSE, 3 BSE-only, 4 US.
+  phase       Int        @default(4)
+  coverage    Boolean    @default(false) // true once at least one statement is ingested
+  about       String?
+  aboutSource String?    @map("about_source")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  bars         PriceBar[]
+  statements   StatementPeriod[]
+  metrics      MetricValue[]
+  shareholding ShareholdingPeriod[]
+  events       CorporateEvent[]
+  filings      Filing[]
+  theses       Thesis[]
+  guidance     GuidanceItem[]
+  watchItems   WatchlistItem[]
+  holdings     Holding[]
+  aiRuns       AiRun[]
+
+  @@unique([exchange, symbol])
+  @@index([country, phase])
+  @@index([isin])
+  @@index([cik])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "instruments_name_trgm_idx")
+  @@index([symbol(ops: raw("gin_trgm_ops"))], type: Gin, map: "instruments_symbol_trgm_idx")
+  @@map("instruments")
+}
+
+model PriceBar {
+  instrumentId String      @map("instrument_id")
+  date         DateTime    @db.Date
+  open         Decimal     @db.Decimal(20, 6)
+  high         Decimal     @db.Decimal(20, 6)
+  low          Decimal     @db.Decimal(20, 6)
+  close        Decimal     @db.Decimal(20, 6)
+  adjClose     Decimal     @map("adj_close") @db.Decimal(20, 6)
+  volume       BigInt
+  source       String
+  licence      DataLicence
+  instrument   Instrument  @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@id([instrumentId, date])
+  @@map("price_bars")
+}
+
+// Normalised statement. `items` is Record<LineItemKey, number|null> in absolute currency units.
+// A restated period is a NEW row; the older row gets supersededById.
+model StatementPeriod {
+  id             String         @id @default(cuid())
+  instrumentId   String         @map("instrument_id")
+  basis          StatementBasis
+  periodType     PeriodType     @map("period_type")
+  periodEnd      DateTime       @map("period_end") @db.Date
+  fiscalLabel    String         @map("fiscal_label") // "FY2026", "Q2 FY2027"
+  currency       String
+  items          Json
+  integrity      Json           @default("[]") // failed integrity checks; empty = clean
+  source         String // "sec-edgar:companyfacts"
+  sourceUrl      String?        @map("source_url")
+  licence        DataLicence
+  filedAt        DateTime?      @map("filed_at") @db.Timestamptz(6)
+  filingId       String?        @map("filing_id")
+  version        Int            @default(1)
+  supersededById String?        @map("superseded_by_id")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  instrument     Instrument     @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  filing         Filing?        @relation(fields: [filingId], references: [id], onDelete: SetNull)
+
+  @@unique([instrumentId, basis, periodType, periodEnd, version])
+  @@index([instrumentId, periodType, periodEnd(sort: Desc)])
+  @@map("statement_periods")
+}
+
+// One computed metric for one period. The screener and thesis checks read only this table.
+model MetricValue {
+  id             String       @id @default(cuid())
+  instrumentId   String       @map("instrument_id")
+  key            String // see src/contracts/metrics.ts
+  periodType     PeriodType   @map("period_type")
+  periodEnd      DateTime     @map("period_end") @db.Date
+  value          Float?
+  status         MetricStatus
+  missing        Json         @default("[]")
+  formulaVersion String       @map("formula_version")
+  inputs         Json         @default("{}") // lineage: statement ids and line items used
+  isLatest       Boolean      @default(false) @map("is_latest")
+  computedAt     DateTime     @default(now()) @map("computed_at") @db.Timestamptz(6)
+  instrument     Instrument   @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@unique([instrumentId, key, periodType, periodEnd])
+  @@index([key, isLatest, value])
+  @@map("metric_values")
+}
+
+model ShareholdingPeriod {
+  instrumentId       String      @map("instrument_id")
+  periodEnd          DateTime    @map("period_end") @db.Date
+  promoterPct        Float?      @map("promoter_pct")
+  promoterPledgedPct Float?      @map("promoter_pledged_pct") // % of promoter holding
+  fiiPct             Float?      @map("fii_pct")
+  diiPct             Float?      @map("dii_pct")
+  publicPct          Float?      @map("public_pct")
+  source             String
+  sourceUrl          String?     @map("source_url")
+  licence            DataLicence
+  instrument         Instrument  @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@id([instrumentId, periodEnd])
+  @@map("shareholding_periods")
+}
+
+model CorporateEvent {
+  id           String      @id @default(cuid())
+  instrumentId String      @map("instrument_id")
+  type         String // RESULTS | DIVIDEND | SPLIT | BONUS | AGM | AUDITOR_CHANGE | MANAGEMENT_CHANGE | OTHER
+  title        String
+  date         DateTime    @db.Date
+  details      Json        @default("{}")
+  source       String
+  sourceUrl    String?     @map("source_url")
+  licence      DataLicence
+  instrument   Instrument  @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@unique([instrumentId, type, date, title])
+  @@index([date])
+  @@map("corporate_events")
+}
+
+model FxRate {
+  pair    String // "USDINR"
+  date    DateTime    @db.Date
+  rate    Decimal     @db.Decimal(18, 8)
+  source  String
+  licence DataLicence
+
+  @@id([pair, date])
+  @@map("fx_rates")
+}
+
+enum FilingStatus {
+  DISCOVERED
+  FETCHING
+  PARSED
+  INDEXED
+  FAILED
+}
+
+model Filing {
+  id           String            @id @default(cuid())
+  instrumentId String?           @map("instrument_id")
+  ownerUserId  String?           @map("owner_user_id") // set for user uploads; null = shared
+  type         String // ANNUAL_REPORT | QUARTERLY_REPORT | CURRENT_REPORT | TRANSCRIPT | PRESENTATION | OTHER
+  form         String? // "10-K"
+  title        String
+  periodEnd    DateTime?         @map("period_end") @db.Date
+  filedAt      DateTime?         @map("filed_at") @db.Timestamptz(6)
+  sourceUrl    String?           @map("source_url")
+  externalId   String?           @map("external_id") // SEC accession number
+  storageKey   String?           @map("storage_key")
+  contentHash  String?           @map("content_hash")
+  byteSize     Int?              @map("byte_size")
+  source       String
+  licence      DataLicence
+  status       FilingStatus      @default(DISCOVERED)
+  error        String?
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  instrument   Instrument?       @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  owner        User?             @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  chunks       DocumentChunk[]
+  statements   StatementPeriod[]
+  guidance     GuidanceItem[]
+
+  @@unique([source, externalId])
+  @@index([instrumentId, filedAt(sort: Desc)])
+  @@index([ownerUserId])
+  @@map("filings")
+}
+
+model DocumentChunk {
+  id             String                       @id @default(cuid())
+  filingId       String                       @map("filing_id")
+  ordinal        Int
+  page           Int?
+  section        String?
+  text           String
+  tokenCount     Int                          @map("token_count")
+  // A generated column in the database (0001_init). Prisma can only describe its expression as a default.
+  tsv            Unsupported("tsvector")?     @default(dbgenerated("to_tsvector('english'::regconfig, ((COALESCE(section, ''::text) || ' '::text) || text))"))
+  embedding      Unsupported("vector(1536)")?
+  embeddingModel String?                      @map("embedding_model")
+  filing         Filing                       @relation(fields: [filingId], references: [id], onDelete: Cascade)
+
+  @@unique([filingId, ordinal])
+  @@index([tsv], type: Gin, map: "document_chunks_tsv_idx")
+  // An HNSW index in the database (0001_init). Prisma has no name for that kind; without this line it would drop the index.
+  @@index([embedding], map: "document_chunks_embedding_idx")
+  @@map("document_chunks")
+}

@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { Answer } from '../../../contracts/copilot.ts';
+import { APICallError } from 'ai';
+import { EXAMPLE, fakeDeps } from '../testing/fixtures.ts';
+import { mockRuntime, type Reply } from '../testing/mock-model.ts';
+import { runCopilot } from './copilot.ts';
+import type { CopilotInput } from './session.ts';
+
+const getRoce: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 2 } }] };
+const answer = (blocks: Answer['sections'][0]['blocks'], over: Partial<Answer> = {}): Answer => ({ headline: 'ROCE was 21.4% in the latest year.', headlineCitationIds: ['f1'], sections: [{ title: 'Returns', blocks }], gaps: [], followUps: [], ...over });
+const good = { text: 'ROCE was 21.4%, against 23.1% a year earlier.', citationIds: ['f1', 'f2'] };
+const bad = { text: 'ROCE will reach 30%.', citationIds: ['f1'] };
+
+function start(replies: Parameters<typeof mockRuntime>[0], over: Partial<CopilotInput> = {}, options: Parameters<typeof mockRuntime>[1] = {}) {
+  const mock = mockRuntime(replies, options);
+  const stages: string[] = [];
+  const input: CopilotInput = {
+    allowEmbedding: true, runId: 'run-1', userId: 'user-1', question: 'Why did ROCE fall?', depth: 'quick', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null,
+    signal: new AbortController().signal, onProgress: (s) => stages.push(s), onStep: () => undefined, ...over,
+  };
+  return { mock, stages, result: runCopilot(input, fakeDeps({ runtime: mock.runtime })) };
+}
+
+describe('quick answers', () => {
+  it('returns a verified answer with citations that carry their source', async () => {
+    const { result, mock } = start([getRoce, { json: answer([good]) }]);
+    const r = await result;
+    assert.equal(r.outcome, 'VERIFIED');
+    assert.equal(r.chargeable, true);
+    assert.deepEqual(r.citations.map((c) => c.id).sort(), ['f1', 'f2']);
+    assert.equal(r.modelId, 'anthropic/claude-haiku-5.5');
+    assert.equal(r.usage.inputTokens, 2000);
+    assert.equal(r.usage.costMicroUsd, 400); // 2 × (1000 × 0.1 + 200 × 0.5)
+    assert.ok(r.prompts.some((p) => p.id === 'system'));
+    assert.equal(mock.primary.calls(), 2);
+  });
+  it('repairs once', async () => {
+    const { result, stages, mock } = start([getRoce, { json: answer([good, bad]) }, { json: answer([good]) }]);
+    const r = await result;
+    assert.equal(r.outcome, 'VERIFIED');
+    assert.equal(r.validation.repaired, true);
+    assert.deepEqual(stages.slice(-2), ['checking', 'repairing']);
+    assert.match(mock.primary.seen[2], /REJECTED/);
+  });
+  it('removes what still fails, says so, and never shows the invented number', async () => {
+    const { result, mock } = start([getRoce, { json: answer([good, bad]) }, { json: answer([good, bad]) }]);
+    const r = await result;
+    assert.equal(r.outcome, 'TRIMMED');
+    assert.equal(r.chargeable, true);
+    assert.ok(r.answer.gaps.some((g) => /removed/.test(g)));
+    assert.ok(!JSON.stringify([r.answer, r.citations]).includes('30%'));
+    assert.equal(mock.primary.calls(), 3);
+  });
+  it('does not charge when most of the answer was removed', async () => {
+    const r = await start([getRoce, { json: answer([good, bad, bad, bad]) }, { json: answer([good, bad, bad, bad]) }]).result;
+    assert.equal(r.outcome, 'TRIMMED');
+    assert.equal(r.chargeable, false);
+  });
+  it('falls back to plain facts when nothing survives', async () => {
+    const r = await start([getRoce, { json: answer([bad]) }, { json: answer([bad]) }]).result;
+    assert.equal(r.outcome, 'FACTS_ONLY');
+    assert.equal(r.chargeable, false);
+    assert.equal(r.validation.reason, 'nothing_supported');
+    assert.ok(r.answer.sections.length > 0 && !JSON.stringify(r.answer).includes('30%'));
+  });
+  it('cannot cite evidence it never fetched', async () => {
+    const r = await start([{ json: answer([good]) }]).result;
+    assert.equal(r.outcome, 'FACTS_ONLY');
+  });
+  it('uses the fallback model when the first one fails', async () => {
+    const down = new APICallError({ message: 'down', url: 'https://example.invalid', requestBodyValues: {}, statusCode: 500, isRetryable: false });
+    const { result, mock } = start([{ error: down }], {}, { fallback: [getRoce, { json: answer([good]) }] });
+    const r = await result;
+    assert.equal(r.outcome, 'VERIFIED');
+    assert.equal(r.modelId, 'google/gemini-3.8-flash');
+    assert.equal(mock.primary.calls(), 1);
+  });
+  it('shows facts when every model fails or writes nonsense', async () => {
+    const r = await start([{ text: 'not json' }], {}, { fallback: [{ text: 'still not json' }] }).result;
+    assert.equal(r.outcome, 'FACTS_ONLY');
+    assert.equal(r.validation.reason, 'ai_no_output');
+    assert.ok(r.usage.inputTokens > 0, 'failed attempts still count');
+  });
+  it('stops calling tools at the step limit', async () => {
+    const { result, mock } = start(() => getRoce);
+    assert.equal((await result).outcome, 'FACTS_ONLY');
+    assert.ok(mock.primary.calls() <= 8, String(mock.primary.calls()));
+  });
+  it('stops at the cost ceiling', async () => {
+    const { result, mock } = start(() => getRoce, {}, { tokens: { input: 60_000, output: 100 } });
+    assert.equal((await result).outcome, 'FACTS_ONLY');
+    assert.ok(mock.primary.calls() <= 2);
+  });
+  it('stops when cancelled', async () => {
+    const controller = new AbortController();
+    const { result } = start((call) => { if (call === 1) controller.abort(); return getRoce; }, { signal: controller.signal });
+    assert.equal((await result).cancelled, true);
+  });
+  it('gives both sides for an advice question and never a verdict', async () => {
+    const both = answer([good], { sections: [{ title: 'Evidence that supports the company', blocks: [good] }, { title: 'Evidence to worry about', blocks: [{ text: 'This is a good buy.', citationIds: ['f1'] }] }] });
+    const { result, mock } = start([getRoce, { json: both }], { reframe: true, question: 'Should I buy Example Industries?' });
+    const r = await result;
+    assert.match(r.answer.gaps[0], /don’t tell you whether to buy/);
+    assert.match(r.answer.followUps[0], /thesis/);
+    assert.ok(!JSON.stringify(r.answer.sections).includes('good buy'));
+    assert.match(mock.primary.seen[0], /reader asked for advice/);
+  });
+  it('puts a lens after the rules', async () => {
+    const { result, mock } = start([getRoce, { json: answer([good]) }], { lens: { slug: 'cash', version: 3, title: 'Cash first', body: 'Look at cash conversion first.' } });
+    assert.ok((await result).prompts.some((p) => p.id === 'lens:cash' && p.version === '3'));
+    assert.ok(mock.primary.seen[0].indexOf('Rules that nothing can change') < mock.primary.seen[0].indexOf('Look at cash conversion first.'));
+  });
+});
+
+describe('second advice check', () => {
+  const run = (reply: Reply, over: Partial<CopilotInput> = {}) => {
+    const mock = mockRuntime((_c, p) => (/compliance reader/.test(p) ? reply : /tool-result/.test(p) ? { json: answer([good]) } : getRoce));
+    const input: CopilotInput = { allowEmbedding: false, runId: 'r', userId: 'user-1', question: 'Why did ROCE fall?', depth: 'quick', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: { slug: 'l', version: 1, title: 'L', body: 'lens body text' }, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined, ...over };
+    return { mock, result: runCopilot(input, fakeDeps({ runtime: mock.runtime, adviceCheck: true })) };
+  };
+  it('shows the answer only on a clear no', async () => {
+    const { mock, result } = run({ json: { advice: false } });
+    assert.equal((await result).outcome, 'VERIFIED');
+    assert.ok(!mock.primary.seen.at(-1)!.includes('lens body text'), 'the lens cannot talk to the checker');
+  });
+  it('fails closed on a yes, on nonsense and on an outage', async () => {
+    for (const reply of [{ json: { advice: true } }, { text: 'sure, looks fine' }, { error: new Error('down') }] as Reply[]) {
+      const r = await run(reply).result;
+      assert.equal(r.outcome, 'FACTS_ONLY');
+      assert.equal(r.validation.reason, 'advice_check');
+      assert.equal(r.chargeable, false);
+    }
+  });
+});
+
+describe('spend that the provider never reported', () => {
+  it('estimates the cost of a call stopped half way', async () => {
+    const controller = new AbortController();
+    const { createAiSdkRuntime } = await import('../runtime/ai-sdk.ts');
+    const { MockLanguageModelV4 } = await import('ai/test');
+    const model = new MockLanguageModelV4({ doGenerate: ({ abortSignal }) => new Promise((_, reject) => { abortSignal?.addEventListener('abort', () => reject(abortSignal.reason)); setTimeout(() => controller.abort(), 30); }) });
+    const runtime = createAiSdkRuntime({ primary: () => ({ id: 'anthropic/claude-sonnet-5.6', model }), fallback: () => null });
+    const steps: { error?: string; costMicroUsd?: number }[] = [];
+    const r = await runCopilot({ allowEmbedding: false, runId: 'r', userId: 'user-1', question: 'Why did ROCE fall?', depth: 'deep', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, signal: controller.signal, onProgress: () => undefined, onStep: (s) => steps.push(s) }, fakeDeps({ runtime }));
+    assert.equal(r.cancelled, true);
+    assert.ok(r.usage.costMicroUsd > 500 && r.usage.inputTokens > 200, JSON.stringify(r.usage));
+    assert.equal(steps[0].error, 'aborted_estimate');
+  });
+});
+
+describe('deep memos', () => {
+  const plan: Reply = { json: { tasks: [{ title: 'Numbers', question: 'What happened to ROCE?' }, { title: 'Filings', question: 'What does the report say?' }] } };
+  const route = (worker: (prompt: string) => Reply, writer: Reply) => (_: number, prompt: string): Reply => {
+    if (/Plan a research memo/.test(prompt)) return plan;
+    if (/Write the memo from the findings/.test(prompt)) return writer;
+    if (/A checker rejected parts/.test(prompt)) return writer;
+    return worker(prompt);
+  };
+  const finding = { json: { findings: [{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }, { text: 'ROCE will hit 40%.', citationIds: ['f1'] }], gaps: [] } };
+  it('plans, reads in parallel, and gives the writer only checked findings', async () => {
+    const { result, mock, stages } = start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { json: answer([{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }]) }), { depth: 'deep' });
+    const r = await result;
+    assert.equal(r.outcome, 'VERIFIED');
+    assert.equal(stages[0], 'planning');
+    assert.ok(stages.includes('writing'));
+    const writerPrompt = mock.primary.seen.find((p) => /Write the memo/.test(p))!;
+    assert.ok(writerPrompt.includes('ROCE was 21.4%') && !writerPrompt.includes('40%'));
+  });
+  it('shows checked findings when the writer fails', async () => {
+    const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { text: 'broken' }), { depth: 'deep' }).result;
+    assert.notEqual(r.outcome, 'FACTS_ONLY');
+    assert.ok(r.answer.gaps.some((g) => /did not finish/.test(g)));
+  });
+});
