@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { boardChangeSchema, boardEventSchema } from './board.ts';
 import { citationSchema } from './common.ts';
 
 export const askRequestSchema = z.object({
@@ -29,7 +30,10 @@ export const messageContentSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('question'), text: z.string(), depth: z.enum(['quick', 'deep']) }),
   z.object({
     type: z.literal('answer'), answer: answerSchema, citations: z.array(citationSchema),
-    outcome: z.enum(['VERIFIED', 'TRIMMED', 'DECLINED', 'FACTS_ONLY']), charged: z.boolean(), modelLabel: z.string().nullable(), disclosure: z.string(),
+    /** BOARD_EDIT: a plain command such as "add Wipro", carried out by code. The headline says what changed. */
+    outcome: z.enum(['VERIFIED', 'TRIMMED', 'DECLINED', 'FACTS_ONLY', 'BOARD_EDIT']), charged: z.boolean(), modelLabel: z.string().nullable(), disclosure: z.string(),
+    /** Set when this answer changed the board. */
+    board: boardChangeSchema.optional(),
   }),
   z.object({ type: z.literal('error'), message: z.string(), /** True only for a stopped answer after several free stops in a day. */ charged: z.boolean() }),
 ]);
@@ -39,6 +43,8 @@ export type MessageContent = z.infer<typeof messageContentSchema>;
 export const copilotEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('started'), runId: z.string(), conversationId: z.string() }),
   z.object({ type: z.literal('progress'), stage: z.enum(['planning', 'reading', 'calculating', 'writing', 'checking', 'repairing']), label: z.string() }),
+  /** The board changed. Sent as soon as the change is saved, before the words are written. Can repeat after a reconnect. */
+  boardEventSchema,
   z.object({ type: z.literal('done'), runId: z.string(), message: messageContentSchema }),
   z.object({ type: z.literal('error'), code: z.string(), message: z.string() }),
 ]);

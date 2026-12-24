@@ -4,6 +4,7 @@ import type { ThesisInput } from '../../../contracts/thesis.ts';
 import type { EvidenceLedger } from '../evidence/ledger.ts';
 import type { RuntimeTool, StepInfo } from '../runtime/port.ts';
 import type { AiDeps } from '../types.ts';
+import type { BoardDesk } from '../board/desk.ts';
 
 /** Fixed when the run starts, from the session and the request. No tool accepts a user id. */
 export interface ToolContext {
@@ -15,6 +16,10 @@ export interface ToolContext {
   ledger: EvidenceLedger;
   /** A drafted thesis is only held here. Nothing is saved until the user confirms it on screen. */
   draft: { thesis: ThesisInput | null };
+  /** The board of this conversation. Absent where nothing may be drawn, such as the workers of a memo. */
+  board?: BoardDesk;
+  /** The second reader that finished answers get, for words that go on the board. */
+  freeOfAdvice?(text: string): Promise<boolean>;
   onProgress(stage: 'reading' | 'calculating', label: string): void;
   onStep(step: StepInfo): void;
 }

@@ -46,6 +46,8 @@ export function AnswerMessageView({ message: stored, question, thesisHref, plain
       </div>
     );
   }
+  // Nothing was written, so there is nothing to cite, copy or disclose.
+  if (outcome === 'BOARD_EDIT') return <div className="space-y-2"><p>{answer.headline}</p>{answer.gaps.map((g) => <p key={g} className="text-ink-soft">{g}</p>)}<p className="text-[13px] text-ink-faint">Did not use your allowance</p></div>;
   return (
     <div className="space-y-4">
       {reframeNote ? <Lead>{reframeNote}</Lead> : null}

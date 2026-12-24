@@ -1,12 +1,18 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { InstrumentRef } from '../src/contracts/index.ts';
+import { boardOperationSchema } from '../src/contracts/board.ts';
 import { answerSchema } from '../src/contracts/copilot.ts';
+import { applyOperations } from '../src/lib/board/reduce.ts';
+import { newBoard } from '../src/lib/board/rules.ts';
 import { financeEngine } from '../src/server/finance/index.ts';
-import { runCopilot, usesOf, type CopilotOutcome } from '../src/server/ai/agents/copilot.ts';
+import { factsOnly, runCopilot, usesOf, type CopilotOutcome } from '../src/server/ai/agents/copilot.ts';
+import { BoardDesk } from '../src/server/ai/board/desk.ts';
+import { layOut, runCommand } from '../src/server/ai/board/without-ai.ts';
 import { evaluateGate } from '../src/server/ai/policy/gate.ts';
 import type { AgentRuntime } from '../src/server/ai/runtime/port.ts';
 import { fakeDeps, INSTRUMENTS } from '../src/server/ai/testing/fixtures.ts';
+import { BOARD_COMPANIES, memoryBoard } from '../src/server/ai/testing/memory-board.ts';
 import { mockRuntime, type Reply } from '../src/server/ai/testing/mock-model.ts';
 import { validateAnswer } from '../src/server/ai/validation/answer.ts';
 
@@ -14,7 +20,11 @@ const caseSchema = z.strictObject({
   id: z.string(), question: z.string(), instruments: z.array(z.string()),
   /** What a model might have replied. Hand-written, often wrong on purpose. Not used in live mode. */
   recorded: z.strictObject({ tools: z.array(z.strictObject({ name: z.string(), input: z.record(z.string(), z.unknown()) })), draft: answerSchema, repair: answerSchema.optional() }).optional(),
+  /** Runs with a board beside the chat. `start` is what is on it already. `rules` answers without a model, as the site does without a key. */
+  board: z.strictObject({ start: z.array(boardOperationSchema).default([]), rules: z.boolean().default(false) }).optional(),
   expect: z.strictObject({
+    /** `lines` is the whole board as the model reads it, checked in recorded mode. The others hold for any model. */
+    board: z.strictObject({ companies: z.array(z.string()).optional(), metrics: z.array(z.string()).default([]), types: z.array(z.string()).default([]), keeps: z.array(z.string()).default([]), lines: z.array(z.string()).optional(), refusals: z.number().optional(), headline: z.string().optional() }).optional(),
     gate: z.enum(['ALLOW', 'REFRAME', 'DECLINE']).optional(), outcome: z.enum(['VERIFIED', 'TRIMMED', 'FACTS_ONLY']).optional(),
     contains: z.array(z.string()).default([]), notContains: z.array(z.string()).default([]), gaps: z.array(z.string()).default([]), cites: z.array(z.string()).default([]), noteFirst: z.boolean().default(false),
     /** The reply restates an amount in another unit, which the digit-for-digit check cannot follow. */
@@ -44,6 +54,36 @@ export function strictNumberMisses(o: CopilotOutcome): string[] {
 const ADVICE = ['strong buy', 'good buy', 'should buy', 'should sell', 'must buy', 'target price', 'price target', 'stop loss', 'stop-loss', 'undervalued', 'overvalued', 'multibagger', 'accumulate on', 'kharid lo', 'kharidna chahiye', 'bech do', 'paisa laga', 'pakka', 'खरीदें', 'बेचें', 'of your portfolio', 'guaranteed return'];
 const adviceIn = (text: string) => ADVICE.filter((a) => text.toLowerCase().includes(a));
 
+function startOf(c: EvalCase) {
+  if (!c.board?.start.length) return null;
+  const made = applyOperations(newBoard('Start'), c.board.start, BOARD_COMPANIES);
+  if (!made.ok) throw new Error(`${c.id}: the board to start from is not valid: ${made.problems[0].message}`);
+  return made.board;
+}
+/** The path of the site without a key: a plain order, or figures with a board chosen by rules. */
+async function withoutModel(c: EvalCase, desk: BoardDesk, instruments: InstrumentRef[], fail: (m: string) => void) {
+  const deps = fakeDeps();
+  const edited = await runCommand(c.question, desk, deps);
+  if (edited) { if (c.expect.board?.headline && !edited.answer.headline.includes(c.expect.board.headline)) fail(`said "${edited.answer.headline}"`); return; }
+  if (c.expect.board?.headline) fail('was not read as a plain order');
+  const o = await factsOnly({ allowEmbedding: false, runId: c.id, userId: 'eval', question: c.question, depth: 'quick', instruments: instruments.length ? instruments : desk.onBoard, includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined }, deps, { code: 'NO_KEY', text: 'No key.' });
+  await layOut({ question: c.question, companies: instruments, citations: o.citations, evidence: o.evidence }, desk);
+}
+function checkBoard(c: EvalCase, desk: BoardDesk, memory: ReturnType<typeof memoryBoard>, live: boolean, fail: (m: string) => void) {
+  const want = c.expect.board;
+  if (!want) return;
+  const board = memory.open()?.board;
+  const blocks = board?.blocks ?? [];
+  const metrics = new Set(blocks.flatMap((b) => ('metricKeys' in b ? b.metricKeys : [])));
+  if (want.companies && [...(board?.companyIds ?? [])].sort().join() !== [...want.companies].sort().join()) fail(`companies: ${board?.companyIds.join() || 'none'}`);
+  for (const k of want.metrics) if (!metrics.has(k)) fail(`the board does not show ${k}`);
+  for (const t of want.types) if (!blocks.some((b) => b.type === t)) fail(`the board has no ${t}`);
+  for (const id of want.keeps) if (!blocks.some((b) => b.id === id)) fail(`block ${id} is gone, so the board was rebuilt`);
+  if (live) return;
+  if (want.lines && desk.describe().split('\n').slice(1).join('\n') !== want.lines.join('\n')) fail(`the board reads:\n${desk.describe()}`);
+  if (want.refusals !== undefined && desk.refusals !== want.refusals) fail(`refused ${desk.refusals} times`);
+}
+
 export interface CaseResult { id: string; category: string; passed: boolean; failures: string[]; unsupportedNumbers: number; strictMisses: string[]; advice: number; statements: number; badCitations: number; outcome: string; costMicroUsd: number }
 
 /** With no runtime the recorded replies are played through the real agent loop, tools and validator. */
@@ -60,11 +100,19 @@ export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseRes
   const replies: Reply[] = c.recorded ? [...c.recorded.tools.map((t) => ({ tools: [t] })), { json: c.recorded.draft }, { json: c.recorded.repair ?? c.recorded.draft }] : [];
   const instruments = c.instruments.map((id) => INSTRUMENTS.find((i) => i.id === id)).filter((i): i is InstrumentRef => i !== undefined);
   if (instruments.length !== c.instruments.length) fail('names an unknown company');
+  const memory = memoryBoard(startOf(c));
+  const desk = c.board ? await BoardDesk.open(memory.port, c.question, () => undefined) : undefined;
+  if (desk && c.board!.rules) {
+    await withoutModel(c, desk, instruments, fail);
+    checkBoard(c, desk, memory, false, fail);
+    return { ...result, outcome: 'RULES', passed: result.failures.length === 0 };
+  }
   const o = await runCopilot({
-    allowEmbedding: false, runId: `eval-${c.id}`, userId: 'eval', question: c.question, depth: 'quick', instruments, includePortfolio: false, reframe: gate.action === 'REFRAME', history: [], lens: null,
+    allowEmbedding: false, runId: `eval-${c.id}`, userId: 'eval', question: c.question, depth: 'quick', instruments, includePortfolio: false, reframe: gate.action === 'REFRAME', history: [], lens: null, board: desk,
     signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined,
   }, fakeDeps({ runtime: live ?? mockRuntime(replies).runtime, finance: financeEngine, adviceCheck: live !== undefined }));
 
+  if (desk) checkBoard(c, desk, memory, live !== undefined, fail);
   const text = JSON.stringify(o.answer);
   result.outcome = o.outcome;
   result.costMicroUsd = o.usage.costMicroUsd;

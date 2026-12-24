@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { answerSchema, type Answer, type MessageContent } from '../../../contracts/copilot.ts';
 import type { Citation } from '../../../contracts/common.ts';
 import type { ThesisInput } from '../../../contracts/thesis.ts';
@@ -7,7 +6,7 @@ import { buildFactsOnly } from '../evidence/facts-only.ts';
 import type { AuditEvidence } from '../evidence/ledger.ts';
 import { FACTS_FOLLOW_UPS, REFRAME_FOLLOW_UPS } from '../policy/gate.ts';
 import { FACTS_REFRAME_NOTE, NO_ADVICE_NOTE, REFRAME_NOTE } from '../policy/notes.ts';
-import { ADVICE_CHECK, ANSWER_FORMAT, REPAIR, SYSTEM } from '../prompts/index.ts';
+import { ANSWER_FORMAT, REPAIR, SYSTEM } from '../prompts/index.ts';
 import type { PromptRef } from '../runtime/port.ts';
 import type { AiDeps } from '../types.ts';
 import { cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
@@ -99,8 +98,7 @@ export async function runCopilot(input: CopilotInput, deps: AiDeps): Promise<Cop
 async function isFreeOfAdvice(session: CopilotSession, answer: Answer): Promise<boolean> {
   // Our own notes say "buy, sell or hold" and would confuse the reader model.
   const text = [answer.headline, ...answer.sections.flatMap((s) => [s.title, ...s.blocks.map((b) => b.text)]), ...answer.followUps.filter((f) => !REFRAME_FOLLOW_UPS.includes(f))].join('\n');
-  const verdict = await session.call('advice.check', [ADVICE_CHECK], `ANSWER TEXT\n${text}`, z.object({ advice: z.boolean() }), LIMITS.adviceCheck, { check: true });
-  return verdict.output?.advice === false;
+  return session.freeOfAdvice(text);
 }
 
 async function cancelled(session: CopilotSession): Promise<CopilotOutcome> {

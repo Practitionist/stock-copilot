@@ -35,6 +35,8 @@ export const USER_TABLES = {
   UserPreference: table('preferences', 'delete', 'userPreference', own),
   Conversation: table('research', 'delete', 'conversation', own),
   Message: table('research', 'delete', 'message', (s) => ({ conversation: own(s) }), { orderBy: { createdAt: 'asc' } }),
+  Board: table('research', 'delete', 'board', own),
+  BoardVersion: table('research', 'delete', 'boardVersion', (s) => ({ board: own(s) }), { orderBy: { version: 'asc' } }),
   AiRun: table('research', 'PROCESSING_LOG', 'aiRun', own),
   AiRunStep: table('research', 'PROCESSING_LOG', 'aiRunStep', (s) => ({ run: own(s) })),
   SavedScreen: table('research', 'delete', 'savedScreen', own),
@@ -70,7 +72,7 @@ const child = (name: string, key: string, parent: string) => (s: Subject) => Pri
  */
 const COUNT_FROM: Record<UserTable, (s: Subject) => Prisma.Sql> = {
   User: (s) => Prisma.sql`better_auth_users WHERE id = ${s.id}`, Session: mine('better_auth_sessions'), Account: mine('better_auth_accounts'), TwoFactor: mine('better_auth_two_factors'),
-  UserPreference: mine('user_preferences'), Conversation: mine('conversations'), Message: child('messages', 'conversation_id', 'conversations'), AiRun: mine('ai_runs'), AiRunStep: child('ai_run_steps', 'run_id', 'ai_runs'),
+  UserPreference: mine('user_preferences'), Conversation: mine('conversations'), Message: child('messages', 'conversation_id', 'conversations'), Board: mine('boards'), BoardVersion: child('board_versions', 'board_id', 'boards'), AiRun: mine('ai_runs'), AiRunStep: child('ai_run_steps', 'run_id', 'ai_runs'),
   SavedScreen: mine('saved_screens'), Thesis: mine('theses'), ThesisClaim: child('thesis_claims', 'thesis_id', 'theses'),
   ThesisCheck: (s) => Prisma.sql`thesis_checks k JOIN thesis_claims c ON c.id = k.claim_id JOIN theses t ON t.id = c.thesis_id WHERE t.user_id = ${s.id}`,
   Watchlist: mine('watchlists'), WatchlistItem: child('watchlist_items', 'watchlist_id', 'watchlists'), InvestorPortfolio: mine('investor_portfolios'), Holding: child('holdings', 'portfolio_id', 'investor_portfolios'),

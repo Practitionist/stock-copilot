@@ -1,6 +1,6 @@
 # Data model
 
-Source of truth: `prisma/schema/*.prisma`. The diagrams below are drawn from it and show the main columns, not all of them. `prisma/migrations/0001_init` creates it all.
+Source of truth: `prisma/schema/*.prisma`. The diagrams below are drawn from it and show the main columns, not all of them. `prisma/migrations` creates it all.
 
 ## Rules
 
@@ -13,7 +13,7 @@ Source of truth: `prisma/schema/*.prisma`. The diagrams below are drawn from it 
 7. **Some tables are append-only.** Postgres triggers reject updates to `usage_entries` and `consent_records`, except to detach an erased user.
 8. **Records we must keep** use "set null" when a user is erased. Everything else is deleted with the user.
 
-Solid lines are foreign keys. `AiRun.conversationId`, `Message.runId`, `ThesisCheck.runId`, `GuidanceItem.chunkId` and `Lens.activeVersionId` are plain id columns without a database constraint, so code must keep them valid.
+Solid lines are foreign keys. `AiRun.conversationId`, `Message.runId`, `BoardVersion.runId`, `ThesisCheck.runId`, `GuidanceItem.chunkId` and `Lens.activeVersionId` are plain id columns without a database constraint, so code must keep them valid.
 
 ## Accounts
 
@@ -231,6 +231,9 @@ erDiagram
   User |o--o{ AiRun : "userId"
   Instrument |o--o{ AiRun : "instrumentId"
   AiRun ||--o{ AiRunStep : "runId"
+  Conversation ||--o| Board : "conversationId"
+  User ||--o{ Board : "userId"
+  Board ||--o{ BoardVersion : "boardId"
   Lens ||--o{ LensVersion : "lensId"
   Conversation {
     String id PK
@@ -244,6 +247,23 @@ erDiagram
     String role
     Json content
     String runId "nullable"
+  }
+  Board {
+    String id PK
+    String userId FK
+    String conversationId UK
+    String title
+    Int version "the one on screen"
+    Int lastVersion
+  }
+  BoardVersion {
+    String boardId PK
+    Int version PK
+    Int parent "nullable, undo goes there"
+    String by "PERSON or COPILOT"
+    String runId "nullable"
+    Json operations
+    Json state "requests, never figures"
   }
   AiRun {
     String id PK

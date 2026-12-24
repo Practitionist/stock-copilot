@@ -9,7 +9,7 @@ const NO_REPORT = 'We hold no report for this period.';
  * Lines metrics up on one set of periods. If a report is missing in the middle, its place is kept and left empty,
  * so a chart never closes up a gap in time.
  */
-export function fromMetrics(input: { series: readonly MetricSeries[]; periodType: 'ANNUAL' | 'QUARTER'; keys?: readonly string[]; colors?: Readonly<Record<string, ChartColor>>; limit?: number }): { periods: Period[]; series: Series[]; source: ChartSource; currency?: CurrencyCode } {
+export function fromMetrics(input: { series: readonly MetricSeries[]; periodType: 'ANNUAL' | 'QUARTER'; keys?: readonly string[]; colors?: Readonly<Record<string, ChartColor>>; limit?: number }): { periods: Period[]; /** Last day of each period. Null for one we hold no report for. */ ends: (string | null)[]; series: Series[]; source: ChartSource; currency?: CurrencyCode } {
   const { periodType, limit = periodType === 'ANNUAL' ? 8 : 12 } = input;
   const chosen = (input.keys ?? input.series.map((s) => s.definition.key)).flatMap((k) => input.series.find((s) => s.definition.key === k) ?? []);
   const at = (s: MetricSeries, end: string): MetricPoint | undefined => s.history.find((p) => p.periodType === periodType && p.periodEnd.slice(0, 10) === end);
@@ -38,6 +38,7 @@ export function fromMetrics(input: { series: readonly MetricSeries[]; periodType
   return {
     ...(code === 'INR' || code === 'USD' ? { currency: code } : {}),
     periods: kept.map((s) => name(typeof s === 'string' ? s : s.near)),
+    ends: kept.map((s) => (typeof s === 'string' ? s : null)),
     series: chosen.map((s, i) => ({
       id: s.definition.key, name: s.definition.label, color: input.colors?.[s.definition.key] ?? (((i % 7) + 1) as ChartColor),
       values: kept.map((slot) => point(s, slot).value),

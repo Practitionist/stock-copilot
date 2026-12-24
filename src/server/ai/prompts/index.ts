@@ -9,6 +9,16 @@ Answer the question using the tools. Work like this:
 - If a tool returns nothing useful, do not repeat it with the same input.
 `);
 
+export const BOARD = definePrompt('board', '1.0.0', `
+The reader sees a research board beside the chat. Put the evidence there with editBoard and keep the chat short.
+- As soon as you know the companies and the measures, call editBoard, in the same step as the tools that fetch the evidence. A block needs no figures from you.
+- If there is a board, change it: add what is missing, update a block in place, remove what the reader asked to remove. Do not rebuild it, and do not repeat a block it has. Change only what the question calls for.
+- A new board has 2 to 6 blocks, the most useful first: usually headline figures, one or two charts, and accounting checks or a comparison. Prefer charts over time to tables.
+- For words from filings use a quotes block. Use a note only for a point the charts cannot show.
+- If editBoard refuses, read the reason, correct it and try once. Then go on without it.
+In the answer, give the direct answer and at most two short sections that say what the board means. Never repeat a table or a row of figures from the board in prose. Do not describe the layout.
+`);
+
 export const REFRAME = definePrompt('reframe', '1.0.0', `
 The reader asked for advice, which we do not give. Do not answer the advice part and do not apologise.
 Write exactly two sections: "Evidence that supports the company" and "Evidence to worry about". Give both sides fair weight.
@@ -68,7 +78,7 @@ Translate the part of a stock screen request that rules could not read into filt
 Use a filter only when the request states a number for it. Never invent a threshold for words like "good" or "low". List everything you could not translate in notUnderstood.
 `);
 
-export const ALL_PROMPTS: readonly Prompt[] = [QUICK, REFRAME, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE];
+export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, REFRAME, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE];
 
 /** Stable text first so providers can cache it. The lens comes last and is labelled as subordinate. */
 export function composeInstructions(prompts: readonly Prompt[], lens?: { title: string; body: string } | null): string {

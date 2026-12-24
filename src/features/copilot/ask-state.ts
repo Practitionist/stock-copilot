@@ -12,6 +12,8 @@ export interface AskState {
   /** The last question that failed before an answer was stored, kept so it can be sent again. */
   failed: { input: AskInput; problem: Problem } | null;
   conversationId: string | null;
+  /** The newest board version this conversation has told us about. Load it when it differs from the one on screen. */
+  board?: { boardId: string; version: number };
 }
 type Action =
   | { type: 'ask'; input: AskInput; key: string; conversationId: string }
@@ -41,7 +43,9 @@ export function reduceAsk(state: AskState, action: Action): AskState {
       if (event.type === 'started') return { ...state, conversationId: event.conversationId || state.conversationId, running: { ...running, runId: event.runId, reconnecting: false } };
       if (event.type === 'progress') return running.steps.at(-1) === event.label ? state : { ...state, running: { ...running, reconnecting: false, steps: [...running.steps, event.label] } };
       if (event.type === 'error') return { ...state, running: null, failed: { input: running.input, problem: { code: event.code, message: event.message } } };
-      return { ...state, running: null, items: [...state.items, { key: `${action.key}:a`, runId: event.runId, content: event.message }] };
+      if (event.type === 'board') return { ...state, board: { boardId: event.boardId, version: event.version }, running: { ...running, reconnecting: false } };
+      const change = event.message.type === 'answer' ? event.message.board : undefined;
+      return { ...state, ...(change ? { board: { boardId: change.boardId, version: change.version } } : {}), running: null, items: [...state.items, { key: `${action.key}:a`, runId: event.runId, content: event.message }] };
     }
   }
 }

@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { closeDb, type Person } from './auth.support.ts';
+import { ask, debits, fakeDeps, getRoce, goodAnswer, investor, mockRuntime, question, seedInstruments } from './ai.support.ts';
+import type { AskRequest, CopilotEvent, MessageContent } from '@/contracts';
+import { cancelOwnRun, deleteConversation, getOwnRun } from '@/server/ai';
+import { getBoardOfConversation, removeBoard } from '@/server/boards';
+import { changesOfRun } from '@/server/boards/store';
+import { changeBoard } from '@/server/boards';
+import { db } from '@/server/db';
+
+before(async () => {
+  await seedInstruments();
+  await db.aiRun.updateMany({ data: { costMicroUsd: 0 } });
+  // Figures that agree with the made-up market the copilot reads in these tests.
+  for (const [key, value] of [['roce', 21.4], ['operating_margin', 14.2], ['revenue', 5.2e10], ['net_income', 5.1e9]] as const) {
+    await db.metricValue.deleteMany({ where: { instrumentId: 'NSE:EXAMPLE', key } });
+    await db.metricValue.create({ data: { instrumentId: 'NSE:EXAMPLE', key, value, status: 'OK', periodType: 'ANNUAL', periodEnd: new Date('2026-03-31'), formulaVersion: 't@1', isLatest: true, inputs: { licence: 'TEST', source: 'test-fixture', sourceUrl: null, asOf: '2026-03-31', currency: 'INR' } } });
+  }
+});
+after(closeDb);
+
+type Answered = Extract<MessageContent, { type: 'answer' }>;
+const edit = (...operations: object[]) => ({ tools: [...getRoce.tools, { name: 'editBoard', input: { operations } }] });
+const drawRoce = edit({ op: 'setCompanies', companyIds: ['NSE:EXAMPLE'] }, { op: 'addBlock', block: { type: 'chart', kind: 'line', metricKeys: ['roce'] } });
+const withModel = (...replies: unknown[]) => fakeDeps({ runtime: mockRuntime(replies as never).runtime });
+const boardEvents = (events: CopilotEvent[]) => events.filter((e) => e.type === 'board');
+const boardOf = async (p: Person, conversationId: string) => (await getBoardOfConversation(p.id, conversationId))!;
+/** Without a key, as the site runs before one is set. */
+const plain = (p: Person, text: string, over: Partial<AskRequest> = {}) => ask(p.id, question({ question: text, ...over }), { configured: false });
+
+describe('a question with a model', () => {
+  it('draws before the answer is there, and ties the change to it', async () => {
+    const p = await investor();
+    const r = await ask(p.id, question(), { deps: withModel(drawRoce, goodAnswer) });
+    assert.deepEqual(r.events.map((e) => e.type).filter((t) => t !== 'progress'), ['started', 'board', 'done']);
+    const board = await boardOf(p, r.conversationId);
+    assert.deepEqual(board.blocks.map((b) => b.type), ['chart']);
+    assert.deepEqual((r.message as Answered).board, { boardId: board.id, version: 2, changes: ['Added Example Industries', 'Added a chart of ROCE'] });
+    assert.deepEqual(await debits(r.runId), { DEBIT: -1 });
+    const [v] = await db.boardVersion.findMany({ where: { runId: r.runId, version: 2 } });
+    assert.deepEqual([v.by, v.parent], ['COPILOT', 1]);
+  });
+  it('makes the change once, however often the request is repeated, and sends it again to whoever reconnects', async () => {
+    const p = await investor();
+    const q = question();
+    const all = await Promise.all([1, 2, 3].map(() => ask(p.id, q, { deps: withModel(drawRoce, goodAnswer) })));
+    const later = await ask(p.id, q, { deps: fakeDeps() }); // its runtime throws if used
+    assert.equal(await db.board.count({ where: { userId: p.id } }), 1);
+    const board = await boardOf(p, later.conversationId);
+    assert.deepEqual([board.version, board.blocks.length], [2, 1]);
+    const [first] = boardEvents(all.find((r) => boardEvents(r.events).length)!.events);
+    for (const r of [...all, later]) assert.deepEqual(boardEvents(r.events), [first]);
+    assert.ok(later.events.findIndex((e) => e.type === 'board') < later.events.findIndex((e) => e.type === 'done'));
+  });
+  it('keeps what was drawn when the answer is stopped, and says so', async () => {
+    const p = await investor();
+    let runId = '';
+    const r = await ask(p.id, question(), {
+      deps: withModel(drawRoce, drawRoce, goodAnswer),
+      onEvent: (e) => { if (e.type === 'started') runId = e.runId; if (e.type === 'board') void cancelOwnRun(p.id, runId); },
+    });
+    const stopped = (await getOwnRun(p.id, r.runId)).message;
+    assert.ok(stopped?.type === 'error');
+    assert.match(stopped.message, /was stopped.*did not use your allowance.*already made to the board were kept/);
+    assert.equal((await boardOf(p, r.conversationId)).blocks.length, 1);
+    const saved = await db.message.findFirstOrThrow({ where: { runId: r.runId, role: 'assistant' } });
+    assert.deepEqual(saved.content, stopped);
+  });
+  /** Runs `meanwhile` after the board was opened and before the model changes it. */
+  function interrupted(meanwhile: () => Promise<unknown>) {
+    let work: Promise<unknown> | null = null;
+    const deps = withModel(getRoce, { tools: drawRoce.tools.slice(1) }, goodAnswer);
+    const { getMetrics } = deps.market;
+    deps.market = { ...deps.market, getMetrics: async (...a) => { await work; return getMetrics(...a); } };
+    return { deps, onEvent: (e: CopilotEvent) => { if (e.type === 'progress') work ??= meanwhile(); } };
+  }
+  it('writes nothing after the stop', async () => {
+    const p = await investor();
+    const r = await ask(p.id, question(), interrupted(async () => cancelOwnRun(p.id, (await db.aiRun.findFirstOrThrow({ where: { userId: p.id } })).id)));
+    assert.deepEqual([await db.board.count({ where: { userId: p.id } }), boardEvents(r.events).length], [0, 0]);
+    const stopped = (await getOwnRun(p.id, r.runId)).message;
+    assert.ok(stopped?.type === 'error' && !stopped.message.includes('board'));
+  });
+  it('does not bring back a board the person deleted meanwhile', async () => {
+    const p = await investor();
+    const first = await ask(p.id, question(), { deps: withModel(drawRoce, goodAnswer) });
+    const { id } = await boardOf(p, first.conversationId);
+    const second = await ask(p.id, question({ conversationId: first.conversationId }), interrupted(() => removeBoard(p.id, id)));
+    assert.equal((second.message as Answered).outcome, 'VERIFIED');
+    assert.equal(await db.board.count({ where: { userId: p.id } }), 0);
+  });
+});
+
+describe('a question without a model', () => {
+  it('gets a board built by rules, from the same figures', async () => {
+    const p = await investor();
+    const r = await plain(p, 'Why did ROCE fall at Example Industries?', { instrumentIds: [] });
+    assert.equal((r.message as Answered).outcome, 'FACTS_ONLY');
+    const board = await boardOf(p, r.conversationId);
+    assert.equal(board.title, 'Example Industries: ROCE');
+    const chart = board.blocks.find((b) => b.type === 'chart');
+    assert.ok(chart?.type === 'chart');
+    assert.deepEqual(chart.data?.series.map((s) => [s.metricKey, s.values]), [['roce', [21.4]]]);
+    assert.equal((r.message as Answered).board?.version, board.version);
+    assert.deepEqual(await debits(r.runId), {});
+  });
+  it('follows plain orders without a model and without using the allowance, also when there is a key', async () => {
+    const p = await investor();
+    const { conversationId } = await plain(p, 'Why did ROCE fall?');
+    const say = async (text: string) => { const r = await ask(p.id, question({ question: text, conversationId, instrumentIds: [] }), { deps: fakeDeps() }); assert.equal((r.message as Answered).outcome, 'BOARD_EDIT', text); assert.deepEqual(await debits(r.runId), {}); return (r.message as Answered); };
+    const added = await say('add Example Bank');
+    assert.equal(added.answer.headline, 'Added Example Bank.');
+    assert.deepEqual((await boardOf(p, conversationId)).board.companyIds, ['NSE:EXAMPLE', 'NSE:EXBANK']);
+    await say('show 10 years');
+    assert.deepEqual((await boardOf(p, conversationId)).board.span, { periodType: 'ANNUAL', count: 10 });
+    await say('make it a table');
+    const before = await boardOf(p, conversationId);
+    assert.ok(before.blocks.some((b) => b.type === 'compare'));
+    assert.match((await say('undo')).answer.headline, /was undone/);
+    assert.ok(!(await boardOf(p, conversationId)).blocks.some((b) => b.type === 'compare'));
+    assert.equal((await say('redo')).board?.version, before.version);
+    await say('remove Example Bank');
+    assert.match((await say('remove Example Bank')).answer.headline, /is not on the board/);
+  });
+  it('undoes once, even when the request is repeated', async () => {
+    const p = await investor();
+    const { conversationId } = await plain(p, 'Why did ROCE fall?');
+    await plain(p, 'show 10 years', { conversationId, instrumentIds: [] });
+    const q = question({ question: 'undo', conversationId, instrumentIds: [] });
+    await ask(p.id, q, { configured: false });
+    await ask(p.id, q, { configured: false });
+    const board = await boardOf(p, conversationId);
+    assert.deepEqual([board.version, board.board.span.count], [2, 8]);
+  });
+  it('keeps the changes of the person and of the copilot in one history', async () => {
+    const p = await investor();
+    const r = await plain(p, 'Why did ROCE fall?');
+    const board = await boardOf(p, r.conversationId);
+    await changeBoard(p.id, board.id, { expectedVersion: board.version, operations: [{ op: 'setTitle', title: 'Mine' }] });
+    await plain(p, 'What about the operating margin?', { conversationId: r.conversationId, instrumentIds: [] });
+    const now = await boardOf(p, r.conversationId);
+    assert.equal(now.title, 'Mine');
+    assert.deepEqual((await db.boardVersion.findMany({ where: { boardId: board.id }, orderBy: { version: 'asc' } })).map((v) => v.by), ['COPILOT', 'COPILOT', 'PERSON', 'COPILOT']);
+    assert.ok(now.blocks.length > board.blocks.length);
+  });
+});
+
+describe('whose changes they are', () => {
+  it('are read back only by the owner of the run, and go with the conversation', async () => {
+    const [p, other] = [await investor(), await investor()];
+    const r = await ask(p.id, question(), { deps: withModel(drawRoce, goodAnswer) });
+    assert.equal((await changesOfRun(p.id, r.runId)).length, 1);
+    assert.equal((await changesOfRun(other.id, r.runId)).length, 0);
+    assert.equal(await getBoardOfConversation(other.id, r.conversationId), null);
+    await deleteConversation(p.id, r.conversationId);
+    assert.equal(await db.board.count({ where: { userId: p.id } }), 0);
+  });
+});

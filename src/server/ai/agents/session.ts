@@ -1,12 +1,14 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { InstrumentRef } from '../../../contracts/company.ts';
-import { RUN_CEILING } from '../config.ts';
+import { LIMITS, RUN_CEILING } from '../config.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import { safeLabel } from '../evidence/untrusted.ts';
 import { composeInstructions, refs, type Prompt } from '../prompts/index.ts';
 import type { AgentResult, PromptRef, RunLimits, RuntimeTool, StepInfo } from '../runtime/port.ts';
 import type { ToolContext } from '../tools/index.ts';
 import type { AiDeps } from '../types.ts';
+import type { BoardDesk } from '../board/desk.ts';
+import { ADVICE_CHECK } from '../prompts/index.ts';
 
 export type ProgressStage = 'planning' | 'reading' | 'calculating' | 'writing' | 'checking' | 'repairing';
 export interface CopilotInput {
@@ -16,6 +18,8 @@ export interface CopilotInput {
   instruments: InstrumentRef[]; includePortfolio: boolean; reframe: boolean;
   history: { role: 'user' | 'assistant'; content: string }[];
   lens: { slug: string; version: number; title: string; body: string } | null;
+  /** The board beside the chat, when this run may change it. */
+  board?: BoardDesk;
   signal: AbortSignal;
   onProgress(stage: ProgressStage, label: string): void;
   onStep(step: StepInfo): void;
@@ -33,11 +37,12 @@ export class CopilotSession {
   constructor(readonly input: CopilotInput, readonly deps: AiDeps) {
     this.deadline = Date.now() + RUN_CEILING[input.depth].timeoutMs;
     this.ledger.setUserCompanies(input.instruments);
+    for (const c of input.board?.onBoard ?? []) this.ledger.addCompany(c);
   }
 
   get toolContext(): ToolContext {
-    const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep } = this.input;
-    return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, onProgress, onStep };
+    const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep, board } = this.input;
+    return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, board, onProgress, onStep, ...(this.deps.adviceCheck ? { freeOfAdvice: (text: string) => this.freeOfAdvice(text) } : {}) };
   }
 
   /** Runs one model call or loop inside what is left of the run's budget. */
@@ -61,6 +66,15 @@ export class CopilotSession {
     if (!extra.check) this.modelId = result.modelId ?? this.modelId;
     return result;
   }
+
+  /** A small second model reads for advice that the word list missed. No verdict counts as a bad one. */
+  async freeOfAdvice(text: string): Promise<boolean> {
+    const verdict = await this.call('advice.check', [ADVICE_CHECK], `ANSWER TEXT\n${text}`, z.object({ advice: z.boolean() }), LIMITS.adviceCheck, { check: true });
+    return verdict.output?.advice === false;
+  }
+
+  /** The brief with the board, for the agents that may change it. */
+  briefWithBoard(): string { return this.input.board ? `${this.input.board.describe()}\n\n${this.brief()}` : this.brief(); }
 
   /** The question plus what the user selected on screen. */
   brief(): string {
