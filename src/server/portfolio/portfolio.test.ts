@@ -33,6 +33,11 @@ describe('broker files', () => {
     assert.deepEqual(errors, ['The quantity “abc” is not a number.', 'The quantity is -2. It must be above zero.', 'The average price is missing.', 'The quantity is a formula, “=B2*2”. Save the file with values instead of formulas.', 'The quantity is 0. It must be above zero.', 'The average price “1,5” is not a number.']);
     assert.equal(parseHoldingsCsv('Symbol,Qty,Avg price\nA,abc,1').rows[0].typed.quantity, 'abc');
   });
+  it('refuses a line with more values than the file has columns, instead of reading 3,150.00 as 3', () => {
+    const read = (csv: string) => parseHoldingsCsv(csv).rows.map((r) => [r.symbol, r.quantity, r.avgCost, r.error === null]);
+    assert.deepEqual(read('symbol,quantity,average price\nTITAN,10,3,150.00\nINFY,1,200,000\nTCS,3,"3,150.00"\nLT,1,2,\nITC,4,5'), [['TITAN', null, null, false], ['INFY', null, null, false], ['TCS', 3, 3150, true], ['LT', 1, 2, true], ['ITC', 4, 5, true]]);
+    assert.match(parseHoldingsCsv('symbol,quantity,average price\nTITAN,10,3,150.00').rows[0].error!, /4 values, but the file has 3 columns.*quotation marks/);
+  });
   it('marks a line whose quotation mark never closes and still reads the lines after it', () => {
     const read = (csv: string) => parseHoldingsCsv(csv).rows.map((r) => [r.line, r.symbol, r.quantity, r.error?.slice(0, 16) ?? null]);
     const bad = [3, 'INFY', null, 'A quotation mark'];

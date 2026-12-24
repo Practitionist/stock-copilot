@@ -2,6 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CompanySearch } from '@/components/shell/company-search';
+import { useEarlyInput } from '@/components/shell/use-early-input';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { Button, LinkButton } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
@@ -58,6 +59,7 @@ export function ThesisEditor(props: ThesisEditorProps) {
     target.scrollIntoView({ block: 'center' });
   });
   const ready = useHydrated();
+  const early = useEarlyInput();
   const currency = company?.currency ?? 'INR';
   const editing = props.thesisId !== undefined;
   const room = claims.length < MAX_CLAIMS;
@@ -111,7 +113,7 @@ export function ThesisEditor(props: ThesisEditorProps) {
   const wordsOnly = company !== null && !company.coverage && claims.length > 0 && claims.every((c) => c.kind === 'TEXT');
   const starters = starterMeasures(measures).filter((m) => !claims.some((c) => c.metricKey === m.key));
   return (
-    <form onSubmit={save} noValidate className="space-y-8 *:max-w-3xl">
+    <form ref={early} onSubmit={save} noValidate className="space-y-8 *:max-w-3xl">
       <div ref={top} tabIndex={-1} className="outline-none">
         {problem ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 border-l-2 border-down pl-3">

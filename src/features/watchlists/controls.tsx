@@ -7,6 +7,7 @@ import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { iconButton } from '@/components/ui/styles';
+import { useRowFocus } from '@/components/ui/use-row-focus';
 import { useEarlyInput } from '@/components/shell/use-early-input';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { unwrap, useAction } from '@/features/settings/client';
@@ -45,9 +46,10 @@ export function AddCompany({ listId, listName }: { listId: string; listName: str
 
 export function RemoveCompany({ listId, instrumentId, label }: { listId: string; instrumentId: string; label: string }) {
   const action = useAction();
+  const moveOn = useRowFocus();
   return (
     <>
-      <button type="button" className={iconButton} aria-label={label} disabled={action.pending} onClick={() => void action.run(() => unwrap(removeCompanyAction(listId, instrumentId)))}><X aria-hidden className="size-4" /></button>
+      <button type="button" data-removes-row className={iconButton} aria-label={label} aria-disabled={action.pending || undefined} onClick={(e) => { if (action.pending) return; moveOn(e.currentTarget); void action.run(() => unwrap(removeCompanyAction(listId, instrumentId))); }}><X aria-hidden className="size-4" /></button>
       <ErrorText>{action.error}</ErrorText>
     </>
   );

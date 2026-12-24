@@ -5,7 +5,7 @@ import { heatLimit, heatStep } from '@/components/charts/geometry/marks';
 import { FILL, ink } from '@/components/charts/heatmap';
 import { cell } from '@/components/charts/tables';
 import { Pagination } from '@/components/ui/pagination';
-import { METRIC_BY_KEY, type ScreenQuery } from '@/contracts';
+import { amountCurrency, METRIC_BY_KEY, type ScreenQuery } from '@/contracts';
 import { companyHref } from '@/features/settings/links';
 import { formatByUnit } from '@/lib/format';
 import type { MatchRow } from '@/server/screener';
@@ -23,6 +23,8 @@ export function HeatmapView({ query, look, columns, rows, total }: { query: Scre
   const middleOf = (r: MatchRow, k: string) => middles.get(r.sector ?? NO_SECTOR)?.[k] ?? null;
   // One strength of colour per column, whatever the sector, so equal shades mean equal distances.
   const limits = Object.fromEntries(columns.map((k) => [k, heatLimit(rows.flatMap((r) => { const v = r.values[k], m = middleOf(r, k); return v === null || !m ? [] : [v - m.value]; }))]));
+  // Every amount shown is in the currency of the screen, whichever one the share trades in.
+  const amounts = amountCurrency(query);
   const pageCount = Math.ceil(rows.length / PAGE);
   const page = Math.min(query.page, Math.max(1, pageCount));
   const shown = rows.slice((page - 1) * PAGE, page * PAGE);
@@ -31,7 +33,7 @@ export function HeatmapView({ query, look, columns, rows, total }: { query: Scre
   const measure = (k: string) => METRIC_BY_KEY.get(k)!;
   const table = {
     caption: 'Companies by sector', columns: ['Company', 'Sector', ...columns.map((k) => measure(k).label)],
-    rows: shown.map((r) => ({ label: r.name, cells: [{ text: r.sector ?? NO_SECTOR }, ...columns.map((k) => { const gap = r.values[k] === null ? gapText(k, r.entityType) : null; return gap ? { text: gap } : cell(r.values[k], measure(k).unit, r.currency, 'Not in the filings we hold.'); })] })),
+    rows: shown.map((r) => ({ label: r.name, cells: [{ text: r.sector ?? NO_SECTOR }, ...columns.map((k) => { const gap = r.values[k] === null ? gapText(k, r.entityType) : null; return gap ? { text: gap } : cell(r.values[k], measure(k).unit, amounts ?? r.currency, 'Not in the filings we hold.'); })] })),
   };
   return (
     <>
@@ -49,18 +51,18 @@ export function HeatmapView({ query, look, columns, rows, total }: { query: Scre
                   return (
                     <Fragment key={sector}>
                       <tr>
-                        <th scope="colgroup" className="sticky left-0 z-10 bg-paper pt-4 pb-1 text-left leading-tight font-semibold">{sector}{g === 0 && page > 1 && mine.length < size ? ' (continued)' : ''}<span className="block text-[13px] font-normal text-ink-faint">{size < GROUP_MIN ? `${size} here, too few to shade` : `middle of ${size}`}</span></th>
-                        {columns.map((k) => { const m = middles.get(sector)?.[k]; return <td key={k} className="tabular pb-1 text-center align-bottom text-[13px] text-ink-faint">{m ? formatByUnit(m.value, measure(k).unit, mine[0].currency) : null}</td>; })}
+                        <th scope="colgroup" className="sticky left-0 z-10 bg-paper pt-4 pb-1 text-left leading-tight font-semibold">{sector}{g === 0 && page > 1 && mine.length < size ? ' (continued)' : ''}<span className="block text-[13px] font-normal text-ink-faint">{size < GROUP_MIN ? `${size} here, too few to shade` : `${size} companies`}</span></th>
+                        {columns.map((k) => { const m = middles.get(sector)?.[k]; return <td key={k} className="tabular pb-1 text-center align-bottom text-[13px] text-ink-faint">{m ? <>{formatByUnit(m.value, measure(k).unit, amounts ?? mine[0].currency)}<span className="block leading-tight">middle of {m.count}</span></> : null}</td>; })}
                       </tr>
                       {mine.map((r) => (
                         <tr key={r.id}>
                           <th scope="row" className="sticky left-0 z-10 bg-paper pr-2 text-left leading-tight font-normal"><Link href={companyHref(r)} className="inline-flex min-h-8 items-center text-pen hover:underline">{r.name}</Link></th>
                           {columns.map((k) => {
                             const v = r.values[k];
-                            if (v === null) return <td key={k} className="h-10 rounded-[3px] border border-dashed border-rule-strong text-center"><Gap metricKey={k} kind={r.entityType} reason={measure(k).unit === 'currency' ? 'Not in the filings we hold, or reported in another currency than the share’s.' : null} /></td>;
+                            if (v === null) return <td key={k} className="h-10 rounded-[3px] border border-dashed border-rule-strong text-center"><Gap metricKey={k} kind={r.entityType} reason={measure(k).unit === 'currency' ? 'Not in the filings we hold, or reported in another currency.' : null} /></td>;
                             const m = middleOf(r, k);
                             const step = m ? heatStep(v, m.value, limits[k]) : 0;
-                            return <td key={k} className="tabular h-10 rounded-[3px] text-center font-semibold" style={{ background: FILL[step], color: ink(step) }}>{formatByUnit(v, measure(k).unit, r.currency)}</td>;
+                            return <td key={k} className="tabular h-10 rounded-[3px] text-center font-semibold" style={{ background: FILL[step], color: ink(step) }}>{formatByUnit(v, measure(k).unit, amounts ?? r.currency)}</td>;
                           })}
                         </tr>
                       ))}

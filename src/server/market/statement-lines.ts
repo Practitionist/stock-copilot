@@ -1,5 +1,6 @@
 import 'server-only';
 import { LINE_ITEMS, type StatementItems, type StatementLineKey, type StatementLines } from '@/contracts';
+import type { StatementPeriod } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { visibleLicences } from '@/server/policy';
 import { readDefinition } from './definition-breaks';
@@ -24,8 +25,11 @@ export async function getStatementLines(id: string, opts: { periodType?: 'ANNUAL
     where: { instrumentId: id, basis, periodType: opts.periodType ?? 'ANNUAL', supersededById: null, licence: { in: visibleLicences() } },
     orderBy: { periodEnd: 'desc' }, take: Math.min(Math.max(opts.limit ?? 10, 1), 40),
   });
-  return rows.map((r) => ({
+  return rows.map(toStatementLines);
+}
+export function toStatementLines(r: StatementPeriod): StatementLines {
+  return {
     periodType: r.periodType, periodEnd: isoDay(r.periodEnd), fiscalLabel: r.fiscalLabel, currency: r.currency, ...toLines(parseItems(r.items)), breaks: readDefinition(r.items).breaks,
     provenance: { source: r.source, sourceUrl: r.sourceUrl, asOf: isoDay(r.periodEnd), licence: r.licence },
-  }));
+  };
 }

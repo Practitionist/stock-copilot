@@ -1,5 +1,5 @@
 import { METRIC_BY_KEY, type MetricGroup } from '../../contracts/metrics.ts';
-import type { ScreenQuery } from '../../contracts/screener.ts';
+import { amountCurrency, type ScreenQuery } from '../../contracts/screener.ts';
 import { formatMoney, type CurrencyCode } from '../../lib/format.ts';
 import { parseTyped, plainDigits, shiftDecimal } from '../../lib/typed-number.ts';
 
@@ -17,8 +17,6 @@ type Filter = ScreenQuery['filters'][number];
 export const AMOUNT_UNIT: Record<CurrencyCode, { places: number; hint: string }> = { INR: { places: 7, hint: '₹ crore' }, USD: { places: 6, hint: '$ million' } };
 export const isAmount = (metricKey: string): boolean => METRIC_BY_KEY.get(metricKey)?.unit === 'currency';
 export const currencyOf = (country: Country): CurrencyCode | null => (country === 'IN' ? 'INR' : country === 'US' ? 'USD' : null);
-const COUNTRY = { INR: 'IN', USD: 'US' } as const;
-const MARKET = { IN: 'India', US: 'United States' } as const;
 const MONEY = { INR: 'rupees', USD: 'dollars' } as const;
 
 /** One filter as typed. An amount keeps the currency it was typed in, whatever happens to the market above it. */
@@ -32,7 +30,7 @@ export function unitHint(row: Pick<Row, 'metricKey' | 'currency'>): string {
 const placesOf = (row: Pick<Row, 'metricKey' | 'currency'>) => (isAmount(row.metricKey) && row.currency ? AMOUNT_UNIT[row.currency].places : 0);
 
 export const toRows = (q: ScreenQuery): Row[] => q.filters.map((f, id): Row => {
-  const row = { id, metricKey: f.metricKey, operator: f.operator, currency: currencyOf(q.country) };
+  const row = { id, metricKey: f.metricKey, operator: f.operator, currency: amountCurrency(q) };
   return { ...row, value: plainDigits(shiftDecimal(f.value, -placesOf(row))) };
 });
 export function rowValue(row: Row): number | null {
@@ -57,20 +55,21 @@ export function amountInWords(row: Row): string | null {
 }
 
 /** What the form says, as a screen that can run, or the reason it cannot. Zero is the same in every currency. */
-export function readRows(rows: readonly Row[], country: Country): { filters: Filter[]; country: Country; note: string | null } | { error: string; rowId: number } {
+export function readRows(rows: readonly Row[], country: Country): Pick<ScreenQuery, 'filters' | 'currency'> & { note: string | null } | { error: string; rowId: number } {
   const label = (r: Row) => METRIC_BY_KEY.get(r.metricKey)!.label;
   const filters: Filter[] = [];
-  let market = country;
-  let note: string | null = null;
+  let first: { currency: CurrencyCode; label: string } | null = null;
   for (const r of rows) {
     const value = rowValue(r);
     if (value === null) return { error: `Enter a number for ${label(r)}, or remove that filter.`, rowId: r.id };
     filters.push({ metricKey: r.metricKey, operator: r.operator, value });
     if (!isAmount(r.metricKey) || value === 0) continue;
     if (!r.currency) return { error: `Choose rupees or dollars for ${label(r)}.`, rowId: r.id };
-    const own = COUNTRY[r.currency];
-    if (market === 'ALL') { market = own; note = `Showing companies in ${own === 'US' ? 'the United States' : 'India'} only, because ${label(r)} is an amount in ${MONEY[r.currency]}. We do not convert between currencies.`; }
-    else if (market !== own) return { error: country === 'ALL' ? 'One screen can use amounts in rupees or in dollars, not both.' : `${label(r)} is in ${MONEY[r.currency]}, but the market is ${MARKET[market]}. Change the unit or the market. We do not convert between currencies.`, rowId: r.id };
+    if (first && first.currency !== r.currency) return { error: 'One screen can use amounts in rupees or in dollars, not both.', rowId: r.id };
+    if (country === 'US' && r.currency === 'INR') return { error: `${label(r)} is in rupees, but the market is United States. Change the unit or the market. We do not convert between currencies.`, rowId: r.id };
+    first ??= { currency: r.currency, label: label(r) };
   }
-  return { filters, country: market, note };
+  // The country's own currency needs no words.
+  if (!first || first.currency === currencyOf(country)) return { filters, note: null };
+  return { filters, currency: first.currency, note: `Only companies whose accounts are in ${MONEY[first.currency]} can match, because ${first.label} is an amount in ${MONEY[first.currency]}. We do not convert between currencies.` };
 }

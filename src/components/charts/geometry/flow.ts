@@ -5,6 +5,8 @@ export interface FlowInput {
   /** Used in place of operating profit for lenders, which do not report one. */
   pretax?: number | null;
   interest?: number | null; tax?: number | null; netProfit: number | null;
+  /** The accounts show other people owning part of its subsidiaries, so profit left after tax and net profit is theirs. */
+  otherOwners?: boolean;
 }
 export type FlowKind = 'sales' | 'income' | 'cost' | 'profit' | 'loss';
 export interface FlowNode { id: string; label: string; value: number; stage: number; kind: FlowKind }
@@ -59,11 +61,14 @@ export function buildFlow(input: FlowInput): { flow: Flow } | { reason: string }
     const interest = beforeTax ? 0 : isNum(input.interest) ? input.interest : null;
     if (tax != null) below.push({ id: 'tax', cost: 'Tax', income: 'Tax credit', value: tax });
     if (interest != null && !beforeTax) below.push({ id: 'interest', cost: 'Interest', income: 'Interest received', value: interest });
-    const other = op - (tax ?? 0) - (interest ?? 0) - net;
+    // Between profit before tax and net profit there is tax, and the part of the profit that other owners have.
+    const afterTax = tax != null && isNum(input.pretax) ? input.pretax - tax - net : null;
+    const other = op - (tax ?? 0) - (interest ?? 0) - net - (afterTax ?? 0);
     const missing = [tax == null ? 'tax' : null, interest == null ? 'interest' : null].filter((x) => x != null);
     if (missing.length) notes.push(`${missing.join(' and ').replace(/^./, (c) => c.toUpperCase())} not reported separately; included in the difference shown.`);
     const what = missing.length ? `${missing.join(', ').replace(/^./, (c) => c.toUpperCase())} and other` : 'Other';
     below.push({ id: 'other', cost: missing.length ? what : 'Other costs', income: missing.length ? `${what}, net gain` : 'Other income', value: other });
+    if (afterTax != null) below.push({ id: 'owners', cost: input.otherOwners ? 'Profit of other owners' : 'Other items after tax', income: input.otherOwners ? 'Losses of other owners' : 'Other gains after tax', value: afterTax });
   }
   const costs = below.filter((b) => b.value > tiny);
   const incomes = below.filter((b) => b.value < -tiny);
@@ -92,8 +97,10 @@ export function buildFlow(input: FlowInput): { flow: Flow } | { reason: string }
     const outs = costs.map((b) => node(b.id, b.cost, b.value, stage, 'cost'));
     // Rounding differences too small to draw stay with profit's neighbours instead of becoming a sliver.
     const profit = node('net', 'Net profit', net, stage, 'profit');
-    nodes.push(...inputs, profit, ...outs);
-    links.push(...match([last, ...inputs], [profit, ...outs]));
+    // A gain sits above the profit it joins, so its ribbon runs into net profit and never into tax. Sales stay first.
+    if (last.id === 'sales') nodes.push(...inputs); else nodes.splice(nodes.indexOf(last), 0, ...inputs);
+    nodes.push(profit, ...outs);
+    links.push(...match(last.id === 'sales' ? [last, ...inputs] : [...inputs, last], [profit, ...outs]));
     return { flow: { nodes, links, stages: stage + 1, revenue, notes } };
   }
 
@@ -145,6 +152,6 @@ export function ribbon(a0: number, a1: number, aAt: number, b0: number, b1: numb
 }
 
 /** The lines we store for one period, as the diagram needs them. */
-export function flowInput(v: Readonly<Partial<Record<'revenue' | 'costOfRevenue' | 'grossProfit' | 'ebit' | 'pretaxIncome' | 'interestExpense' | 'taxExpense' | 'netIncome', number | null>>>): FlowInput {
-  return { revenue: v.revenue ?? null, costOfRevenue: v.costOfRevenue, grossProfit: v.grossProfit, operatingProfit: v.ebit, pretax: v.pretaxIncome, interest: v.interestExpense, tax: v.taxExpense, netProfit: v.netIncome ?? null };
+export function flowInput(v: Readonly<Partial<Record<'revenue' | 'costOfRevenue' | 'grossProfit' | 'ebit' | 'pretaxIncome' | 'interestExpense' | 'taxExpense' | 'netIncome' | 'minorityInterest', number | null>>>): FlowInput {
+  return { revenue: v.revenue ?? null, costOfRevenue: v.costOfRevenue, grossProfit: v.grossProfit, operatingProfit: v.ebit, pretax: v.pretaxIncome, interest: v.interestExpense, tax: v.taxExpense, netProfit: v.netIncome ?? null, otherOwners: Boolean(v.minorityInterest) };
 }

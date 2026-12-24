@@ -90,7 +90,8 @@ export function Refuse() {
 
 /** One dot for each question, so the size of a plan is something you can see. */
 function Dots({ count, color }: { count: number; color: ChartColor }) {
-  const across = 50, step = 7, full = Math.floor(count / across), rest = count % across;
+  // Forty across fits the narrowest phone, so a dot is never cut off or left out.
+  const across = 40, step = 7, full = Math.floor(count / across), rest = count % across;
   const dots = { backgroundImage: `radial-gradient(circle at 50% 50%, ${colorVar(color)} 2.3px, transparent 2.8px)`, backgroundSize: `${step}px ${step}px` };
   return <span aria-hidden className="block">{full ? <span className="block" style={{ ...dots, width: across * step, height: full * step }} /> : null}{rest ? <span className="block" style={{ ...dots, width: rest * step, height: step }} /> : null}</span>;
 }

@@ -119,7 +119,7 @@ const c = fromMetrics({ series: company.metrics, keys: ['revenue', 'net_income']
 - `company-search` **client**: `CompanySearch {onSelect?(instrument), name?, label?, hideLabel?, placeholder?, defaultValue?}`; `companyHref({exchange,symbol})` (client module). Calls `GET /api/search?q=`, accepting `InstrumentRef[]` or `{results|items|instruments}`.
 - `nav-link` **client**: `NavLink {href, exact?, activeClassName?}`
 - `theme-toggle`, `skip-link`, `theme-provider`, `use-hydrated` (`useHydrated()`)
-- `use-early-input` **client**: `useEarlyInput()` returns a ref for a form whose fields keep their value in state, so what was typed, chosen or ticked before the script arrived is not lost. Uncontrolled forms read with `FormData` do not need it.
+- `use-early-input` **client**: `useEarlyInput()` returns a ref for a form whose fields keep their value in state, so what was typed, chosen or ticked before the script arrived is not lost. Uncontrolled forms read with `FormData` do not need it. Mark a box where Enter sends the form with `data-enter-sends`, and Enter pressed too early is sent as soon as the page is ready.
 
 ## brand/, public/, auth/
 

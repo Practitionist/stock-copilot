@@ -9,7 +9,7 @@ import { isoDay } from '@/server/market/statements';
 import { visibleLicences } from '@/server/policy';
 import { parseHoldingsCsv, type CsvRow } from './csv';
 import { matchAll } from './match';
-import { lotsByCompany, merged, together, type Held, type Lot, type MergeMode } from './merge';
+import { lotsByCompany, merged, together, type Held, type ImportMode, type Lot, type MergeMode } from './merge';
 import { buildPortfolioView } from './view';
 
 const MAX_PORTFOLIOS = 20;
@@ -137,10 +137,11 @@ export async function previewImport(csv: string, into?: { userId: string; name: 
 }
 
 const matched = (r: Line): string | null => (r.error ? null : r.match?.id ?? null);
-export interface ImportOptions { mode?: MergeMode; /** What the person was shown for companies they already held. Needed for 'add'. */ seen?: Held; /** The company a line is saved as. */ pick?: (r: Line) => string | null }
+export interface ImportOptions { mode?: ImportMode; /** What the person was shown for companies they already held. Needed for 'add'. */ seen?: Held; /** The company a line is saved as. */ pick?: (r: Line) => string | null }
 /**
  * Saves the valid lines of a file into a portfolio, making it if needed. Repeated lines for one company (several
- * lots) are added up at their weighted average cost. Companies already held are replaced, or added to with `mode: 'add'`.
+ * lots) are added up at their weighted average cost. Companies already held are replaced, added to with `mode: 'add'`,
+ * or left alone with `mode: 'keep'`.
  */
 export async function confirmImport(userId: string, portfolioName: string, csv: string, { mode = 'replace', seen = {}, pick = matched }: ImportOptions = {}): Promise<{ portfolioId: string; imported: number; preview: ImportCheck }> {
   const [preview, portfolios] = await Promise.all([previewImport(csv, { userId, name: portfolioName }), db.investorPortfolio.findMany({ where: { userId }, select: { name: true } })]);
@@ -152,8 +153,9 @@ export async function confirmImport(userId: string, portfolioName: string, csv: 
   if (mode === 'add' && [...lots.keys()].some((id) => !sameLot(held[id], seen[id]))) throw changed();
 
   const target = Prisma.sql`INSERT INTO investor_portfolios (id, user_id, name) VALUES (gen_random_uuid()::text, ${userId}, ${portfolioName}) ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`;
-  const lines = [...lots].map(([instrumentId, lot]) => ({ instrumentId, lot: held[instrumentId] ? merged(held[instrumentId], lot, mode) : lot, seen: held[instrumentId] ?? null }));
+  const lines = [...lots].filter(([id]) => mode !== 'keep' || !held[id]).map(([instrumentId, lot]) => ({ instrumentId, lot: held[instrumentId] && mode !== 'keep' ? merged(held[instrumentId], lot, mode) : lot, seen: held[instrumentId] ?? null }));
+  if (lines.length === 0) throw new AppError('INVALID_INPUT', 'You already hold every company in this file, so there is nothing new to import.');
   const { portfolioId, saved } = await saveLots(target, lines, mode === 'replace');
   if (saved < lines.length) throw changed(); // another tab saved first; what it saved stays, and nothing is added twice
-  return { portfolioId, imported: lots.size, preview };
+  return { portfolioId, imported: lines.length, preview };
 }

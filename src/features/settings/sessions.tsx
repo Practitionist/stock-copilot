@@ -8,6 +8,8 @@ import { formatDateTime } from '@/lib/format';
 import { useAction } from './client';
 import { ErrorText } from './parts';
 
+/** Sent by a form on the same page that ended sessions, so the list does not go on showing them. */
+export const SESSIONS_CHANGED = 'sessions-changed';
 interface Row { token: string; userAgent?: string | null; createdAt: Date | string }
 
 /** "Chrome on Windows". The raw header is long and tells a person nothing. */
@@ -27,8 +29,13 @@ export function Sessions() {
     setData({ rows: list.data ?? [], current: current.data?.session.token ?? null });
   }, []);
   const { run } = action;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on first show
-  useEffect(() => { void run(load); }, [load]);
+  useEffect(() => {
+    const refresh = () => void run(load);
+    refresh();
+    window.addEventListener(SESSIONS_CHANGED, refresh);
+    return () => window.removeEventListener(SESSIONS_CHANGED, refresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on first show
+  }, [load]);
 
   if (!data) return action.error ? <ErrorText>{action.error}</ErrorText> : <SkeletonText label="Loading your sessions" />;
   const others = data.rows.filter((r) => r.token !== data.current);

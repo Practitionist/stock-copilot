@@ -127,3 +127,12 @@ test('the watched reasons say the limits are yours, and none is broken by bad lo
   await expect(watch.getByText(/Your limit, for example 40/)).toBeVisible();
   await expect(watch.getByText('Bad loans crossed your limit')).toHaveCount(0);
 });
+
+test('the landing page fits the narrowest phones', async ({ page }) => {
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Start free. Grow into it.' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width} px`).toBeLessThanOrEqual(0);
+  }
+});

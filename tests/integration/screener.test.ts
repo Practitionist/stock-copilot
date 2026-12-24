@@ -6,7 +6,7 @@ import { countKept } from '@/features/screener/look';
 import { screenQuerySchema, type ScreenQuery } from '@/contracts';
 import { db } from '@/server/db';
 import { resetEnvForTests } from '@/server/env';
-import { conditionFigures, listSectors, runScreen, screenMatches, screenPage } from '@/server/screener';
+import { conditionFigures, leftOutByCurrency, listSectors, runScreen, screenMatches, screenPage } from '@/server/screener';
 
 const q = (over: object = {}): ScreenQuery => screenQuerySchema.parse(over);
 const ids = async (over: object) => (await runScreen(q(over))).rows.map((r) => r.instrument.id);
@@ -48,6 +48,26 @@ describe('screener', () => {
     assert.equal(sorted.missingData, 1);
     assert.match(sorted.rows[2].reasons?.revenue ?? '', /Reported in EUR, so it is not ranked against amounts in US dollars/);
     assert.equal(sorted.rows[0].reasons, undefined);
+  });
+  it('matches an amount in the currency of the accounts, wherever the share trades, and names who that leaves out', async () => {
+    await makeInstrument({ id: 'NSE:INFX', coverage: true, country: 'IN', sector: 'Services' });
+    await makeInstrument({ id: 'NSE:WIPX', coverage: true, country: 'IN', sector: 'Services' });
+    await makeMetric('NSE:INFX', 'revenue', 700, { currency: 'USD' }); await makeMetric('NSE:WIPX', 'revenue', 800, { currency: 'INR' });
+    const revenue = (over: object) => q({ sectors: ['Services'], filters: [{ metricKey: 'revenue', operator: 'GTE', value: 600 }], ...over });
+    try {
+      for (const [over, kept, left] of [[{ country: 'IN' }, 'NSE:WIPX', 'NSE:INFX'], [{ country: 'IN', currency: 'USD' }, 'NSE:INFX', 'NSE:WIPX'], [{ currency: 'USD' }, 'NSE:INFX', 'NSE:WIPX']] as const) {
+        const query = revenue(over);
+        const [found, matches, out, figures] = await Promise.all([runScreen(query), screenMatches(query, ['revenue']), leftOutByCurrency(query), conditionFigures(['revenue'])]);
+        assert.deepEqual(found.rows.map((r) => r.instrument.id), [kept]);
+        assert.equal(matches.rows[0].values.revenue, kept === 'NSE:INFX' ? 700 : 800);
+        assert.deepEqual([out.total, out.companies.map((c) => c.id)], [1, [left]]);
+        assert.deepEqual(countKept(figures, query, query.filters), { kept: 1, of: 2, missing: 0, otherCurrency: 1 });
+      }
+      assert.deepEqual(await ids({ country: 'US', filters: [{ metricKey: 'revenue', operator: 'GTE', value: 1 }], sort: { metricKey: 'revenue', direction: 'desc' } }), ['NASDAQ:C', 'NASDAQ:A']);
+      assert.deepEqual((await ids({ sectors: ['Services'], filters: [{ metricKey: 'revenue', operator: 'GT', value: 0 }] })).sort(), ['NSE:INFX', 'NSE:WIPX']);
+      // Who fails another condition is not left out because of the currency.
+      assert.equal((await leftOutByCurrency(revenue({ country: 'IN', filters: [{ metricKey: 'revenue', operator: 'GTE', value: 600 }, { metricKey: 'roe', operator: 'GTE', value: 1 }] }))).total, 0);
+    } finally { await db.instrument.deleteMany({ where: { id: { in: ['NSE:INFX', 'NSE:WIPX'] } } }); }
   });
   it('rejects anything that is not a known metric or operator, and treats text as data', async () => {
     const evil = [

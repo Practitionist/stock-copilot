@@ -26,7 +26,7 @@ const paste = async (page: Page, csv: string) => {
 };
 const row = (page: Page) => page.getByRole('table', { name: 'Holdings' }).getByRole('row').filter({ hasText: 'Apple' });
 
-test('a second broker’s file is added to the first, the same file again replaces it, and the table follows', async ({ page }) => {
+test('a second broker’s file is added when the person says so, a file already added is recognised, and the table follows', async ({ page }) => {
   test.slow();
   await signUp(page);
   await page.goto('/portfolio');
@@ -38,11 +38,26 @@ test('a second broker’s file is added to the first, the same file again replac
   await expect(page.locator('section').filter({ has: page.getByRole('heading', { name: 'Summary' }) }).getByText('$1,000', { exact: true })).toBeVisible();
 
   await paste(page, 'symbol,quantity,average price\nAAPL,30,200');
-  await expect(page.getByRole('radio', { name: /Add together/ })).toBeChecked();
+  // Either choice can be the wrong one, so none is made and nothing can be imported yet.
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Import/ })).toBeDisabled();
   await expect(page.getByText('You hold 10 at $100.00')).toBeVisible();
+  await page.getByRole('radio', { name: /Add together/ }).check();
   await expect(page.getByText('Becomes 40 at $175.00')).toBeVisible();
   await page.getByRole('button', { name: 'Import 1 line' }).click();
   await expect(row(page)).toContainText('$175.00');
+
+  // The first broker's file once more: adding would count it twice, replacing would drop the second broker.
+  await paste(page, 'symbol,quantity,average price\nAAPL,10,100\nMSFT,2,50');
+  await expect(page.getByText(/already added to another broker’s/)).toBeVisible();
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await page.getByRole('radio', { name: /Leave them as they are/ }).check();
+  await page.getByRole('button', { name: 'Import 1 line' }).click();
+  await expect(page.getByRole('table', { name: 'Holdings' }).getByRole('row').filter({ hasText: 'Microsoft' })).toContainText('$50.00');
+  await expect(row(page)).toContainText('$175.00');
+
+  await paste(page, 'symbol,quantity,average price\nAAPL,10,3,150.00\nMSFT,2,50');
+  await expect(page.getByText(/This line has 4 values, but the file has 3 columns/)).toBeVisible();
 
   await paste(page, 'symbol,quantity,average price\nAAPL,40,175');
   await expect(page.getByRole('radio', { name: /Replace/ })).toBeChecked();
@@ -66,6 +81,9 @@ test('adding a company twice asks what to do, accepts commas and a currency sign
   await dialog.getByLabel('Quantity').fill('1,000');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByText('You already hold Apple')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('Choose what should happen first: add together, or replace.')).toBeVisible();
+  await dialog.getByRole('radio', { name: /Add together/ }).check();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(row(page)).toContainText('$700.00');
 

@@ -110,7 +110,6 @@ export function describeFilter(f: Filter, currency: Currency | null): string {
 
 const CURRENCY_OF = { IN: 'INR', US: 'USD' } as const;
 const COUNTRY_OF = { INR: 'IN', USD: 'US' } as const;
-const PLACE = { IN: 'Indian', US: 'US' } as const;
 const MONEY = { INR: 'rupees', USD: 'dollars' } as const;
 /** The currency an amount names, by symbol, by word, or by counting in lakh and crore. */
 function currencyIn(cur?: string, unit?: string, post?: string): Currency | null {
@@ -162,14 +161,15 @@ export function parseScreenByRules(raw: string, market: ScreenQuery['country'] =
   take(/\b(?:indian?|nse|bse|bharat(?:iya)?)\b(?:\s+listed)?/i, () => { asked = 'IN'; understood.push('Indian companies'); });
   take(/\b(?:u\.?s\.?a?|american|nasdaq|nyse)\b(?=\s+(?:listed|stocks?|compan)|\s*$|\s*,|\s+with)/i, () => { asked = asked === 'IN' ? 'ALL' : 'US'; understood.push('US companies'); });
 
-  // Amounts decide the market when the person did not: a rupee amount can only be compared with companies that report in rupees.
+  // An amount is compared with accounts in its own currency, in whichever country the share trades.
   const named = new Set([...rest.matchAll(NUMBERS)].flatMap(({ groups: g }) => currencyIn(g?.cur, g?.unit, g?.post) ?? []));
   const sizes = SIZE_WORDS.test(rest);
   if (named.size === 0 && sizes && (asked ?? market) !== 'US') named.add('INR');
   const [only] = named.size === 1 ? named : [];
-  const inferred = only && (asked === null || asked === 'ALL') ? COUNTRY_OF[only] : null;
-  let country: ScreenQuery['country'] = inferred ?? asked ?? market;
-  const currency = (): Currency | null => (country === 'ALL' ? null : CURRENCY_OF[country]);
+  // No US company we list reports in rupees, so that pair is refused instead of finding nothing.
+  const own = only && !(asked === 'US' && only === 'INR') ? only : null;
+  let country: ScreenQuery['country'] = asked ?? (own && COUNTRY_OF[own] !== market ? 'ALL' : market);
+  const currency = (): Currency | null => own ?? (country === 'ALL' ? null : CURRENCY_OF[country]);
   /** Adds filters whose amounts are in `own` currency, or says why it cannot. Zero is the same in every currency. */
   let usedAmount = false;
   const addAmounts = (list: readonly Filter[], own: Currency | null, words: (c: Currency | null) => string, wanted: string) => {
@@ -266,13 +266,14 @@ export function parseScreenByRules(raw: string, market: ScreenQuery['country'] =
     notUnderstood.push(`${wanted}: add a number, for example "${label(key)} ${METRIC_BY_KEY.get(key)!.higherIsBetter === false ? 'below' : 'above'} 10"`);
   }
   if (dangling) notUnderstood.push('We could not tell what should be left out.');
-  if (inferred && usedAmount && inferred !== market) understood.push(`${PLACE[inferred]} companies only, because the amount is in ${MONEY[CURRENCY_OF[inferred]]}`);
   // Nothing used the amount, so it says nothing about the market.
-  if (inferred && !usedAmount) country = asked ?? market;
+  if (own && !usedAmount) country = asked ?? market;
+  const ofAmounts = usedAmount && own && !(country !== 'ALL' && CURRENCY_OF[country] === own) ? own : null;
+  if (ofAmounts) understood.push(`Only companies whose accounts are in ${MONEY[ofAmounts]}, because the amount is in ${MONEY[ofAmounts]}`);
   if (lenders) {
     if (filters.some((f) => LENDER_KEYS.has(f.metricKey))) understood.push('Banks and other lenders: only they report these measures');
     else notUnderstood.push(`${lenders}: choose the sector from the sector list, or add a lender measure such as "net bad loans below 1%"`);
   }
   if (filters.length > 12) notUnderstood.push('We can use 12 filters at most, so the last ones were left out.');
-  return { query: { country, sectors: [], filters: filters.slice(0, 12), ...(sort ? { sort } : {}), page: 1, pageSize: 25 }, understood, notUnderstood };
+  return { query: { country, ...(ofAmounts ? { currency: ofAmounts } : {}), sectors: [], filters: filters.slice(0, 12), ...(sort ? { sort } : {}), page: 1, pageSize: 25 }, understood, notUnderstood };
 }

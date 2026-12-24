@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isMetricKey, METRIC_BY_KEY } from '../../contracts/metrics.ts';
-import type { ScreenQuery } from '../../contracts/screener.ts';
+import { amountCurrency, type ScreenQuery } from '../../contracts/screener.ts';
 
 /** How the results are shown. It lives in the address and is stored with a saved screen, beside the filters. */
 const key = z.string().refine(isMetricKey);
@@ -21,8 +21,8 @@ const HEAT_DEFAULTS = [...DEFAULT_MEASURES, 'roa', 'operating_margin', 'debt_to_
 export const MAX_HEAT = 8;
 
 const isAmount = (k: string) => METRIC_BY_KEY.get(k)?.unit === 'currency';
-/** Rupees and dollars never share an axis, so an amount needs one market. */
-export const canPlot = (k: string, country: ScreenQuery['country']): boolean => country !== 'ALL' || !isAmount(k);
+/** Rupees and dollars never share an axis, so an amount needs one currency. */
+export const canPlot = (k: string, q: Pick<ScreenQuery, 'country' | 'currency'>): boolean => amountCurrency(q) !== null || !isAmount(k);
 const usedBy = (q: ScreenQuery) => [...new Set([...q.filters.map((f) => f.metricKey), ...(q.sort ? [q.sort.metricKey] : [])])];
 
 export function columnsFor(q: ScreenQuery, look: Look): string[] {
@@ -30,12 +30,12 @@ export function columnsFor(q: ScreenQuery, look: Look): string[] {
   if (look.view !== 'heatmap') return used.length ? used : [...DEFAULT_MEASURES];
   const own = [...new Set([...used, ...look.measures])];
   const all = look.measures.length ? own : [...new Set([...own, ...HEAT_DEFAULTS])].slice(0, Math.max(own.length, HEAT_DEFAULTS.length));
-  return all.filter((k) => canPlot(k, q.country)).slice(0, MAX_HEAT);
+  return all.filter((k) => canPlot(k, q)).slice(0, MAX_HEAT);
 }
 /** The two measures of the scatter: the ones chosen, then the ones filtered on, then two every company has. */
 export function axesFor(q: ScreenQuery, look: Look): { x: string; y: string } {
-  const pool = [...new Set([...usedBy(q), 'revenue_growth_yoy', 'roe', 'net_margin'])].filter((k) => canPlot(k, q.country));
-  const ok = (k: string | undefined) => (k && canPlot(k, q.country) ? k : undefined);
+  const pool = [...new Set([...usedBy(q), 'revenue_growth_yoy', 'roe', 'net_margin'])].filter((k) => canPlot(k, q));
+  const ok = (k: string | undefined) => (k && canPlot(k, q) ? k : undefined);
   const x = ok(look.x) ?? pool.find((k) => k !== look.y)!;
   return { x, y: ok(look.y) ?? pool.find((k) => k !== x)! };
 }
@@ -79,18 +79,21 @@ export function setAside<T extends Spot>(points: readonly T[]): { near: T[]; far
 }
 
 /** Latest figures of every covered company for the measures being filtered on, so counting needs no trip while typing. */
-export interface ConditionFigures { companies: { id: string; country: 'IN' | 'US'; sector: string | null }[]; values: Record<string, Record<string, number>> }
-export interface Kept { kept: number; /** Companies in the market and sectors chosen. */ of: number; missing: number }
+export interface ConditionFigures { companies: { id: string; country: 'IN' | 'US'; sector: string | null }[]; values: Record<string, Record<string, number>>; /** By company, for amounts: the currency of its accounts. */ currencies: Record<string, string> }
+export interface Kept { kept: number; /** Companies in the market and sectors chosen. */ of: number; missing: number; /** They have the figures, but in another currency than the amount. */ otherCurrency: number }
 const TEST = { GTE: (v: number, l: number) => v >= l, LTE: (v: number, l: number) => v <= l, GT: (v: number, l: number) => v > l, LT: (v: number, l: number) => v < l };
 /** How many companies a set of conditions keeps, by the same rule as the search. Null until the figures are here. */
-export function countKept(figures: ConditionFigures, scope: Pick<ScreenQuery, 'country' | 'sectors'>, filters: ScreenQuery['filters']): Kept | null {
+export function countKept(figures: ConditionFigures, scope: Pick<ScreenQuery, 'country' | 'currency' | 'sectors'>, filters: ScreenQuery['filters']): Kept | null {
   if (filters.some((f) => !figures.values[f.metricKey])) return null;
   const inScope = figures.companies.filter((c) => (scope.country === 'ALL' || c.country === scope.country) && (scope.sectors.length === 0 || (c.sector !== null && scope.sectors.includes(c.sector))));
-  let kept = 0, missing = 0;
+  const currency = amountCurrency(scope);
+  let kept = 0, missing = 0, otherCurrency = 0;
   for (const { id } of inScope) {
     const values = filters.map((f) => figures.values[f.metricKey][id]);
     if (values.some((v) => v === undefined)) missing += 1;
+    // Zero is the same in every currency.
+    else if (filters.some((f) => isAmount(f.metricKey) && f.value !== 0 && figures.currencies[id] !== currency)) otherCurrency += 1;
     else if (filters.every((f, i) => TEST[f.operator](values[i], f.value))) kept += 1;
   }
-  return { kept, of: inScope.length, missing };
+  return { kept, of: inScope.length, missing, otherCurrency };
 }

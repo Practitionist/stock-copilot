@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { CompareBar } from '@/components/charts/compare-bar';
 import { Sparkline } from '@/components/charts/sparkline';
 import { colorVar, type ChartColor } from '@/components/charts/types';
+import { securityTypes } from '@/lib/security-type';
 import { formatByUnit, formatPeriod } from '@/lib/format';
 import type { Company } from './queries';
 import { bySector, sectorColor, type Trend } from './view';
@@ -20,23 +21,23 @@ function TrendCell({ label, name, trend, currency, color }: { label: string; nam
   );
 }
 
-function Name({ i }: { i: Company }) {
+function Name({ i, type }: { i: Company; type?: string }) {
   return (
     <div className="min-w-0">
       {/* The link covers the whole row, so there is one stop per company for keyboard and screen reader. */}
       <Link href={href(i)} className="text-lg leading-snug font-semibold break-words text-pen after:absolute after:inset-0">{i.name}</Link>
-      <p className="text-sm text-ink-soft">{i.exchange} {i.symbol}</p>
+      <p className="text-sm text-ink-soft">{i.exchange} {i.symbol}{type ? `. ${type}` : ''}</p>
     </div>
   );
 }
 
-function Row({ i }: { i: Company }) {
+function Row({ i, type }: { i: Company; type?: string }) {
   const f = i.figures;
   const row = 'relative grid grid-cols-2 gap-x-4 gap-y-3 border-b border-rule py-4 hover:bg-sunken focus-within:bg-sunken';
   if (!f) {
     return (
       <li className={`${row} py-3`}>
-        <div className="col-span-2"><Name i={i} /></div>
+        <div className="col-span-2"><Name i={i} type={type} /></div>
         <p className="col-span-2 -mt-2 text-sm text-ink-soft">Figures could not be loaded just now</p>
       </li>
     );
@@ -44,7 +45,7 @@ function Row({ i }: { i: Company }) {
   return (
     <li className={`${row} ${COLUMNS}`}>
       <div className="col-span-2 min-w-0 lg:col-span-1">
-        <Name i={i} />
+        <Name i={i} type={type} />
         <p className="mt-1 text-[13px] text-ink-faint">Year to {formatPeriod(f.periodEnd)}. From {f.source}{f.currency && f.currency !== i.currency ? `, accounts in ${f.currency === 'USD' ? 'US dollars' : 'rupees'}` : ''}.</p>
       </div>
       <TrendCell label="Revenue" name={i.name} trend={f.revenue} currency={f.currency} color={1} />
@@ -59,11 +60,11 @@ function Row({ i }: { i: Company }) {
 }
 
 /** A line of the long list: one link holding the name, the symbol and whether there is anything to see. */
-function PlainRow({ i }: { i: Company }) {
+function PlainRow({ i, type }: { i: Company; type?: string }) {
   return (
     <li className="border-b border-rule">
       <Link href={href(i)} className="grid min-h-11 items-center gap-x-4 py-2.5 hover:bg-sunken sm:grid-cols-[minmax(0,1fr)_14rem_10rem]">
-        <span className="font-semibold break-words text-pen">{i.name}</span>
+        <span className="font-semibold break-words text-pen">{i.name}{type ? <span className="block text-sm font-normal text-ink-soft">{type}</span> : null}</span>
         <span className="text-sm text-ink-soft">{i.exchange} {i.symbol}</span>
         <span className="text-sm text-ink-soft">{i.coverage ? 'Figures available' : 'No figures yet'}</span>
       </Link>
@@ -73,7 +74,8 @@ function PlainRow({ i }: { i: Company }) {
 
 /** Search matches and the full list keep the order they came in. Only a company with figures gets the drawn row. */
 export function CompanyList({ rows }: { rows: Company[] }) {
-  return <ul className="border-t border-rule">{rows.map((i) => (i.figures ? <Row key={i.id} i={i} /> : <PlainRow key={i.id} i={i} />))}</ul>;
+  const types = securityTypes(rows);
+  return <ul className="border-t border-rule">{rows.map((i) => (i.figures ? <Row key={i.id} i={i} type={types.get(i.id)} /> : <PlainRow key={i.id} i={i} type={types.get(i.id)} />))}</ul>;
 }
 
 /** Companies with figures, as the index of a notebook: one ruled section per sector, one line per company. */

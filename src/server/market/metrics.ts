@@ -23,9 +23,10 @@ const STRICTNESS: DataLicence[] = ['PUBLIC', 'COMMERCIAL', 'USER', 'UNLICENSED',
 const strictest = (list: DataLicence[]): DataLicence => list.reduce((a, b) => (STRICTNESS.indexOf(b) > STRICTNESS.indexOf(a) ? b : a), 'PUBLIC');
 
 /** Group accounts are the better picture of a company; standalone is used only when nothing else exists. */
+export const basisOf = (found: readonly { basis: StatementBasis }[]): StatementBasis | null => (found.some((f) => f.basis === 'CONSOLIDATED') ? 'CONSOLIDATED' : (found[0]?.basis ?? null));
 export async function statementBasis(instrumentId: string): Promise<StatementBasis | null> {
   const found = await db.statementPeriod.groupBy({ by: ['basis'], where: { instrumentId, supersededById: null, licence: { in: visibleLicences() } } });
-  return found.some((f) => f.basis === 'CONSOLIDATED') ? 'CONSOLIDATED' : (found[0]?.basis ?? null);
+  return basisOf(found);
 }
 
 const toPeriod = (s: StatementPeriod): FinancePeriod => ({ id: s.id, basis: s.basis, periodType: s.periodType, periodEnd: isoDay(s.periodEnd), currency: s.currency, items: parseItems(s.items) });
@@ -162,8 +163,10 @@ export async function getMetrics(id: string, keys?: string[], opts: { periodType
     db.instrument.findUnique({ where: { id }, select: { entityType: true, country: true } }),
     db.metricValue.findMany({ where: { instrumentId: id, ...(keys ? { key: { in: keys } } : {}), ...(opts.periodType ? { periodType: opts.periodType } : {}) }, orderBy: [{ periodEnd: 'desc' }, { key: 'asc' }] }),
   ]);
-  if (!instrument) return [];
-  const limit = opts.limit ?? 12;
+  return instrument ? pointsOf(instrument, rows, opts.limit) : [];
+}
+/** Stored metrics, newest first, as screens see them. */
+export function pointsOf(instrument: { entityType: EntityKind; country: string }, rows: readonly MetricValue[], limit = 12): MetricPoint[] {
   const seen = new Map<string, number>();
   return rows.flatMap((row) => {
     const point = toPoint(row, instrument);
@@ -198,7 +201,10 @@ export async function getRedFlags(id: string): Promise<RedFlag[]> {
     // Every version, oldest first.
     db.statementPeriod.findMany({ where: { instrumentId: id, licence: { in: visibleLicences() } }, orderBy: [{ periodEnd: 'desc' }, { version: 'asc' }] }),
   ]);
-  if (!instrument) return [];
+  return instrument ? flagsOf(instrument.entityType, rows, statements) : [];
+}
+/** Metrics oldest first; statements in every version, newest period first and oldest version first. */
+export function flagsOf(entityType: EntityKind, rows: readonly MetricValue[], statements: StatementPeriod[]): RedFlag[] {
   const breaks = seriesBreaks(statements.filter((s) => s.supersededById === null));
   const visible = rows.flatMap((row): ComputedMetric[] => {
     const lineage = lineageSchema.safeParse(row.inputs);
@@ -208,7 +214,7 @@ export async function getRedFlags(id: string): Promise<RedFlag[]> {
     if (breaks.some((b) => b.periodType === row.periodType && items.includes(b.item) && isoDay(row.periodEnd) < b.from)) return [];
     return [{ key: row.key, periodType: row.periodType, periodEnd: isoDay(row.periodEnd), value: row.value, status: row.status, missing: missingList(row.missing), formulaVersion: row.formulaVersion, inputs: { statementIds, items } }];
   });
-  const flags = visible.length > 0 ? financeEngine.detectRedFlags(visible, instrument.entityType) : [];
+  const flags = visible.length > 0 ? financeEngine.detectRedFlags(visible, entityType) : [];
   return [...flags, ...restatements(statements)];
 }
 

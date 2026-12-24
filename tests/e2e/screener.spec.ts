@@ -48,7 +48,7 @@ test('an amount keeps its size through every market change, and the explanation 
     await page.getByLabel('Market').selectOption(before);
     await words.fill('revenue above $100bn');
     await page.getByRole('button', { name: 'Turn into filters' }).click();
-    await expect(page).toHaveURL(/country=US&f=revenue%3AGT%3A100000000000/);
+    await expect(page).toHaveURL(before === 'US' ? /country=US&f=revenue%3AGT%3A100000000000/ : /currency=USD&f=revenue%3AGT%3A100000000000/);
     await expect(amount).toHaveValue('100000');
     await expect(page.getByText('Your amount: $100 billion.')).toBeVisible();
     await page.getByLabel('Market').selectOption('US');
@@ -64,6 +64,24 @@ test('an amount keeps its size through every market change, and the explanation 
   await page.goBack();
   await expect(amount).toHaveValue('100000');
   await expect(page.getByText('Understood. Change any of it below.')).toHaveCount(0);
+});
+
+test('a company is matched in the currency of its accounts, and named when that leaves it out', async ({ page }) => {
+  test.slow();
+  await signUp(page);
+  await page.goto('/screener?run=1&country=IN&f=revenue:GTE:1000000000', { waitUntil: 'networkidle' });
+  const found = page.getByRole('region', { name: 'Companies found' });
+  await expect(found.getByRole('link', { name: 'Wipro Limited' })).toBeVisible();
+  await expect(found.getByText(/Left out because its accounts are not in rupees: Infosys Limited \(US dollars\)/)).toBeVisible();
+  await openForm(page);
+  await expect(page.getByText(/Keeps 3 of 4 companies; 1 reports in another currency, so it is left out\./)).toBeVisible();
+  await page.getByLabel('Revenue: currency').selectOption('USD');
+  await page.getByLabel(/^Revenue: value/).fill('1000');
+  await page.getByRole('button', { name: 'Show companies' }).click();
+  await expect(page).toHaveURL(/country=IN&currency=USD/);
+  await expect(found.getByRole('link', { name: 'Infosys Limited' })).toBeVisible();
+  await expect(found.getByRole('link', { name: 'Wipro Limited' })).toHaveCount(0);
+  await expect(found).toContainText(/\$19\.\d+ billion/);
 });
 
 test('Enter opens the first match, even before the list has arrived', async ({ page }) => {
@@ -104,6 +122,27 @@ test('three views of the same results, with choices that Back and saved screens 
   await expect(page).toHaveURL(/view=heatmap/);
   const heat = page.getByRole('table', { name: /^Companies by sector, shaded/ });
   await expect(heat.getByRole('row', { name: /^JPMorgan/ })).toContainText('Not applicable');
+  // Every "middle of" is the number of companies in that sector with that figure.
+  const counts = await heat.evaluate((table) => {
+    const wrong: string[] = [];
+    let seen = 0;
+    const rows = [...table.querySelectorAll('tbody tr')];
+    rows.forEach((row, i) => {
+      if (!row.querySelector('th[scope=colgroup]')) return;
+      const next = rows.findIndex((r, j) => j > i && r.querySelector('th[scope=colgroup]'));
+      const mine = rows.slice(i + 1, next < 0 ? undefined : next);
+      [...row.querySelectorAll('td')].forEach((cell, k) => {
+        const said = /middle of (\d+)/.exec(cell.textContent ?? '')?.[1];
+        if (!said) return;
+        seen += 1;
+        const have = mine.filter((r) => !r.querySelectorAll('td')[k]!.className.includes('border-dashed')).length;
+        if (Number(said) !== have) wrong.push(`${row.textContent}: ${said} but ${have}`);
+      });
+    });
+    return { wrong, seen };
+  });
+  expect(counts.wrong).toEqual([]);
+  expect(counts.seen).toBeGreaterThan(0);
   await accessible(page);
   await page.getByText(/^Measures shown/).click();
   await page.getByLabel('ROCE').check();

@@ -1,5 +1,5 @@
 import { METRIC_BY_KEY } from '../../contracts/metrics.ts';
-import { screenQuerySchema, type ScreenQuery } from '../../contracts/screener.ts';
+import { amountCurrency, screenQuerySchema, type ScreenQuery } from '../../contracts/screener.ts';
 import { lookSchema, PLAIN_LOOK, type Look } from './look.ts';
 
 type Params = Record<string, string | string[] | undefined>;
@@ -20,6 +20,7 @@ export function queryFromParams(params: Params): ScreenQuery {
   const page = Math.trunc(Number(first(params.page)));
   return screenQuerySchema.parse({
     country: country === 'IN' || country === 'US' ? country : 'ALL',
+    currency: first(params.currency) === 'INR' || first(params.currency) === 'USD' ? first(params.currency) : undefined,
     sectors: all(params.sector).filter((s) => s.length <= 80).slice(0, 20),
     filters, sort, page: page >= 1 && page <= 500 ? page : 1,
   });
@@ -33,6 +34,7 @@ export const lookFromParams = (params: Params): Look => lookSchema.parse({
 export function hrefForQuery(query: ScreenQuery, look: Look = PLAIN_LOOK): string {
   const p = new URLSearchParams({ run: '1' });
   if (query.country !== 'ALL') p.set('country', query.country);
+  if (query.currency && query.currency !== amountCurrency({ country: query.country })) p.set('currency', query.currency);
   query.sectors.forEach((s) => p.append('sector', s));
   query.filters.forEach((f) => p.append('f', `${f.metricKey}:${f.operator}:${f.value}`));
   if (query.sort) p.set('sort', `${query.sort.metricKey}:${query.sort.direction}`);

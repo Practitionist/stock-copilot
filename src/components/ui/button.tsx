@@ -19,7 +19,7 @@ const SIZE: Record<ButtonSize, string> = {
 export function buttonClasses(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className?: string) {
   return cn(
     'inline-flex items-center justify-center gap-2 rounded-md text-center font-semibold transition-colors',
-    'disabled:pointer-events-none disabled:opacity-55 data-disabled:pointer-events-none data-disabled:opacity-55',
+    'disabled:pointer-events-none disabled:opacity-55 aria-busy:opacity-55 data-disabled:pointer-events-none data-disabled:opacity-55',
     VARIANT[variant], SIZE[size], className,
   );
 }
@@ -27,12 +27,13 @@ export function buttonClasses(variant: ButtonVariant = 'primary', size: ButtonSi
 export interface ButtonProps extends ComponentProps<'button'> {
   variant?: ButtonVariant;
   size?: ButtonSize;
-  /** Disables the button and announces that work is in progress. Keep the label. */
+  /** Ignores presses and announces that work is in progress. The button is not disabled, which would drop the keyboard to the top of the page. Keep the label. */
   pending?: boolean;
 }
-export function Button({ variant, size, pending, className, children, disabled, type = 'button', ...props }: ButtonProps) {
+export function Button({ variant, size, pending, className, children, disabled, type = 'button', onClick, ...props }: ButtonProps) {
   return (
-    <button type={type} className={buttonClasses(variant, size, className)} disabled={disabled || pending} aria-busy={pending || undefined} {...props}>
+    // Enter in a form presses its submit button, so this also stops a form being sent twice.
+    <button type={type} className={buttonClasses(variant, size, className)} disabled={disabled && !pending} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={pending ? (e) => e.preventDefault() : onClick} {...props}>
       {pending ? <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent" /> : null}
       {children}
     </button>

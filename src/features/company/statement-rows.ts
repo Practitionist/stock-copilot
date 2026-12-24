@@ -1,8 +1,10 @@
 import type { LineItem } from '../../contracts/metrics.ts';
 import type { StatementLineKey, StatementLines } from '../../contracts/services.ts';
 
+/** Rows no report names on its own, each exactly the difference between lines that are reported. */
+type GapKey = 'freeCashFlow' | 'otherIncome' | 'otherOwners' | 'bankOtherIncome' | 'bankOtherCosts';
 /** The three statements as a reader expects them. `total` rows are the ones to look at first. */
-export interface StatementRow { key: StatementLineKey | 'freeCashFlow'; label: string; total?: boolean }
+export interface StatementRow { key: StatementLineKey | GapKey; label: string; total?: boolean }
 export interface Statement { id: 'income' | 'balance' | 'cash'; title: string; rows: readonly StatementRow[] }
 const r = (key: StatementRow['key'], label: string, total = false): StatementRow => ({ key, label, total });
 
@@ -10,7 +12,7 @@ const CASH = { id: 'cash', title: 'Cash flow', rows: [r('operatingCashFlow', 'Ca
 export const GENERAL_STATEMENTS: readonly Statement[] = [
   { id: 'income', title: 'Profit and loss', rows: [
     r('revenue', 'Revenue', true), r('costOfRevenue', 'Cost of sales'), r('grossProfit', 'Gross profit', true), r('operatingExpenses', 'Running costs, after other operating income'), r('ebit', 'Operating profit (EBIT)', true),
-    r('interestExpense', 'Interest paid'), r('pretaxIncome', 'Profit before tax', true), r('taxExpense', 'Tax'), r('netIncome', 'Net profit', true), r('depreciation', 'Depreciation, included above'),
+    r('interestExpense', 'Interest paid'), r('otherIncome', 'Other income, after other costs'), r('pretaxIncome', 'Profit before tax', true), r('taxExpense', 'Tax'), r('otherOwners', 'Profit of other owners'), r('netIncome', 'Net profit', true), r('depreciation', 'Depreciation, included above'),
   ] },
   { id: 'balance', title: 'Balance sheet', rows: [
     r('cashAndEquivalents', 'Cash'), r('receivables', 'Owed by customers'), r('inventory', 'Stock'), r('currentAssets', 'Current assets', true), r('ppeNet', 'Buildings and equipment'), r('totalAssets', 'Total assets', true),
@@ -20,8 +22,8 @@ export const GENERAL_STATEMENTS: readonly Statement[] = [
 ];
 export const LENDER_STATEMENTS: readonly Statement[] = [
   { id: 'income', title: 'Profit and loss', rows: [
-    r('interestIncome', 'Interest earned'), r('interestExpense', 'Interest paid'), r('netInterestIncome', 'Net interest income', true), r('revenue', 'Revenue, after interest paid', true), r('provisions', 'Set aside for bad loans'),
-    r('pretaxIncome', 'Profit before tax', true), r('taxExpense', 'Tax'), r('netIncome', 'Net profit', true),
+    r('interestIncome', 'Interest earned'), r('interestExpense', 'Interest paid'), r('netInterestIncome', 'Net interest income', true), r('bankOtherIncome', 'Fees and other income'), r('revenue', 'Revenue, after interest paid', true), r('provisions', 'Set aside for bad loans'), r('bankOtherCosts', 'Running and other costs'),
+    r('pretaxIncome', 'Profit before tax', true), r('taxExpense', 'Tax'), r('otherOwners', 'Profit of other owners'), r('netIncome', 'Net profit', true),
   ] },
   { id: 'balance', title: 'Balance sheet', rows: [
     r('cashAndEquivalents', 'Cash'), r('grossAdvances', 'Loans'), r('netAdvances', 'Loans, after money set aside'), r('grossNpaAmount', 'Bad loans'), r('totalAssets', 'Total assets', true),
@@ -30,13 +32,33 @@ export const LENDER_STATEMENTS: readonly Statement[] = [
   { ...CASH, rows: CASH.rows.slice(0, 1) },
 ];
 
-/** Free cash flow is the one row we work out here; companies report spending with either sign. */
-export function rowValue(l: StatementLines, key: StatementRow['key']): number | null {
-  if (key !== 'freeCashFlow') return l.values[key];
-  const { operatingCashFlow: cash, capex } = l.values;
-  return cash === null || capex === null ? null : cash - Math.abs(capex);
+/** Null unless every line it needs is reported. `Interest paid` may be missing: then it is part of the other income, and `gapNotes` says so. */
+const GAPS: Record<GapKey, (v: StatementLines['values']) => number | null> = {
+  // Companies report spending with either sign.
+  freeCashFlow: (v) => take(v.operatingCashFlow, v.capex === null ? null : Math.abs(v.capex)),
+  otherIncome: (v) => take(v.pretaxIncome, v.ebit === null ? null : v.ebit - (v.interestExpense ?? 0)),
+  otherOwners: (v) => take(v.pretaxIncome, v.taxExpense, v.netIncome),
+  bankOtherIncome: (v) => take(v.revenue, v.netInterestIncome),
+  bankOtherCosts: (v) => take(v.revenue, v.provisions, v.pretaxIncome),
+};
+const take = (from: number | null, ...less: (number | null)[]): number | null => less.reduce((a, b) => (a === null || b === null ? null : a - b), from);
+const isGap = (key: StatementRow['key']): key is GapKey => key in GAPS;
+
+export const rowValue = (l: StatementLines, key: StatementRow['key']): number | null => (isGap(key) ? GAPS[key](l.values) : l.values[key]);
+export const isWorkedOut = (l: StatementLines, key: StatementRow['key']): boolean => isGap(key) || l.derived.includes(key);
+
+/** The rows of one table. A difference that is nothing in every period is left out. */
+export function rowsFor(s: Statement, lines: readonly StatementLines[]): StatementRow[] {
+  // Without other owners in the accounts, what is left after tax can be something else, such as a share in another company's result.
+  const owners = lines.some((l) => l.values.minorityInterest);
+  return s.rows.filter((row) => !isGap(row.key) || row.key === 'freeCashFlow' || lines.some((l) => rowValue(l, row.key)))
+    .map((row) => (row.key === 'otherOwners' && !owners ? { ...row, label: 'Other items after tax' } : row));
 }
-export const isWorkedOut = (l: StatementLines, key: StatementRow['key']): boolean => key === 'freeCashFlow' || l.derived.includes(key);
+/** What a reader needs to add the table up. */
+export function gapNotes(s: Statement, lines: readonly StatementLines[]): string[] {
+  const shown = rowsFor(s, lines).some((row) => row.key === 'otherIncome');
+  return shown && lines.some((l) => l.values.interestExpense === null && rowValue(l, 'otherIncome') !== null) ? ['Where interest paid is not reported, it is already taken off other income.'] : [];
+}
 
 const DAY = 86_400_000;
 const daysBetween = (a: string, b: string) => (Date.parse(a) - Date.parse(b)) / DAY;

@@ -17,7 +17,7 @@ import { formatNumber } from '@/lib/format';
 import { plural } from '@/lib/plural';
 import type { ImportCheck } from '@/server/portfolio';
 import { EMPTY_FILE, EXCEL_FILE, fileProblem } from '@/server/portfolio/csv';
-import { merged, suggestMode, type Lot, type MergeMode } from '@/server/portfolio/merge';
+import { importHint, merged, type ImportMode, type Lot } from '@/server/portfolio/merge';
 import { confirmImportAction, previewImportAction } from './actions';
 import { chosenId, lotsOf, needsChoice, type Choices } from './choices';
 import { lotText } from './merge-choice';
@@ -32,7 +32,7 @@ async function readText(file: File): Promise<string> {
 }
 
 /** `change` is set when the company is already in the portfolio: what is held, and what it becomes. */
-function PreviewRow({ row, choices, onChoose, change }: { row: ImportCheck['rows'][number]; choices: Choices; onChoose: (value: string) => void; change: { before: Lot; after: Lot; mode: MergeMode } | null }) {
+function PreviewRow({ row, choices, onChoose, change }: { row: ImportCheck['rows'][number]; choices: Choices; onChoose: (value: string) => void; change: { before: Lot; after: Lot | null; mode: ImportMode | null } | null }) {
   const id = chosenId(row, choices);
   const company = row.match ?? row.candidates.find((c) => c.id === id);
   const cell = (value: number | null, typed: string, digits: number) => (value === null ? (typed ? <span className="break-all">{typed.slice(0, 40)}</span> : 'Missing') : formatNumber(value, digits));
@@ -53,9 +53,9 @@ function PreviewRow({ row, choices, onChoose, change }: { row: ImportCheck['rows
         {id === null ? <span><Badge tone="warn">Left out</Badge>{row.error ? <span className="block text-[13px] text-ink-soft">{row.error}</span> : null}</span>
           : change && company ? (
             <span>
-              <Badge tone="pen">{change.mode === 'add' ? 'Adds to yours' : 'Replaces yours'}</Badge>
+              <Badge tone={change.mode ? 'pen' : 'warn'}>{change.mode === null ? 'Choose above' : change.mode === 'add' ? 'Adds to yours' : change.mode === 'replace' ? 'Replaces yours' : 'Left as it is'}</Badge>
               <span className="tabular block text-[13px] text-ink-soft">You hold {lotText(change.before, company.currency)}</span>
-              <span className="tabular block text-[13px]">Becomes {lotText(change.after, company.currency)}</span>
+              {change.after ? <span className="tabular block text-[13px]">Becomes {lotText(change.after, company.currency)}</span> : null}
             </span>
           ) : <Badge tone="up">Will import</Badge>}
       </Td>
@@ -73,7 +73,7 @@ export function ImportHoldings({ defaultName, primary }: { defaultName: string; 
   const [csv, setCsv] = useState('');
   const [preview, setPreview] = useState<ImportCheck | null>(null);
   const [choices, setChoices] = useState<Choices>({});
-  const [picked, setPicked] = useState<MergeMode | null>(null);
+  const [picked, setPicked] = useState<ImportMode | null>(null);
   // Starts the file box afresh after an import, so the same file can be chosen again.
   const [round, setRound] = useState(0);
 
@@ -96,11 +96,14 @@ export function ImportHoldings({ defaultName, primary }: { defaultName: string; 
   };
   const lots = preview ? lotsOf(preview.rows, choices) : new Map<string, Lot>();
   const held = preview?.held ?? {};
-  const suggestion = suggestMode(lots, held);
-  const mode = picked ?? suggestion?.mode ?? 'add';
-  const count = preview ? preview.rows.filter((r) => chosenId(r, choices) !== null).length : 0;
+  const hint = importHint(lots, held);
+  /** Null until the person has said what happens to companies they already hold. */
+  const mode = hint ? picked ?? hint.mode : 'add';
+  const ready = preview ? preview.rows.flatMap((r) => chosenId(r, choices) ?? []) : [];
+  // Companies that stay as they are import nothing.
+  const count = ready.filter((id) => mode !== 'keep' || !held[id]).length;
 
-  const confirm = () => action.run(async () => {
+  const confirm = () => mode && action.run(async () => {
     const seen = Object.fromEntries([...lots.keys()].flatMap((id) => (held[id] ? [[id, held[id]]] : [])));
     const done = await unwrap(confirmImportAction(name, csv, choices, { mode, seen }));
     reset('');
@@ -125,26 +128,27 @@ export function ImportHoldings({ defaultName, primary }: { defaultName: string; 
 
       {preview ? (
         <>
-          <p role="status" className="font-semibold">{count} of {plural(preview.rows.length, 'line')} will be imported. Nothing is saved until you confirm.</p>
-          {suggestion ? (
+          <p role="status" className="font-semibold">{ready.length === count ? count : `${count} new`} of {plural(preview.rows.length, 'line')} will be imported. Nothing is saved until you confirm.</p>
+          {hint ? (
             <div className="max-w-2xl border-l-2 border-warn pl-3">
-              <RadioGroup name="import-merge" legend={`You already hold ${plural([...lots.keys()].filter((id) => held[id]).length, 'company', 'companies')} in this file. What should happen?`} value={mode} onValueChange={(v) => setPicked(v === 'replace' ? 'replace' : 'add')}
-                options={[{ value: 'add', label: 'Add together', description: 'For a second broker. Quantities are added up at the average price.' }, { value: 'replace', label: 'Replace', description: 'For a newer file from the same broker. The file’s numbers take over.' }]} />
-              <p className="mt-1 text-sm">{suggestion.why}</p>
+              <RadioGroup name="import-merge" legend={`You already hold ${plural([...lots.keys()].filter((id) => held[id]).length, 'company', 'companies')} in this file. What should happen?`} value={mode ?? ''} onValueChange={(v) => setPicked(v as ImportMode)}
+                options={[{ value: 'add', label: 'Add together', description: 'For a second broker. Quantities are added up at the average price.' }, { value: 'replace', label: 'Replace', description: 'For a newer file from your only broker. The file’s numbers take over, and what you hold is dropped.' }, { value: 'keep', label: 'Leave them as they are', description: 'Only companies you do not hold yet are imported.' }]} />
+              <p className="mt-1 text-sm">{hint.why}</p>
             </div>
           ) : null}
           <Table stack caption="Import preview" hideCaption>
             <THead><Tr><Th>Line</Th><Th>Company</Th><Th numeric>Quantity</Th><Th numeric>Average price</Th><Th>Result</Th></Tr></THead>
             <TBody>{preview.rows.map((row) => {
               const id = chosenId(row, choices), before = id ? held[id] : undefined;
-              return <PreviewRow key={row.line} row={row} choices={choices} onChoose={(v) => setChoices({ ...choices, [String(row.line)]: v })} change={id && before ? { before, after: merged(before, lots.get(id)!, mode), mode } : null} />;
+              return <PreviewRow key={row.line} row={row} choices={choices} onChoose={(v) => setChoices({ ...choices, [String(row.line)]: v })} change={id && before ? { before, after: mode === 'add' || mode === 'replace' ? merged(before, lots.get(id)!, mode) : null, mode } : null} />;
             })}</TBody>
           </Table>
           <p className="text-sm text-ink-soft">Several lines for one company are added together. Companies you hold that are not in this file stay as they are.</p>
           <div className="flex flex-wrap gap-2">
-            <Button pending={action.pending} disabled={count === 0 || !name.trim()} onClick={() => void confirm()}>Import {plural(count, 'line')}</Button>
+            <Button pending={action.pending} disabled={count === 0 || mode === null || !name.trim()} onClick={() => void confirm()}>Import {plural(count, 'line')}</Button>
             <Button variant="secondary" onClick={() => reset('')}>Cancel</Button>
           </div>
+          {mode === null ? <p className="text-sm">Choose above what happens to the companies you already hold.</p> : null}
         </>
       ) : null}
     </div>

@@ -115,6 +115,36 @@ test('an Indian company explains its US filing, its currency and its missing yea
   await expect(page.getByRole('heading', { name: /^Deposits rose \d+% since \d{4}/ })).toBeVisible();
 });
 
+test('no words lie on top of each other in documents and dates on a narrow phone', async ({ page }) => {
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ['/companies/NASDAQ/AAPL', '/companies/NSE/HDFCBANK']) {
+      await page.goto(path);
+      const readout = page.locator('#documents figure dl').first();
+      await expect(readout).toContainText('What happened');
+      const clash = await readout.evaluate((dl) => {
+        // Where the letters are, which can be outside the box that holds them.
+        const inked = [...dl.querySelectorAll('dt, dd')].map((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); });
+        return inked.some((a, i) => a.right > window.innerWidth || inked.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      });
+      expect(clash, `${path} at ${width}`).toBe(false);
+    }
+  }
+});
+
+test('what one member follows is never shown to another reader', async ({ page, browser }) => {
+  await signUp(page);
+  await page.goto('/companies/NASDAQ/NVDA');
+  await page.getByRole('button', { name: 'Watch' }).click();
+  await expect(page.getByRole('link', { name: 'Watching' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Watching' })).toBeVisible();
+  const visitor = await (await browser.newContext({ baseURL: test.info().project.use.baseURL })).newPage();
+  await visitor.goto('/companies/NASDAQ/NVDA');
+  await expect(visitor.getByRole('link', { name: 'Watch', exact: true })).toHaveAttribute('href', /^\/signup/);
+  await visitor.context().close();
+});
+
 for (const path of ['/companies/NSE/HDFCBANK', '/companies/NASDAQ/NVDA', '/companies/NYSE/JPM', '/companies/NSE/TCS']) {
   test(`${path} fits the screen and passes accessibility checks in the dark theme`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
