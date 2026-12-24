@@ -1,8 +1,7 @@
+import type { StatementGapKey as GapKey } from '../../contracts/board.ts';
 import type { LineItem } from '../../contracts/metrics.ts';
 import type { StatementLineKey, StatementLines } from '../../contracts/services.ts';
 
-/** Rows no report names on its own, each exactly the difference between lines that are reported. */
-type GapKey = 'freeCashFlow' | 'otherIncome' | 'otherOwners' | 'bankOtherIncome' | 'bankOtherCosts';
 /** The three statements as a reader expects them. `total` rows are the ones to look at first. */
 export interface StatementRow { key: StatementLineKey | GapKey; label: string; total?: boolean }
 export interface Statement { id: 'income' | 'balance' | 'cash'; title: string; rows: readonly StatementRow[] }
