@@ -32,7 +32,7 @@ export function PlanForm({ plan }: { plan: PlanRow }) {
       <Field label="Name" required><Input name="name" defaultValue={plan.name} /></Field>
       <div className="grid gap-3 sm:grid-cols-3">
         <Num name="quick" label="Quick answers a month" value={plan.quickPerMonth} />
-        <Num name="deep" label="Deep memos a month" value={plan.deepPerMonth} />
+        <Num name="deep" label="Full reports a month" value={plan.deepPerMonth} />
         <Num name="theses" label="Theses allowed" value={plan.thesisLimit} />
       </div>
       <Field label="What else the plan page lists" hint="One line each. The numbers above are listed by themselves, so leave them out."><Textarea name="features" defaultValue={plan.features.join('\n')} /></Field>
@@ -77,7 +77,7 @@ export function PackForm({ pack }: { pack?: PackRow }) {
       {pack ? null : <Field label="Id" hint="Small letters, numbers, dashes. It cannot be changed." required><Input name="id" maxLength={64} /></Field>}
       <Field label="Name" required><Input name="name" defaultValue={pack?.name} /></Field>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Gives"><Select name="unit" defaultValue={pack?.unit ?? 'QUICK'} options={[{ value: 'QUICK', label: 'Quick answers' }, { value: 'DEEP', label: 'Deep memos' }]} /></Field>
+        <Field label="Gives"><Select name="unit" defaultValue={pack?.unit ?? 'QUICK'} options={[{ value: 'QUICK', label: 'Quick answers' }, { value: 'DEEP', label: 'Full reports' }]} /></Field>
         <Num name="quantity" label="How many" value={pack?.quantity ?? 50} min={1} />
         <Field label="Currency"><Select name="currency" defaultValue={pack?.currency ?? 'INR'} options={[{ value: 'INR', label: 'INR' }, { value: 'USD', label: 'USD' }]} /></Field>
         <Num name="amount" label="Amount with GST" value={pack ? pack.amountMinor / 100 : 99} min={1} step="0.01" />

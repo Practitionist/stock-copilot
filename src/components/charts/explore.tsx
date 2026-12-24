@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { nearest, type Box } from './geometry/nearest';
 import { useReveal } from './use-reveal';
 
-export interface ReadKey { name: string; /** CSS colour. Leave out when the figure has no mark of its own. */ color?: string; shape?: 'bar' | 'line'; /** Words, not a figure: they take the full width of a phone and up to two lines. */ words?: boolean }
+export interface ReadKey { name: string; /** CSS colour. Leave out when the figure has no mark of its own. */ color?: string; shape?: 'bar' | 'line' | 'dashed'; /** Words, not a figure: they take the full width of a phone and up to two lines. */ words?: boolean }
 export interface ReadRow { label: string; cells: readonly { text: string; reason?: string | null }[]; color?: string }
 export interface ExploreProps {
   /** Name for screen readers: what the arrow keys move through. */
@@ -33,6 +33,7 @@ export interface ExploreProps {
 
 function Swatch({ color, shape }: { color?: string; shape?: ReadKey['shape'] }) {
   if (!color) return null;
+  if (shape === 'dashed') return <span aria-hidden className="flex w-4 shrink-0 justify-between self-center">{[0, 1].map((i) => <span key={i} className="h-[3px] w-1.5 rounded-full" style={{ background: color }} />)}</span>;
   return <span aria-hidden className={cn('inline-block shrink-0 self-center', shape === 'line' ? 'h-[3px] w-4 rounded-full' : 'size-2.5 rounded-[2px]')} style={{ background: color }} />;
 }
 

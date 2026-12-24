@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import type { InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
+import type { FigureRef, InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
 import { isMetricKey, METRIC_BY_KEY, METRICS } from '../../../contracts/metrics.ts';
 import { screenQuerySchema } from '../../../contracts/screener.ts';
 import type { Fact, FactUnit } from '../validation/factsheet.ts';
 import { extractNumbers, normaliseText } from '../validation/grounding.ts';
 import { safeLabel } from '../evidence/untrusted.ts';
+import { reportsBehind, reportSource } from '../../reports/source.ts';
 import { defineTool, instrumentOrThrow, ToolInputError, type ToolContext } from './registry.ts';
 
 const instrumentId = z.string().min(1).max(40).describe('Instrument id such as "NSE:TCS", from resolveCompany');
@@ -110,6 +111,12 @@ const SAME_UNIT = new Set(['growth_pct', 'cagr_pct', 'percentage_share', 'percen
 const YEAR_MS = 365.25 * 86_400_000;
 const argument = z.union([z.object({ factId: z.string().regex(/^f\d+$/) }), z.object({ userValue: z.number().finite() }), z.object({ yearsBetween: z.tuple([z.string(), z.string()]) })]);
 
+/** What is worked out from a figure of the person's own report is as private as the figure, and goes when the report goes. */
+function calculatedFrom(used: readonly Fact[], formulaVersion: string, asOf: string) {
+  const reports = used.flatMap((f) => reportsBehind(f.source));
+  return { source: reports.length ? reportSource(reports) : `computed:${formulaVersion}`, sourceUrl: null, asOf, licence: reports.length ? 'USER' as const : 'PUBLIC' as const };
+}
+
 const calculate = defineTool({
   name: 'calculate', scope: 'public', timeoutMs: 3000, maxChars: 2000,
   description: 'Run a named formula. Each argument is {"factId":"f3"} for a fact you already have, {"userValue":12} for a number the user wrote in the question, or {"yearsBetween":["f1","f4"]} for the years between two facts. Call with name "list" to see the formulas.',
@@ -127,6 +134,7 @@ const calculate = defineTool({
     let asOf = '';
     const units = new Set<FactUnit>();
     const used: Fact[] = [];
+    const inputs: { basis: readonly FigureRef[] }[] = [];
     for (const key of spec.args) {
       const arg = args[key];
       if (!arg) throw new ToolInputError(`"${key}" is missing.`);
@@ -139,6 +147,7 @@ const calculate = defineTool({
         if (!asOf || fact.asOf < asOf) asOf = fact.asOf;
         units.add(fact.unit);
         used.push(fact);
+        inputs.push(fact);
         values[key] = fact.value;
         parts.push(`${key} from ${fact.id}`);
       } else if ('yearsBetween' in arg) {
@@ -161,8 +170,10 @@ const calculate = defineTool({
     const fact = ctx.ledger.addFact({
       dedupe: `calc:${name}:${JSON.stringify(values)}`, label: `${result.label} (calculated: ${parts.join(', ')})`, value: result.value, unit,
       currency: unit === 'currency' ? currency : undefined, formulaVersion: result.formulaVersion,
+      // Only when every input can be looked up again: a sum with one unknown part cannot be checked.
+      ...(inputs.every((f) => f.basis.length) ? { basis: inputs.flatMap((f) => f.basis) } : {}),
       about: { derived: true, metricKeys: [...new Set(used.flatMap((f) => f.metricKeys ?? []))], company: new Set(used.map((f) => f.company?.id)).size === 1 ? used[0].company : undefined },
-      provenance: { source: `computed:${result.formulaVersion}`, sourceUrl: null, asOf: asOf || new Date().toISOString(), licence: 'PUBLIC' },
+      provenance: calculatedFrom(used, result.formulaVersion, asOf || new Date().toISOString()),
     });
     return ctx.ledger.factLine(fact);
   },

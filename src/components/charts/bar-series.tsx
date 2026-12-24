@@ -82,13 +82,15 @@ export interface BarSeriesProps {
   /** Stacked parts must add up to something real; a total is printed only when every part is known. */
   mode?: 'grouped' | 'stacked';
   height?: number;
+  /** Values the axis must reach, so that several charts can share one scale. */
+  include?: readonly number[];
 }
-export function BarSeries({ label, periods, series, unit, currency = 'INR', mode = 'grouped', height = 280 }: BarSeriesProps) {
+export function BarSeries({ label, periods, series, unit, currency = 'INR', mode = 'grouped', height = 280, include }: BarSeriesProps) {
   const count = periods.length;
   const stacks = mode === 'stacked' ? periods.map((_, i) => stack(series.map((s) => s.values[i]))) : null;
   const values = stacks ? stacks.flatMap((s) => [s.high, s.low]) : series.flatMap((s) => s.values);
-  const scale = yScale(values, height, { zero: true });
-  const axis = axisUnit(values, unit, currency);
+  const scale = yScale(values, height, { zero: true, include });
+  const axis = axisUnit([...values, ...(include ?? [])], unit, currency);
   const net = stacks?.some((s) => s.low < 0);
   return (
     <Explore label={label} height={height} above={26}

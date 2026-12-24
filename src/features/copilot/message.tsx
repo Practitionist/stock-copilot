@@ -1,29 +1,51 @@
 'use client';
-import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronRight, Copy, PanelRight } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { AnswerView } from '@/components/data/answer-view';
 import { EvidenceSheet } from '@/components/data/evidence-sheet';
-import { AiDisclosure } from '@/components/data/notes';
-import { Button, LinkButton } from '@/components/ui/button';
+import { AiDisclosure, DataGapNote } from '@/components/data/notes';
+import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
-import { alignQuotes } from './facts-table';
+import { alignQuotes, splitFacts } from './facts-table';
 import { FactsView } from './facts-view';
+import { DoneSteps } from './progress';
 import { answerToText, sourceNumbers, splitGaps, type AnswerMessage } from './answer-text';
 
 export interface AnswerProps {
   message: AnswerMessage;
   question?: string;
-  /** Where "Save as thesis" goes. Null when no company was picked. */
-  thesisHref: string | null;
   /** The person asked for terms to be explained. */
   plainWords: boolean;
   depth?: 'quick' | 'deep';
   onFollowUp: (question: string) => void;
+  /** Steps taken while this page was open. */
+  steps?: readonly string[];
+  /** Shows a change on the board. Null when there is no board to show. */
+  onShow: ((change: string) => void) | null;
+  /** Said after the answer, for example how to add a report we lack. */
+  offer?: ReactNode;
 }
 
-const Lead = ({ children }: { children: string }) => <p className="border-l-2 border-pen pl-3 text-ink-soft">{children}</p>;
+const Lead = ({ children }: { children: string }) => <p className="text-sm text-ink-soft">{children}</p>;
 
-export function AnswerMessageView({ message: stored, question, thesisHref, plainWords, depth, onFollowUp }: AnswerProps) {
+/** What this answer did to the board. Each line leads to the block it is about. */
+function BoardChanges({ changes, onShow }: { changes: readonly string[]; onShow: ((change: string) => void) | null }) {
+  // A board that was just made has a name because it is new. That is not news.
+  const said = changes.length > 2 ? changes.filter((c) => !c.startsWith('Named the board')) : changes;
+  if (!said.length) return null;
+  return (
+    <ul aria-label="Changes to the board" className="text-sm">
+      {said.map((c, i) => (
+        <li key={`${i}-${c}`}>
+          {onShow ? <button type="button" onClick={() => onShow(c)} className="group -mx-1.5 flex min-h-11 w-full items-start gap-2 rounded-md px-1.5 py-2.5 text-left hover:bg-sunken sm:min-h-7 sm:py-1"><PanelRight aria-hidden className="mt-0.5 size-4 shrink-0 text-pen" /><span className="min-w-0 group-hover:underline">{c}<span className="sr-only">. Show it on the board</span></span></button>
+            : <span className="flex items-start gap-2 py-1.5"><PanelRight aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-faint" />{c}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function AnswerMessageView({ message: stored, question, plainWords, depth, onFollowUp, steps = [], onShow, offer }: AnswerProps) {
   const { outcome } = stored;
   const message = outcome === 'FACTS_ONLY' ? { ...stored, citations: alignQuotes(stored.answer, stored.citations) } : stored;
   const { reframeNote, reason, gaps } = splitGaps(message);
@@ -34,7 +56,7 @@ export function AnswerMessageView({ message: stored, question, thesisHref, plain
   if (outcome === 'DECLINED') {
     return (
       <div className="space-y-3">
-        <p className="text-lg">{answer.headline}</p>
+        <p>{answer.headline}</p>
         {answer.gaps.map((g) => <p key={g} className="text-ink-soft">{g}</p>)}
         <FollowUps title="You could ask instead" items={answer.followUps} onPick={onFollowUp} />
         <p className="text-[13px] text-ink-faint">This did not use your allowance.</p>
@@ -42,21 +64,44 @@ export function AnswerMessageView({ message: stored, question, thesisHref, plain
       </div>
     );
   }
+  const changes = message.board?.changes ?? [];
   // Nothing was written, so there is nothing to cite, copy or disclose.
-  if (outcome === 'BOARD_EDIT') return <div className="space-y-2"><p>{answer.headline}</p>{answer.gaps.map((g) => <p key={g} className="text-ink-soft">{g}</p>)}<p className="text-[13px] text-ink-faint">Did not use your allowance</p></div>;
+  if (outcome === 'BOARD_EDIT') {
+    return (
+      <div className="space-y-1">
+        {changes.length ? <BoardChanges changes={changes} onShow={onShow} /> : <p>{answer.headline}</p>}
+        {answer.gaps.map((g) => <p key={g} className="text-sm text-ink-soft">{g}</p>)}
+      </div>
+    );
+  }
+  const view = (sections: typeof answer.sections, gaps: string[] = []) => <FactsView answer={{ ...answer, sections, gaps }} citations={message.citations} numbers={numbers} plainWords={plainWords} />;
+  const { figures, words } = splitFacts(answer, message.citations);
   return (
     <div className="space-y-4">
+      <DoneSteps steps={steps} />
       {reframeNote ? <Lead>{reframeNote}</Lead> : null}
       {reason ? <Lead>{reason}</Lead> : null}
-      {outcome === 'FACTS_ONLY' ? <><FactsView answer={answer} citations={message.citations} numbers={numbers} plainWords={plainWords} /><AiDisclosure text={message.disclosure} /></>
-        : <AnswerView answer={answer} citations={message.citations} disclosure={message.disclosure} outcome={outcome} plainWords={plainWords} />}
-      <div className="flex flex-wrap items-center gap-2">
-        {thesisHref ? <LinkButton href={thesisHref} variant="secondary" size="sm">Save as thesis</LinkButton> : null}
+      {outcome === 'FACTS_ONLY' ? (
+        <>
+          {/* The board already shows the figures, so here they wait behind one line. The words of the filings do not. */}
+          {changes.length && figures.length ? (
+            <details className="group">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-md text-sm font-semibold text-pen hover:underline sm:min-h-8 [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden className="size-4 transition-transform group-open:rotate-90" />The figures with their sources</summary>
+              <div className="mt-2">{view(figures)}</div>
+            </details>
+          ) : null}
+          {changes.length ? <>{words.length ? view(words) : figures.length ? null : <p>{answer.headline}</p>}{answer.gaps.length ? <DataGapNote gaps={answer.gaps} /> : null}</> : view(answer.sections, answer.gaps)}
+        </>
+      ) : <AnswerView answer={answer} citations={message.citations} disclosure={message.disclosure} outcome={outcome} plainWords={plainWords} />}
+      <BoardChanges changes={changes} onShow={onShow} />
+      {outcome === 'FACTS_ONLY' ? <AiDisclosure text={message.disclosure} /> : null}
+      <div className="-mx-2 flex flex-wrap items-center">
         <CopyButton message={message} question={question} />
-        {cited.length > 0 ? <EvidenceSheet citations={cited} numbers={Object.fromEntries(numbers)} trigger={<Button variant="quiet" size="sm">All sources ({cited.length})</Button>} /> : null}
-        {/* The facts-only reason already says this. */}
-        {reason ? null : <span className="text-[13px] text-ink-faint">{message.charged ? `Used 1 ${depth === 'deep' ? 'deep memo' : 'quick answer'}` : 'Did not use your allowance'}</span>}
+        {cited.length > 0 ? <EvidenceSheet citations={cited} numbers={Object.fromEntries(numbers)} trigger={<Button variant="quiet" size="sm" className="px-2">All sources ({cited.length})</Button>} /> : null}
       </div>
+      {/* The facts-only reason already says this. */}
+      {reason ? null : <p className="text-[13px] text-ink-faint">{message.charged ? `Used 1 ${depth === 'deep' ? 'full report' : 'quick answer'}` : 'Did not use your allowance'}</p>}
+      {offer}
       <FollowUps title="Ask next" items={answer.followUps} onPick={onFollowUp} />
     </div>
   );
@@ -66,7 +111,7 @@ function CopyButton({ message, question }: { message: AnswerMessage; question?: 
   const [copied, setCopied] = useState(false);
   const toast = useToast();
   return (
-    <Button variant="quiet" size="sm" onClick={async () => {
+    <Button variant="quiet" size="sm" className="px-2" onClick={async () => {
       try {
         await navigator.clipboard.writeText(answerToText(message, question));
         setCopied(true);
@@ -79,15 +124,15 @@ function CopyButton({ message, question }: { message: AnswerMessage; question?: 
   );
 }
 
-/** Puts the question in the box instead of sending it, because sending uses the allowance. */
+/** One press asks. What it costs is written under the question box. */
 export function FollowUps({ title, items, onPick, headingLevel = 3 }: { title: string; items: readonly string[]; onPick: (q: string) => void; headingLevel?: 2 | 3 }) {
   const Heading = `h${headingLevel}` as const;
   if (items.length === 0) return null;
   return (
     <div>
-      <Heading className="text-base font-semibold">{title}</Heading>
-      <ul className="mt-1 divide-y divide-rule border-y border-rule">
-        {items.map((q) => <li key={q}><button type="button" onClick={() => onPick(q)} className="min-h-11 w-full py-2 text-left text-pen hover:bg-pen-wash">{q}</button></li>)}
+      <Heading className="text-sm">{title}</Heading>
+      <ul className="mt-2 flex flex-col items-start gap-2">
+        {items.map((q) => <li key={q}><button type="button" onClick={() => onPick(q)} className="min-h-11 rounded-lg border border-rule bg-surface px-3 py-2 text-left text-sm hover:border-pen hover:bg-pen-wash sm:min-h-9">{q}</button></li>)}
       </ul>
     </div>
   );

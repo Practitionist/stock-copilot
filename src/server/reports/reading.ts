@@ -1,0 +1,97 @@
+import 'server-only';
+import { getDocumentProxy } from 'unpdf';
+import type { ReadReport } from '@/contracts';
+import { Prisma } from '@/generated/prisma/client';
+import { db } from '@/server/db';
+import { MAX_PDF_BYTES, MAX_PDF_PAGES } from '@/server/filings/pdf';
+import { documentStorage } from '@/server/filings/storage';
+import { AppError } from '@/server/lib/errors';
+import { log } from '@/server/lib/log';
+import { pagesToRead } from './find-pages';
+import { suggestLabels } from './label-help';
+import type { PageText } from './read/layout';
+import { pageText, type PdfDocument } from './read/pdf-pages';
+import { readReport } from './read/read';
+
+/** Longer than a reading may take. After this another attempt may start, so a server that died leaves nothing stuck. */
+export const LEASE_MS = 3 * 60_000;
+const READ_MS = 75_000;
+const PAGE_MS = 15_000;
+const MAX_ATTEMPTS = 5;
+
+class TooSlow extends Error {}
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try { return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TooSlow()), Math.max(1, ms)); })]); } finally { clearTimeout(timer); }
+}
+const say = (message: string) => new AppError('INVALID_INPUT', message);
+const NOT_FOUND_TEXT = 'We could not find a balance sheet, profit and loss or cash flow statement that we can read in this document. If those pages are scans, we cannot read them yet. A PDF from the company’s investor relations page usually has text in it.';
+
+/** Reads only the pages that look like statements. The stored text says which, so a report of 600 pages costs no more than a short one. */
+export async function readStatements(bytes: Uint8Array, wanted: readonly number[], budgetMs = READ_MS): Promise<ReadReport> {
+  const until = Date.now() + budgetMs;
+  const slow = () => say('This PDF takes too long to read. It may be damaged or unusually complex.');
+  let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
+  try { pdf = await within(getDocumentProxy(new Uint8Array(bytes)), budgetMs); } catch (e) { throw e instanceof TooSlow ? slow() : say('We could not open this PDF. It may be damaged.'); }
+  try {
+    if (pdf.numPages > MAX_PDF_PAGES) throw say(`This PDF has more than ${MAX_PDF_PAGES} pages.`);
+    const pages: PageText[] = [];
+    let skipped = 0;
+    for (const n of wanted.filter((p) => p >= 1 && p <= pdf.numPages)) {
+      if (Date.now() > until) throw slow();
+      try { pages.push(await within(pageText(pdf as unknown as PdfDocument, n), Math.min(PAGE_MS, until - Date.now()))); } catch { skipped += 1; }
+    }
+    const read = readReport(pages);
+    if (skipped) read.notes.push(`${skipped} ${skipped === 1 ? 'page' : 'pages'} could not be read and ${skipped === 1 ? 'was' : 'were'} skipped.`);
+    return read;
+  } finally { void pdf.loadingTask.destroy().catch(() => undefined); }
+}
+
+/** Takes the reading for this document, unless one is running. Null when it is running or done. */
+async function claim(filingId: string, again: boolean): Promise<number | null> {
+  const [row] = await db.$queryRaw<{ attempts: number }[]>`
+    INSERT INTO report_reads (filing_id, status) VALUES (${filingId}, 'READING')
+    ON CONFLICT (filing_id) DO UPDATE SET status = 'READING', error = NULL, started_at = now(), updated_at = now(), attempts = report_reads.attempts + 1
+      WHERE (report_reads.status = 'READING' AND report_reads.started_at < ${new Date(Date.now() - LEASE_MS)}) OR (report_reads.status = 'FAILED' AND ${again})
+    RETURNING attempts`;
+  return row?.attempts ?? null;
+}
+/** Written only by the attempt that holds the document, and never over something the person already corrected. */
+const finish = (filingId: string, attempts: number, data: Prisma.ReportReadUpdateManyMutationInput) => db.reportRead.updateMany({ where: { filingId, attempts, status: 'READING' }, data });
+
+/**
+ * Finds the statements in an uploaded report and keeps them as a proposal. Safe to ask again: a finished reading is left
+ * alone, a running one is not started twice, and one whose server died is taken over after a few minutes.
+ */
+export async function startReading(userId: string, filingId: string, instrumentId?: string): Promise<void> {
+  const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId, source: 'upload' }, include: { instrument: true } });
+  if (!filing?.storageKey) throw new AppError('NOT_FOUND', 'We could not find that document.');
+  let company = filing.instrument;
+  if (!company) {
+    if (!instrumentId) throw say('Choose the company this report belongs to first.');
+    company = await db.instrument.findUnique({ where: { id: instrumentId } });
+    if (!company) throw say('We do not know that company. Please choose it from the list.');
+    await db.filing.updateMany({ where: { id: filingId, ownerUserId: userId, instrumentId: null }, data: { instrumentId } });
+  }
+  if (company.coverage) throw say('We already have the accounts of this company from its own filings, so charts use those. You can still ask about this document.');
+  const attempts = await claim(filingId, true);
+  if (attempts === null) return;
+  if (attempts > MAX_ATTEMPTS) { await finish(filingId, attempts, { status: 'FAILED', error: 'We tried several times and could not read this document. Delete it and upload another copy to try again.' }); return; }
+  try {
+    const chunks = await db.documentChunk.findMany({ where: { filingId, page: { not: null } }, orderBy: { ordinal: 'asc' }, select: { page: true, text: true } });
+    const pages = [...Map.groupBy(chunks, (c) => c.page!)].map(([page, list]) => ({ page, text: list.map((c) => c.text).join('\n') }));
+    const wanted = pagesToRead(pages);
+    if (!wanted.length) throw say(NOT_FOUND_TEXT);
+    const bytes = await documentStorage().get(filing.storageKey, MAX_PDF_BYTES);
+    if (!bytes) throw say('The file is no longer in our storage. Please upload it again.');
+    const found = await readStatements(bytes, wanted);
+    if (found.entityType === 'INSURER') throw say('This looks like the report of an insurance company. We cannot read their accounts yet.');
+    if (!found.tables.length) throw say(found.notes.length ? `${NOT_FOUND_TEXT} ${found.notes.join(' ')}` : NOT_FOUND_TEXT);
+    const read = await suggestLabels(found, { userId, filingId, instrumentId: company.id }).catch(() => found);
+    await finish(filingId, attempts, { status: 'REVIEW', read: read as unknown as Prisma.InputJsonValue, edits: {}, revision: { increment: 1 } });
+  } catch (e) {
+    const known = e instanceof AppError;
+    if (!known) log.error('report.read_failed', { filingId, error: e instanceof Error ? e.name : 'unknown' });
+    await finish(filingId, attempts, { status: 'FAILED', error: known ? e.message : 'Something went wrong on our side while reading this document. Please try again.' });
+  }
+}

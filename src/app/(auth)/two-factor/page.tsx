@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Two-factor sign-in' };
 export default async function TwoFactorPage({ searchParams }: { searchParams: Promise<{ setup?: string; callbackUrl?: string }> }) {
   const { setup, callbackUrl } = await searchParams;
   const setting = setup === '1';
-  const callbackURL = safeCallbackUrl(callbackUrl, setting ? '/admin' : '/home');
+  const callbackURL = safeCallbackUrl(callbackUrl, setting ? '/admin' : '/ask');
   return (
     <>
       <h1 className="text-3xl">{setting ? 'Turn on two-factor sign-in' : 'Enter your code'}</h1>

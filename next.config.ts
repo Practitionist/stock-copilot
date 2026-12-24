@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
   env: { IP_HEADER: ipHeader, PREVIEW_URLS: previewUrls(process.env).join(' '), LATEST_MIGRATION: latestMigration, BUILD_COMMIT: process.env.VERCEL_GIT_COMMIT_SHA ?? '' },
   serverExternalPackages: ['pg'],
   // Pages get their policy from src/proxy.ts, which adds a nonce. Nothing an API answers should ever run or be framed.
-  async headers() { return [{ source: '/:path*', headers: securityHeaders }, { source: '/api/:path*', headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; frame-ancestors 'none'" }] }]; },
+  async headers() { return [{ source: '/:path*', headers: securityHeaders },
+    // A shared board is for whoever was given its address. Search engines keep out and the address is never sent to another site.
+    { source: '/s/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' }, { key: 'Referrer-Policy', value: 'same-origin' }, { key: 'Cache-Control', value: 'private, no-store' }] },
+    { source: '/api/:path*', headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; frame-ancestors 'none'" }] }]; },
 };
 export default withWorkflow(nextConfig);

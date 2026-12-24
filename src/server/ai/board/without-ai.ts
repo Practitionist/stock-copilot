@@ -5,7 +5,12 @@ import type { AuditEvidence } from '../evidence/ledger.ts';
 import { companiesInQuestion } from '../evidence/facts-only.ts';
 import { GRAMMAR } from '../evidence/topics.ts';
 import type { AiDeps } from '../types.ts';
+import { BOARD_LIMITS } from '../../../contracts/board.ts';
+import { ASSUMPTION_BY_KEY, SCENARIO_NOTE, SCENARIO_YEARS, scenarioModel, type Assumptions } from '../../../contracts/scenario.ts';
+import { projectScenario } from '../../finance/scenario.ts';
+import { mergersOf } from '../../market/providers/sec/india.ts';
 import { readCommand } from './commands.ts';
+import { keyFor, readWhatIf } from './what-if.ts';
 import { composeBoard } from './compose.ts';
 import type { BoardDesk } from './desk.ts';
 
@@ -17,7 +22,8 @@ async function companyCalled(text: string, market: AiDeps['market']): Promise<In
   if (!typed.length || typed.length > 5) return null;
   const found = await companiesInQuestion(text, market);
   if (found.length !== 1) return null;
-  const own = new Set(words(`${found[0].name} ${found[0].symbol}`));
+  // "Dr Reddys" without the apostrophe is the same name.
+  const own = new Set([...words(`${found[0].name} ${found[0].symbol}`), ...words(found[0].name.replace(/['’]/g, ''))]);
   // A single word can be a nickname that is not part of the name.
   return typed.length === 1 || typed.every((w) => own.has(w)) ? found[0] : null;
 }
@@ -26,8 +32,63 @@ const reply = (headline: string, more: readonly string[] = []): AnswerMessage =>
   type: 'answer', outcome: 'BOARD_EDIT', charged: false, modelLabel: null, disclosure: '', citations: [], answer: { headline, headlineCitationIds: [], sections: [], gaps: [...more], followUps: [] },
 });
 
+const WHAT_IF_NOTE = `${SCENARIO_NOTE} Everything you did not change carries on as in the last accounts. You can change any of it on the board.`;
+/** "What if Infosys margins fall to 18%?" Our code reads the numbers and does the sums, so it works without a key and costs nothing. */
+async function runWhatIf(text: string, desk: BoardDesk, deps: Pick<AiDeps, 'market'>, picked: readonly InstrumentRef[]): Promise<AnswerMessage | null> {
+  const blocks = (desk.board?.blocks ?? []).filter((b) => b.type === 'scenario');
+  const read = readWhatIf(text, { editing: blocks.length > 0 });
+  if (!read) return null;
+  if (read.kind === 'refused') return reply(read.message);
+  const { company: named, changes, years } = read.value;
+  const around = blocks.length ? [blocks.at(-1)!.companyId] : picked.length ? picked.map((c) => c.id) : desk.board?.companyIds ?? [];
+  const id = named ? (await companyCalled(named, deps.market))?.id : around.length === 1 ? around[0] : null;
+  // A name we do not know may be more than a name. The copilot can still make sense of it.
+  if (named && !id) return null;
+  if (!id) return reply('Which company do you mean? Name it in the question, for example "What if Infosys margins fall to 18%?"');
+  await desk.learn([id]);
+  const about = desk.companies.get(id);
+  if (!about) return null;
+  const model = scenarioModel(about.entityType);
+  if (!model) return reply('What-if scenarios are not supported for insurers yet.');
+
+  const old = blocks.findLast((b) => b.companyId === id);
+  const assumptions: Assumptions = { ...old?.assumptions };
+  let now: Map<string, number | null> | null = null;
+  for (const { topic, to, by } of changes) {
+    const key = keyFor(topic, model);
+    if ('problem' in key) return reply(key.problem);
+    const definition = ASSUMPTION_BY_KEY.get(key.key)!;
+    let value = to;
+    if (by !== undefined) {
+      now ??= await carryOn(id, about.entityType, deps.market);
+      const base = now.get(key.key);
+      if (base == null) return reply(`We cannot tell what its ${definition.label.toLowerCase()} is now, so give the level instead, for example "${definition.label.toLowerCase()} of 18%".`);
+      value = Math.round((base + by) * 100) / 100;
+    }
+    if (value === undefined || value < definition.min || value > definition.max) return reply(`${definition.label} must be between ${definition.min}% and ${definition.max}%.`);
+    assumptions[key.key] = value;
+  }
+  const onBoard = desk.board?.companyIds ?? [];
+  const joins = !onBoard.includes(id);
+  if (joins && onBoard.length >= BOARD_LIMITS.companies) return reply(`A board holds up to ${BOARD_LIMITS.companies} companies. Remove one first.`);
+  const block = { type: 'scenario' as const, ...(old?.title ? { title: old.title } : {}), companyId: id, years: years ?? old?.years ?? SCENARIO_YEARS.usual, assumptions };
+  const result = await desk.apply([
+    ...(desk.board ? [] : [{ op: 'setTitle' as const, title: `What if: ${about.short}`.slice(0, BOARD_LIMITS.title) }]),
+    ...(joins ? [{ op: 'setCompanies' as const, companyIds: [...onBoard, id] }] : []),
+    old ? { op: 'updateBlock' as const, blockId: old.id, block } : { op: 'addBlock' as const, block },
+  ]);
+  if (!result.ok) return reply('The board was not changed.', result.problems);
+  return { ...reply(`${result.changes.at(-1)}.`, [WHAT_IF_NOTE, ...result.notes]), ...(desk.change ? { board: desk.change } : {}) };
+}
+async function carryOn(id: string, entityType: InstrumentRef['entityType'], market: AiDeps['market']): Promise<Map<string, number | null>> {
+  const r = projectScenario({ entityType, years: await market.getStatementLines(id, { periodType: 'ANNUAL', limit: 6 }), assumptions: {}, ahead: 1, mergers: mergersOf(id) });
+  return new Map('error' in r ? [] : r.assumptions.map((a) => [a.key, a.now.value]));
+}
+
 /** Carries out a plain order about the board. Null when the text is anything else. No model is asked and nothing is charged. */
-export async function runCommand(text: string, desk: BoardDesk, deps: Pick<AiDeps, 'market'>): Promise<AnswerMessage | null> {
+export async function runCommand(text: string, desk: BoardDesk, deps: Pick<AiDeps, 'market'>, /** Companies picked on screen. */ picked: readonly InstrumentRef[] = []): Promise<AnswerMessage | null> {
+  const whatIf = await runWhatIf(text, desk, deps, picked);
+  if (whatIf) return whatIf;
   if (!desk.board) return null;
   const command = await readCommand(text, { board: desk.board, known: desk.companies, findCompany: (t) => companyCalled(t, deps.market), learn: (ids) => desk.learn(ids) });
   if (!command) return null;

@@ -6,7 +6,7 @@ test('investors are kept out of admin pages and admin APIs', async ({ page }) =>
   await signUp(page);
   for (const path of ['/admin', '/admin/lenses', '/admin/customers', '/admin/system', '/admin/runs']) {
     await page.goto(path);
-    await expect(page, path).toHaveURL(/\/home$/);
+    await expect(page, path).toHaveURL(/\/ask$/);
   }
   for (const path of ['/api/admin/kpis', '/api/admin/customers', '/api/admin/system']) {
     expect((await page.request.get(path)).status(), path).toBe(403);

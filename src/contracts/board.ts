@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { citationSchema, type Citation, type Provenance } from './common.ts';
 import type { InstrumentRef, MetricPoint, MetricSeries, RedFlag, ScreenRow } from './company.ts';
 import type { MetricUnit } from './metrics.ts';
+import { scenarioFields, type ScenarioData } from './scenario.ts';
 import { screenQuerySchema } from './screener.ts';
 import type { StatementLineKey, StatementLines } from './services.ts';
 
@@ -57,8 +58,8 @@ export const requestBlocks = [
   z.strictObject({ type: z.literal('redFlags'), ...several }),
   /** TradingView's own chart. The browser draws it; we hold and send no price. */
   z.strictObject({ type: z.literal('price'), ...single }),
-  /** Reserved for what-if scenarios. It cannot be added yet. */
-  z.strictObject({ type: z.literal('scenario'), ...single }),
+  /** A what-if: how many years ahead, and only the assumptions the person changed. The server does the arithmetic. */
+  z.strictObject({ type: z.literal('scenario'), ...single, ...scenarioFields }),
 ] as const;
 
 /** Words of a filing by position, never the words themselves, so deleting the document removes them from every board. */
@@ -67,7 +68,7 @@ export type BoardPassage = z.infer<typeof boardPassageSchema>;
 const storedQuotes = z.strictObject({ type: z.literal('quotes'), ...headingField, passages: z.array(boardPassageSchema).min(1).max(L.passages) });
 export const noteText = z.string().trim().min(1).max(L.noteChars);
 /** COPILOT notes passed the same check as an answer. PERSON notes are the reader's own words and are not checked. */
-const storedNote = z.strictObject({ type: z.literal('note'), ...headingField, text: noteText, by: z.enum(['COPILOT', 'PERSON']), citations: z.array(citationSchema).max(L.noteCitations) });
+const storedNote = z.strictObject({ type: z.literal('note'), ...headingField, text: noteText, by: z.enum(['COPILOT', 'PERSON']), citations: z.array(citationSchema).max(L.noteCitations), /** When it was written. Set by the server. */ at: z.iso.datetime().optional() });
 
 export const blockContentSchema = z.discriminatedUnion('type', [...requestBlocks, storedQuotes, storedNote]);
 /** What a block shows, without its id. */
@@ -144,7 +145,7 @@ export interface ScreenData { rows: ScreenRow[]; total: number; missingData: num
 export interface MoneyFlowData { line: StatementLines }
 export interface RedFlagsData { companies: { companyId: string; flags: RedFlag[] }[] }
 export interface QuotesData { quotes: Extract<Citation, { type: 'passage' }>[] }
-export interface NoteData { text: string; by: 'COPILOT' | 'PERSON'; citations: Citation[] }
+export interface NoteData { text: string; by: 'COPILOT' | 'PERSON'; citations: Citation[]; /** When it was written. Null for notes from before this was kept. */ at: string | null }
 
 interface Resolved<T extends BlockType, D> {
   id: string; type: T; request: Extract<BoardBlock, { type: T }>;
@@ -159,7 +160,7 @@ interface Resolved<T extends BlockType, D> {
 }
 export type ResolvedBlock =
   | Resolved<'tiles', TilesData> | Resolved<'chart', ChartData> | Resolved<'compare', CompareData> | Resolved<'statements', StatementsData> | Resolved<'screen', ScreenData> | Resolved<'moneyFlow', MoneyFlowData>
-  | Resolved<'redFlags', RedFlagsData> | Resolved<'quotes', QuotesData> | Resolved<'note', NoteData> | Resolved<'price', { instrument: InstrumentRef }> | Resolved<'scenario', never>;
+  | Resolved<'redFlags', RedFlagsData> | Resolved<'quotes', QuotesData> | Resolved<'note', NoteData> | Resolved<'price', { instrument: InstrumentRef }> | Resolved<'scenario', ScenarioData>;
 
 export interface ResolvedBoard {
   id: string; conversationId: string; title: string;

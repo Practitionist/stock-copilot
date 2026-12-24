@@ -4,7 +4,7 @@ import type { AllowanceView, Citation, CompanyView, MetricPoint, MetricSeries } 
 import { METRIC_BY_KEY } from '../../contracts/metrics.ts';
 import { canAfford, costText, exhaustedText } from './allowance.ts';
 import { answerToText, sourceNumbers, type AnswerMessage } from './answer-text.ts';
-import { alignQuotes, arrangeFacts } from './facts-table.ts';
+import { alignQuotes, arrangeFacts, splitFacts } from './facts-table.ts';
 import { FACTS_REFRAME_NOTE } from '../../server/ai/policy/notes.ts';
 import { createEventParser, readEvents } from './stream.ts';
 import { inSentence, lastTwoYears, suggestQuestions } from './suggestions.ts';
@@ -90,9 +90,9 @@ test('the cost is stated before sending', () => {
   assert.equal(costText(allowance(14, 1), 'quick'), 'Uses 1 of your 14 left');
   assert.equal(costText(allowance(4, 0), 'deep'), 'None left');
   assert.equal(canAfford(allowance(4, 0), 'deep'), false);
-  assert.equal(exhaustedText(allowance(0, 1), 'quick'), 'You have no quick answers left. Your allowance resets on 1 Jan 2027. You can still ask for a deep memo.');
+  assert.equal(exhaustedText(allowance(0, 1), 'quick'), 'You have no quick answers left. Your allowance resets on 1 Jan 2027. You can still ask for a full report.');
   // A trial memo is not renewed each month, so no reset date is promised.
-  assert.equal(exhaustedText(allowance(0, 0), 'deep'), 'You have no deep memos left.');
+  assert.equal(exhaustedText(allowance(0, 0), 'deep'), 'You have no full reports left.');
 });
 
 const idle: AskState = { items: [], running: null, failed: null, conversationId: null };
@@ -140,4 +140,25 @@ test('a saved answer opens the words it shows, whatever part was stored with it'
   const stored: Citation = { type: 'passage', id: 'p1', filingId: 'f', filingTitle: 'Report', page: null, section: null, quote: 'Following any interruption to its business.', provenance };
   const [c] = alignQuotes({ sections: [{ title: 'From the filings', blocks: [{ text: 'Report: "An industrial accident could occur."', citationIds: ['p1'] }] }] }, [stored]);
   assert.ok(c.type === 'passage' && c.quote === 'An industrial accident could occur.');
+});
+
+test('figures wait behind one line when the board shows them, words from filings do not', () => {
+  const fact = { type: 'fact', id: 'f1' } as unknown as Citation, passage = { type: 'passage', id: 'p1' } as unknown as Citation;
+  const block = (text: string, ...citationIds: string[]) => ({ text, citationIds });
+  const { figures, words } = splitFacts({ sections: [{ title: 'A', blocks: [block('sales', 'f1'), block('quote', 'p1')] }, { title: 'B', blocks: [block('plain')] }] }, [fact, passage]);
+  assert.deepEqual(figures, [{ title: 'A', blocks: [block('sales', 'f1')] }]);
+  assert.deepEqual(words, [{ title: 'A', blocks: [block('quote', 'p1')] }, { title: 'B', blocks: [block('plain')] }]);
+  // What our own words are about stays with them.
+  const told = [{ title: 'C', blocks: [block('These figures say more.')] }, { title: 'D', blocks: [block('owed', 'f1')] }];
+  assert.deepEqual(splitFacts({ sections: told }, [fact, passage]), { figures: [], words: told });
+});
+test('starting a plan marks it, asks nothing new, and gives it back when it could not start', () => {
+  const plan = { type: 'plan' as const, planId: 'p', status: 'WAITING' as const, expiresAt: '2099-01-01T00:00:00Z', plan: { steps: ['One step'], companies: [], sections: [] } };
+  const start = { items: [{ key: 'a', runId: 'p', content: plan }], conversationId: 'c', running: null, failed: null };
+  const input = { question: 'Why?', depth: 'deep' as const, instrumentIds: [], includePortfolio: false, plan: { id: 'p', steps: ['Mine'] } };
+  const going = reduceAsk(start, { type: 'ask', input, key: 'k', conversationId: 'c' });
+  assert.equal(going.items.length, 1);
+  assert.deepEqual(going.items[0].content, { ...plan, status: 'APPROVED', plan: { ...plan.plan, steps: ['Mine'] } });
+  const back = reduceAsk(going, { type: 'fail', problem: { code: 'ALLOWANCE_EXHAUSTED', message: 'None left.' } });
+  assert.deepEqual([back.running, back.items[0].content], [null, { ...plan, plan: { ...plan.plan, steps: ['Mine'] } }]);
 });

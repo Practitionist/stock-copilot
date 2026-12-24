@@ -2,8 +2,10 @@ import type { BlockContent, Board, BoardCompany, BoardOperation, BoardPassage, B
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { applyOperations } from '../../../lib/board/reduce.ts';
-import { applies, autoTitle, metricNames, newBoard, type Companies } from '../../../lib/board/rules.ts';
+import { applies, autoTitle, newBoard, type Companies } from '../../../lib/board/rules.ts';
 import { isRiskQuestion, overviewMetrics, topicMetrics } from '../evidence/topics.ts';
+import { asksWhatLenderOwes } from '../evidence/lender-debt.ts';
+import { boardTitle } from './title.ts';
 import { parseScreenByRules } from '../screen/rules.ts';
 
 /** Measures we hold a yearly figure for, by company. A chart we know to be empty is not worth its place. */
@@ -81,7 +83,10 @@ export function composeBoard(input: { question: string; /** Named in the questio
   const asked = [...new Set(topics.flatMap((t) => t.asked))];
   const keys = [...new Set(topics.flatMap((t) => t.keys))];
   const risk = isRiskQuestion(question);
-  const named = namedBlocks(question, about);
+  // A debt ratio says little about a lender. What it owes stands in its balance sheet.
+  const lenders = about.filter((c) => asksWhatLenderOwes(question, c.entityType));
+  const listed = namedBlocks(question, about);
+  const named = [...lenders.filter((c) => !listed.some((b) => b.type === 'statements' && b.companyId === c.id && b.statement === 'balance')).slice(0, 2).map((c): BlockContent => ({ type: 'statements', companyId: c.id, statement: 'balance' })), ...listed];
   // Nothing named, or nothing we hold: the main figures are the next best thing.
   const general = !keys.some(holds);
   const span = inRange(spanIn(question));
@@ -90,12 +95,17 @@ export function composeBoard(input: { question: string; /** Named in the questio
   const forCharts = (list: readonly string[]) => [...new Set(list.map((k) => (mixed && GROWTH[k]) || k))].filter(holds);
   const quotes: BlockContent[] = passages.length ? [{ type: 'quotes', passages: passages.slice(0, BOARD_LIMITS.passages) }] : [];
 
+  // Of companies whose accounts we lack a board would only say so, block after block. It is said once, with a way to add them.
+  const nothing = !about.some((c) => held.get(c.id)?.size);
   const blocks: BlockContent[] = [];
   if (!board || board.blocks.length === 0) {
     const headline = general ? [...new Set([...asked, ...about.flatMap((c) => overviewMetrics(c.entityType)), 'revenue', 'roe', 'net_margin'])] : keys;
     // A measure that was asked for by name stays even without a figure, because its tile says why there is none.
-    const shown = headline.filter((k) => holds(k) || asked.includes(k)).slice(0, 6);
-    if (about.length === 1) {
+    // One without a figure says why, after those that have one.
+    const heldFirst = (ks: string[]) => ks.toSorted((x, y) => Number(holds(y)) - Number(holds(x)));
+    const shown = heldFirst(headline.filter((k) => holds(k) || asked.includes(k)).slice(0, 6));
+    if (general && lenders.length === about.length) blocks.push(...named);
+    else if (about.length === 1) {
       const [c] = about;
       if (shown.length) blocks.push({ type: 'tiles', metricKeys: shown });
       blocks.push(...named);
@@ -104,12 +114,12 @@ export function composeBoard(input: { question: string; /** Named in the questio
     } else {
       const table = (general ? [...asked, ...SIDE_BY_SIDE] : [...asked, ...keys, ...forCharts(asked)]).filter((k) => holds(k) || asked.includes(k));
       blocks.push(...chartsFor(general ? ['operating_margin', 'net_margin', 'roe', 'revenue_growth_yoy'].filter((k) => holds(k) && about.every((c) => applies(METRIC_BY_KEY.get(k)!, c))).slice(0, 2) : forCharts(asked.length ? asked : keys), about, next).slice(0, 3));
-      if (table.length) blocks.push({ type: 'compare', over: 'latest', metricKeys: [...new Set(table)].slice(0, BOARD_LIMITS.compareMetrics) });
+      if (table.length) blocks.push({ type: 'compare', over: 'latest', metricKeys: heldFirst([...new Set(table)].slice(0, BOARD_LIMITS.compareMetrics)) });
       blocks.push(...named, ...(general || risk ? [{ type: 'redFlags' as const }] : []));
     }
     const names = autoTitle(ids, known);
-    const title = asked.length && asked.length <= 2 ? `${names}: ${metricNames(asked)}` : names;
-    return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title: title.length <= BOARD_LIMITS.title ? title : names }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...blocks, ...quotes].map(add)], known);
+    const title = boardTitle(question, names, { asked, named: lenders.length ? [] : named, risk, several: about.length > 1 });
+    return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...(nothing ? [] : blocks), ...quotes].map(add)], known);
   }
 
   const onCharts = new Set(board.blocks.flatMap((b) => (b.type === 'chart' ? b.metricKeys : [])));

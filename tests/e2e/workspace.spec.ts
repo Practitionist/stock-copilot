@@ -1,17 +1,13 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { signUp } from './privacy.support';
+import { accessible, signUp } from './privacy.support';
 
-// The axe package resolves its own copy of Playwright's types.
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 
-test('someone new sees what to do first and a labelled example, then a map of what they paid', async ({ page }) => {
+test('old links to Home open the question box, and a portfolio is drawn as a map of what was paid', async ({ page }) => {
   test.slow();
   await signUp(page);
   await page.goto('/home', { waitUntil: 'networkidle' });
-  await expect(page.getByRole('link', { name: 'Write my first thesis' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /^Example, not yours:/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/ask$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ask about a company' })).toBeVisible();
   await accessible(page);
 
   await page.goto('/portfolio', { waitUntil: 'networkidle' });
@@ -28,7 +24,4 @@ test('someone new sees what to do first and a labelled example, then a map of wh
   await page.getByRole('button', { name: 'Table', exact: true }).first().or(page.getByRole('tab', { name: 'Table' }).first()).click();
   await expect(page.getByRole('table', { name: 'Your holdings by what you paid' })).toContainText('No thesis yet');
   await accessible(page);
-
-  await page.goto('/home', { waitUntil: 'networkidle' });
-  await expect(page.getByRole('img', { name: /Apple Inc\., revenue by year/ })).toBeVisible();
 });

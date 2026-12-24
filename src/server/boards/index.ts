@@ -11,6 +11,7 @@ import { quotesOfRun } from './quotes';
 import { resolveBoard } from './resolve';
 import { commitChange, deleteBoard, insertBoard, loadBoard, moveTo, requestDone, type BoardRecord } from './store';
 
+export { boardPreviews, type BoardPreview } from './previews';
 export { listBoards } from './store';
 const missing = () => new AppError('NOT_FOUND', 'We could not find that board.');
 const conflict = (version: number) => new AppError('CONFLICT', 'The board changed in the meantime. Load it again and repeat your change.', { version });
@@ -28,7 +29,7 @@ export async function getBoardOfConversation(userId: string, conversationId: str
 
 export async function createBoard(userId: string, input: z.infer<typeof createBoardSchema>): Promise<ResolvedBoard> {
   const companyIds = [...new Set(input.companyIds)];
-  const companies = await boardCompanies(companyIds);
+  const companies = await boardCompanies(companyIds, userId);
   if (companies.size < companyIds.length) throw new AppError('INVALID_INPUT', 'One of the companies you picked is not in our list.');
   const board = newBoard(input.title ?? ((autoTitle(companyIds, companies) || 'New board')), companyIds);
   const writer = { userId, by: 'PERSON' as const };
@@ -53,7 +54,7 @@ async function toStored(userId: string, operations: readonly BoardOperationInput
     const { block } = op;
     if (block.type === 'note') {
       const was = op.op === 'updateBlock' ? board.blocks.find((b) => b.id === op.blockId) : undefined;
-      const kept = was?.type === 'note' && was.text === block.text ? { by: was.by, citations: was.citations } : { by: 'PERSON' as const, citations: [] };
+      const kept = was?.type === 'note' && was.text === block.text ? { by: was.by, citations: was.citations, ...(was.at ? { at: was.at } : {}) } : { by: 'PERSON' as const, citations: [], at: new Date().toISOString() };
       return { ...op, block: { ...block, ...kept } };
     }
     if (block.type === 'quotes' && 'runId' in block) {
@@ -75,7 +76,7 @@ export async function changeBoard(userId: string, id: string, { expectedVersion,
     throw conflict(now.version);
   };
   if (record.version !== expectedVersion) return again();
-  const [stored, companies] = await Promise.all([toStored(userId, operations, record.board), boardCompanies([...record.board.companyIds, ...operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))])]);
+  const [stored, companies] = await Promise.all([toStored(userId, operations, record.board), boardCompanies([...record.board.companyIds, ...operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))], userId)]);
   const result = applyOperations(record.board, stored, companies);
   if (!result.ok) throw new AppError('INVALID_INPUT', result.problems[0].message, { problems: result.problems });
   const version = await commitChange({ userId, by: 'PERSON', requestKey: idempotencyKey }, id, expectedVersion, result);

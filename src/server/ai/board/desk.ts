@@ -1,6 +1,6 @@
 import type { Board, BoardChange, BoardCompany, BoardOperation, BoardPassage } from '../../../contracts/board.ts';
 import type { CopilotEvent } from '../../../contracts/copilot.ts';
-import { describeChanges } from '../../../lib/board/describe.ts';
+import { assumptionText, describeChanges } from '../../../lib/board/describe.ts';
 import { applyOperations } from '../../../lib/board/reduce.ts';
 import { newBoard } from '../../../lib/board/rules.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -104,7 +104,7 @@ export class BoardDesk {
       `BOARD "${safeLabel(b.title, 80)}" | ${b.span.count} ${b.span.periodType === 'ANNUAL' ? 'years' : 'quarters'} | companies: ${on || 'none'}`,
       ...b.blocks.map((x) => {
         const about = 'companyId' in x ? x.companyId : 'companyIds' in x && x.companyIds ? x.companyIds.join(', ') : '';
-        const what = 'metricKeys' in x ? `${x.type === 'chart' ? `${x.kind} ` : x.type === 'compare' ? `${x.over} ` : ''}${x.metricKeys.join(', ')}` : x.type === 'statements' ? x.statement : x.type === 'note' ? `"${safeLabel(x.text, 60)}"` : '';
+        const what = 'metricKeys' in x ? `${x.type === 'chart' ? `${x.kind} ` : x.type === 'compare' ? `${x.over} ` : ''}${x.metricKeys.join(', ')}` : x.type === 'statements' ? x.statement : x.type === 'scenario' ? assumptionText(x) : x.type === 'note' ? `"${safeLabel(x.text, 60)}"` : '';
         return `${x.id} ${x.type}${what ? `: ${what}` : ''}${about ? ` | only ${about}` : ''}`;
       }),
     ].join('\n');

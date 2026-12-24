@@ -13,8 +13,8 @@ export function boardPort({ userId, runId, conversationId }: { userId: string; r
       return insertBoard(writer, conversationId, start, change);
     },
     step: (direction, from) => moveTo(direction, writer, from.id, from.version),
-    companies: boardCompanies,
-    held: measuresWithFigures,
+    companies: (ids) => boardCompanies(ids, userId),
+    held: (ids) => measuresWithFigures(ids, userId),
     locate: (refs) => locateQuotes(refs, userId),
   };
 }

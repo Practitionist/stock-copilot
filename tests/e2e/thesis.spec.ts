@@ -1,9 +1,6 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { post, signUp } from './privacy.support';
+import { accessible, post, signUp } from './privacy.support';
 
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 // Charts fade in. The scan is of the page once it has settled.
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 const fitsScreen = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);

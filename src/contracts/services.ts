@@ -80,7 +80,7 @@ export interface BillingService {
 
 /* ---------- src/server/ai/index.ts ---------- */
 export interface AiService {
-  ask(input: { userId: string; request: AskRequest; signal: AbortSignal; emit: (e: CopilotEvent) => void }): Promise<void>;
+  ask(input: { userId: string; request: AskRequest; signal: AbortSignal; emit: (e: CopilotEvent) => void; /** Asked once an approved plan can start, before anything is stored. Throwing leaves the plan waiting. */ beforeReport?: () => Promise<void> }): Promise<void>;
   /** AI availability for the UI. When not configured the copilot still returns facts and passages (outcome FACTS_ONLY). */
   status(): { configured: boolean; reason: string | null };
 }

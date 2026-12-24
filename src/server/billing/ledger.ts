@@ -60,7 +60,7 @@ export async function debitForRun({ userId, runId, depth }: { userId: string; ru
     }
     await ensureGrants(tx, userId, now);
     const [grant] = await nextGrant(tx, userId, UNIT[depth], now);
-    if (!grant) throw new AppError('ALLOWANCE_EXHAUSTED', `You have used all your ${depth === 'deep' ? 'deep memos' : 'quick answers'}. You can wait for your next allowance, buy a top-up or change plan.`);
+    if (!grant) throw new AppError('ALLOWANCE_EXHAUSTED', `You have used all your ${depth === 'deep' ? 'full reports' : 'quick answers'}. You can wait for your next allowance, buy a top-up or change plan.`);
     await tx.creditGrant.update({ where: { id: grant.id }, data: { remaining: { decrement: 1 } } });
     await tx.usageEntry.create({ data: { userId, grantId: grant.id, delta: -1, kind: 'DEBIT', runId, idempotencyKey: `debit:${runId}:${grant.id}`, reason: depth } });
   });
@@ -117,7 +117,7 @@ export async function assertThesisSlot(userId: string): Promise<void> {
 }
 
 const describe = (e: { kind: string; delta: number; reason: string | null }) => {
-  const what = e.reason === 'deep' ? 'Deep memo' : 'Quick answer';
+  const what = e.reason === 'deep' ? 'Full report' : 'Quick answer';
   switch (e.kind) {
     case 'DEBIT': return what;
     case 'REFUND': return 'Returned to your allowance';

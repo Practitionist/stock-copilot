@@ -1,6 +1,6 @@
 # UX flows
 
-Design direction: a calm research notebook. Cool white paper, ink-blue for actions, and highlighter yellow **only** for sources. Light first, dark supported. Tokens are in `src/app/globals.css`. Decision record: [ADR-0003](../adr/ADR-0003-frontend-research-notebook.md).
+Design direction: a modern workspace. White, soft panels with quiet borders, one petrol accent for actions, and our charts as the colour. Highlighter yellow **only** for sources. Light first, dark equal. Tokens are in `src/app/globals.css`. Decision record: [ADR-0003](../adr/ADR-0003-frontend-research-notebook.md).
 
 ## Rules for every screen
 
@@ -14,11 +14,17 @@ Design direction: a calm research notebook. Cool white paper, ink-blue for actio
 
 ## Main flows
 
-**First visit.** Search result or shared link, then a public company page. The visitor reads real numbers with sources. "Ask about this company" leads to sign-up, then back to the same company.
+**First visit.** The front page shows a question with its board, made by the same rules as in the app and cached (`src/features/landing`). A visitor types a question. It goes to `/start`, waits through sign-up in a cookie that only the server reads (`src/features/landing/waiting-question.ts`), and is asked at the end of the second welcome step. Or: a search result or shared link, then a public company page. The visitor reads real numbers with sources. "Ask about this company" leads to sign-up, then back to the same company.
 
-**First session.** Sign up, choose market and explanation level, give consent, then ask a first question. See the [onboarding flowchart](../diagrams/flowcharts.md#onboarding).
+**First session.** Two steps after sign-up: market with the agreements, then a first question. The explanation level is in settings. See the [onboarding flowchart](../diagrams/flowcharts.md#onboarding).
 
-**Ask and verify.** Type a question. Progress lines appear ("Reading the FY2026 annual report"). The checked answer arrives in one piece. Tap a yellow mark to open the source.
+**Ask and verify.** Type a question in the large box at `/ask`. `@` names a company, `/` shows actions. Progress lines appear and are ticked off. The board fills on the right before the words are ready. The checked answer arrives in one piece. Tap a yellow mark to open the source, or a line such as "Added a chart of net margin" to go to that block.
+
+**Change the board.** Say it ("add Wipro", "show 10 years", "undo") or do it on the board: companies and time at the top, a menu on each block, drag or arrow keys to move, undo and redo. A plain order uses no allowance. If the board was changed somewhere else, the newest version is loaded and the change is offered again.
+
+**Come back.** `/boards` lists every board with its first chart in small. Rename in place. Delete with ten seconds to undo.
+
+**On a phone** Chat and Board are two tabs. A dot marks a board that changed out of sight.
 
 **Save a thesis.** From an answer or a company page, choose "Save as thesis". Edit the drafted reasons. Each one is either a number check or a text check. Confirm to save.
 
@@ -36,6 +42,6 @@ Design direction: a calm research notebook. Cool white paper, ink-blue for actio
 | --- | --- |
 | Public | `/`, `/companies`, `/companies/[exchange]/[symbol]`, `/pricing`, `/methodology`, `/corrections`, `/legal/{terms,privacy,disclaimer,data-sources,grievance}` |
 | Sign-in | `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/two-factor` |
-| Investor | `/welcome`, `/home`, `/ask`, `/ask/[conversationId]`, `/theses`, `/theses/new`, `/theses/[id]`, `/screener`, `/compare`, `/watchlists`, `/portfolio`, `/inbox`, `/documents`, `/billing`, `/settings`, `/settings/privacy` |
+| Investor | `/welcome`, `/ask`, `/ask/[conversationId]`, `/boards`, `/theses`, `/theses/new`, `/theses/[id]`, `/screener`, `/compare`, `/watchlists`, `/portfolio`, `/inbox`, `/documents`, `/billing`, `/settings`, `/settings/privacy` |
 | Business admin | `/admin`, `/admin/lenses`, `/admin/lenses/[id]`, `/admin/customers`, `/admin/plans`, `/admin/corrections` |
 | Staff | `/admin/system`, `/admin/runs`, `/admin/runs/[id]`, `/admin/jobs` |

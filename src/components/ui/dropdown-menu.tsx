@@ -18,13 +18,14 @@ export interface DropdownMenuProps {
   triggerLabel?: string;
   items: readonly MenuEntry[];
   align?: 'start' | 'end';
+  side?: 'bottom' | 'right';
 }
-export function DropdownMenu({ trigger, triggerClassName, triggerLabel, items, align = 'end' }: DropdownMenuProps) {
+export function DropdownMenu({ trigger, triggerClassName, triggerLabel, items, align = 'end', side = 'bottom' }: DropdownMenuProps) {
   return (
     <Menu.Root>
       <Menu.Trigger className={triggerClassName} aria-label={triggerLabel}>{trigger}</Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner align={align} sideOffset={6} className="z-50">
+        <Menu.Positioner side={side} align={align} sideOffset={6} className="z-50">
           <Menu.Popup className={cn(popupBase, popupMotion, 'min-w-52 py-1')}>
             {items.map((item, i) => {
               if (item.type === 'separator') return <Menu.Separator key={i} className="my-1 border-t border-rule" />;

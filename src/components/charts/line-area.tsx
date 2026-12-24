@@ -19,7 +19,7 @@ export function Lines({ series, scale, count, height, area, limit, offset = 0 }:
           return (
             <g key={s.id}>
               {area ? <path d={areaPath(s.values, x, scale.y, base, s.breaks)} fill={seriesColor(s, k + offset)} opacity="0.14" /> : null}
-              <path d={line} fill="none" stroke={seriesColor(s, k + offset)} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <path d={line} fill="none" stroke={seriesColor(s, k + offset)} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" strokeDasharray={s.dashed ? '7 6' : undefined} />
             </g>
           );
         })}
@@ -85,13 +85,15 @@ export interface LineAreaProps {
   limit?: Limit;
   /** Values the axis must reach, for example the ends of a draggable limit. */
   include?: readonly number[];
+  /** Every line of the charts beside this one, when they are read together. All then rest on the last period they share. */
+  among?: readonly Pick<Series, 'values'>[];
   overlay?: ReactNode;
 }
 export const lineScale = ({ series, area, limit, include, height = 260 }: Pick<LineAreaProps, 'series' | 'area' | 'limit' | 'include' | 'height'>): YScale =>
   yScale(series.flatMap((s) => s.values), height, { zero: area, include: [...(limit ? [limit.value] : []), ...(include ?? [])] });
 
 export function LineArea(props: LineAreaProps) {
-  const { label, periods, series, unit, currency = 'INR', height = 260, area, limit, overlay } = props;
+  const { label, periods, series, unit, currency = 'INR', height = 260, area, limit, overlay, among } = props;
   const count = periods.length;
   const scale = lineScale(props);
   const axis = axisUnit([...series.flatMap((s) => s.values), ...scale.domain], unit, currency);
@@ -108,8 +110,12 @@ export function LineArea(props: LineAreaProps) {
   // The limit's name goes to the end where the line is further away from it.
   const away = (vs: readonly (number | null)[]) => Math.min(999, ...vs.filter(isNum).map((v) => Math.abs(scale.y(v) - limitY)));
   const nameRight = limit != null && away(series[0]?.values.slice(-3) ?? []) > away(series[0]?.values.slice(0, 3) ?? []);
+  // Companies report in different months. Until everyone has, the readout rests on the last period they share.
+  const together = among ?? series;
+  const shared = together.length > 1 ? periods.findLastIndex((_, i) => together.every((s) => isNum(s.values[i]))) : -1;
+  const rest = shared < 0 || shared === count - 1 ? {} : { idle: shared, idleWord: 'latest for all' };
   return (
-    <Explore label={label} height={height} highlight="line" above={caption ? 28 : 8}
+    <Explore label={label} height={height} highlight="line" above={caption ? 28 : 8} {...rest}
       keys={[...series.map((s, i) => ({ name: s.name, color: seriesColor(s, i), shape: 'line' as const })), ...(limit ? [{ name: 'Against the limit' }] : [])]}
       rows={periods.map((p, i) => ({
         label: p.label,

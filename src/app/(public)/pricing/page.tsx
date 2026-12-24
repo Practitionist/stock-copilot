@@ -11,7 +11,7 @@ import { log } from '@/server/lib/log';
 import { policy } from '@/server/policy';
 import { PlanCompare } from './plans';
 
-export const metadata: Metadata = { title: 'Plans and pricing', description: 'Plans, monthly allowances, top-ups, cancellation and refunds.' };
+export const metadata: Metadata = { title: 'Plans and pricing', description: 'Questions, full reports and boards on each plan, with top-ups, cancellation and refunds.' };
 export const dynamic = 'force-dynamic';
 
 export default async function PricingPage() {
@@ -25,7 +25,7 @@ export default async function PricingPage() {
   return (
     <>
       <h1 className="text-4xl">Plans and pricing</h1>
-      <p className="mt-3 max-w-2xl text-ink-soft">Start free. A quick answer looks up facts and filings for one question. A deep memo is a longer report that reads several documents. A thesis is your written reason for following a company, which we check against new filings.</p>
+      <p className="mt-3 max-w-2xl text-ink-soft">Start free. A question gets you a short answer and a board of charts. A full report looks at a company from several sides, and you see its plan before it starts.</p>
       {trial ? (
         <div role="note" className="mt-5 max-w-2xl border-l-4 border-warn bg-warn-wash py-2 pr-3 pl-3">
           <p className="font-semibold">These are test prices</p>
@@ -49,12 +49,11 @@ export default async function PricingPage() {
           <h2 className="mb-1 text-2xl">Top-ups</h2>
           <p className="mb-3 text-ink-soft">For a busy results season, without changing plan.</p>
           <Table stack caption="Top-up packs" hideCaption>
-            <THead><Tr><Th>Pack</Th><Th numeric>Adds</Th><Th numeric>Valid for</Th><Th numeric>Price</Th></Tr></THead>
+            <THead><Tr><Th>Adds</Th><Th numeric>Valid for</Th><Th numeric>Price</Th></Tr></THead>
             <TBody>
               {topups.map((p) => (
                 <Tr key={p.id}>
-                  <Th scope="row">{p.name}</Th>
-                  <Td numeric label="Adds">{formatNumber(p.quantity)} {p.unit === 'DEEP' ? 'deep memos' : 'quick answers'}</Td>
+                  <Th scope="row">{formatNumber(p.quantity)} {p.unit === 'DEEP' ? 'full reports' : 'questions'}</Th>
                   <Td numeric label="Valid for">{formatNumber(p.validDays)} days</Td>
                   <Td numeric label="Price">{formatMinor(p.amountMinor, p.currency)}</Td>
                 </Tr>
@@ -65,6 +64,13 @@ export default async function PricingPage() {
       ) : null}
 
       <div className="doc mt-14">
+        <h2>What counts as a question</h2>
+        <ul>
+          <li>An answer written by AI uses one question from your allowance.</li>
+          <li>Changing a board by hand, by a short order such as &ldquo;show ten years&rdquo;, or with a what-if uses none. Neither does an answer that shows only figures.</li>
+          <li>A full report uses one report, and only after you start it. Reading its plan is free.</li>
+          <li>Adding your own annual report and checking its figures uses none.</li>
+        </ul>
         <h2>How allowances work</h2>
         <ul>
           <li>Your plan allowance resets each month. Unused plan allowance does not carry over.</li>

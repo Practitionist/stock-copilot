@@ -1,9 +1,6 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { signUp } from './privacy.support';
+import { accessible, signUp } from './privacy.support';
 
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 // Charts fade in. The scan is of the page once it has settled.
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
@@ -87,7 +84,7 @@ test('a company is matched in the currency of its accounts, and named when that 
 test('Enter opens the first match, even before the list has arrived', async ({ page }) => {
   test.slow();
   await signUp(page);
-  await page.goto('/home', { waitUntil: 'networkidle' });
+  await page.goto('/boards', { waitUntil: 'networkidle' });
   await page.route('**/api/search*', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
   await page.getByRole('combobox', { name: 'Search companies' }).fill('jp morgan');
   await page.keyboard.press('Enter');

@@ -37,6 +37,8 @@ export const USER_TABLES = {
   Message: table('research', 'delete', 'message', (s) => ({ conversation: own(s) }), { orderBy: { createdAt: 'asc' } }),
   Board: table('research', 'delete', 'board', own),
   BoardVersion: table('research', 'delete', 'boardVersion', (s) => ({ board: own(s) }), { orderBy: { version: 'asc' } }),
+  // The fingerprint of the address is left out: it is of no use to the person and could be tried against an address.
+  BoardShare: table('research', 'delete', 'boardShare', (s) => ({ board: own(s) }), { omit: { tokenHash: true } }),
   AiRun: table('research', 'PROCESSING_LOG', 'aiRun', own),
   AiRunStep: table('research', 'PROCESSING_LOG', 'aiRunStep', (s) => ({ run: own(s) })),
   SavedScreen: table('research', 'delete', 'savedScreen', own),
@@ -50,6 +52,8 @@ export const USER_TABLES = {
   Filing: table('documents', 'delete', 'filing', (s) => ({ ownerUserId: s.id })),
   DocumentChunk: table('documents', 'delete', 'documentChunk', inUpload),
   StatementPeriod: table('documents', 'delete', 'statementPeriod', inUpload),
+  ReportRead: table('documents', 'delete', 'reportRead', inUpload),
+  ReportStatement: table('documents', 'delete', 'reportStatement', inUpload),
   GuidanceItem: table('documents', 'delete', 'guidanceItem', inUpload),
   Notification: table('notifications', 'delete', 'notification', own),
   Subscription: table('billing', 'delete', 'subscription', own),
@@ -72,11 +76,11 @@ const child = (name: string, key: string, parent: string) => (s: Subject) => Pri
  */
 const COUNT_FROM: Record<UserTable, (s: Subject) => Prisma.Sql> = {
   User: (s) => Prisma.sql`better_auth_users WHERE id = ${s.id}`, Session: mine('better_auth_sessions'), Account: mine('better_auth_accounts'), TwoFactor: mine('better_auth_two_factors'),
-  UserPreference: mine('user_preferences'), Conversation: mine('conversations'), Message: child('messages', 'conversation_id', 'conversations'), Board: mine('boards'), BoardVersion: child('board_versions', 'board_id', 'boards'), AiRun: mine('ai_runs'), AiRunStep: child('ai_run_steps', 'run_id', 'ai_runs'),
+  UserPreference: mine('user_preferences'), Conversation: mine('conversations'), Message: child('messages', 'conversation_id', 'conversations'), Board: mine('boards'), BoardVersion: child('board_versions', 'board_id', 'boards'), BoardShare: child('board_shares', 'board_id', 'boards'), AiRun: mine('ai_runs'), AiRunStep: child('ai_run_steps', 'run_id', 'ai_runs'),
   SavedScreen: mine('saved_screens'), Thesis: mine('theses'), ThesisClaim: child('thesis_claims', 'thesis_id', 'theses'),
   ThesisCheck: (s) => Prisma.sql`thesis_checks k JOIN thesis_claims c ON c.id = k.claim_id JOIN theses t ON t.id = c.thesis_id WHERE t.user_id = ${s.id}`,
   Watchlist: mine('watchlists'), WatchlistItem: child('watchlist_items', 'watchlist_id', 'watchlists'), InvestorPortfolio: mine('investor_portfolios'), Holding: child('holdings', 'portfolio_id', 'investor_portfolios'),
-  Filing: (s) => Prisma.sql`filings WHERE owner_user_id = ${s.id}`, DocumentChunk: upload('document_chunks'), StatementPeriod: upload('statement_periods'), GuidanceItem: upload('guidance_items'),
+  Filing: (s) => Prisma.sql`filings WHERE owner_user_id = ${s.id}`, DocumentChunk: upload('document_chunks'), StatementPeriod: upload('statement_periods'), ReportRead: upload('report_reads'), ReportStatement: upload('report_statements'), GuidanceItem: upload('guidance_items'),
   Notification: mine('user_notifications'), Subscription: mine('subscriptions'), CreditGrant: mine('credit_grants'), UsageEntry: mine('usage_entries'), Payment: mine('payments'),
   ConsentRecord: mine('consent_records'), PrivacyRequest: mine('privacy_requests'), Nominee: mine('nominees'), AuditLog: (s) => Prisma.sql`audit_logs WHERE target = ${s.id} OR actor_id = ${s.id}`,
 };

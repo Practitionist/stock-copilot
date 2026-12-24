@@ -8,7 +8,7 @@ import { resetEnvForTests } from '@/server/env';
 import { eraseAccount } from '@/server/privacy';
 import { cancelOwnRun, deleteConversation, getConversation, getOwnRun, parseScreen, reapStaleRuns } from '@/server/ai';
 import { checkBudget, spentToday } from '@/server/ai/budget';
-import { RESERVE_MICRO_USD } from '@/server/ai/config';
+import { RESERVE_MICRO_USD, PLANS_PER_PERSON } from '@/server/ai/config';
 import { runTask } from '@/server/ai/task';
 import { setQueryEmbedderForTests } from '@/server/filings/embeddings';
 import { search } from '@/server/filings/search';
@@ -271,19 +271,17 @@ describe('budgets that hold', () => {
       assert.deepEqual(await checkBudget(payer.id, undefined, RESERVE_MICRO_USD.deep), { ok: true });
     } finally { await db.aiRun.updateMany({ where: { id: { in: open.map((o) => o.id) } }, data: { status: 'FAILED' } }); }
   });
-  it('limits free deep memos per network address, but not reconnects or paying users', async () => {
-    const from = (p: Person, body: unknown) => p.browser.request('/api/copilot', 'POST', body, { 'x-forwarded-for': address });
-    const address = `203.0.113.${Math.floor(Math.random() * 250)}-${Date.now()}`;
-    const people = await Promise.all(Array.from({ length: 4 }, () => investor()));
-    const statuses: number[] = [];
+  it('lets people ask for plans freely, up to a generous daily cap, and does not count reconnects', async () => {
+    const p = await investor();
+    const from = (body: unknown) => p.browser.request('/api/copilot', 'POST', body, { 'x-forwarded-for': `203.0.113.7-${p.id}` });
     const first = question({ depth: 'deep' });
-    statuses.push((await call(copilotRoute.POST, from(people[0], first))).status, (await call(copilotRoute.POST, from(people[0], first))).status);
-    for (const p of people.slice(1)) statuses.push((await call(copilotRoute.POST, from(p, question({ depth: 'deep' })))).status);
-    assert.deepEqual(statuses, [200, 200, 200, 200, 429]);
-    const payer = await investor();
-    await db.creditGrant.create({ data: { userId: payer.id, unit: 'DEEP', amount: 2, remaining: 2, source: 'TOPUP', idempotencyKey: `t:${payer.id}` } });
-    assert.equal((await call(copilotRoute.POST, from(payer, question({ depth: 'deep' })))).status, 200);
-    assert.equal(await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM better_auth_rate_limits WHERE key LIKE ${`%${address}%`} AND key LIKE '%free-deep%'`.then((r) => r[0].n), 0, 'the address itself is not stored');
+    // Three was the limit for memos. Plans go well past it.
+    for (const body of [first, first, ...Array.from({ length: 4 }, () => question({ depth: 'deep' }))]) assert.equal((await call(copilotRoute.POST, from(body))).status, 200);
+    const [{ count }] = await db.$queryRaw<{ count: number }[]>`SELECT count FROM better_auth_rate_limits WHERE key = ${`app:plans:${p.id}`}`;
+    assert.equal(count, 5);
+    await db.$executeRaw`UPDATE better_auth_rate_limits SET count = ${PLANS_PER_PERSON} WHERE key = ${`app:plans:${p.id}`}`;
+    const refused = await call(copilotRoute.POST, from(question({ depth: 'deep' })));
+    assert.deepEqual([refused.status, /many reports today/.test(refused.body.error?.message ?? '')], [429, true]);
   });
 });
 

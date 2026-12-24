@@ -30,8 +30,10 @@ export const RESERVE_MICRO_USD = { quick: 10_000, deep: 250_000, task: 10_000 } 
 export const FREE_POOL_SHARE = 0.4;
 /** Stopping an answer is free this many times a day. After that it uses the allowance, because the model has already been paid. */
 export const FREE_STOPS_PER_DAY = 3;
-/** Deep memos by people without a plan, per network address and day. New accounts are free to make, addresses less so. */
+/** Full reports by people without a plan, per network address and day. New accounts are free to make, addresses less so. */
 export const FREE_DEEP_PER_ADDRESS = 3;
+/** Plans a day. A plan costs about a tenth of a memo, so this only stops misuse: per person, and per address for people without a plan. */
+export const PLANS_PER_PERSON = 20, PLANS_PER_ADDRESS = 60;
 
 /** A RUNNING row older than this lost its server. It is failed and refunded. */
 export const STALE_AFTER_MS = 6 * 60_000;

@@ -1,14 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { ownAddress } from './privacy.support';
+import { accessible, ownAddress } from './privacy.support';
 
 /** The whole promise in one run: ask, check a source, save the reason, and hear when it stops holding. */
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
-// The axe package resolves its own copy of Playwright's types.
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 
 async function newMember(page: Page): Promise<string> {
   await ownAddress(page);
@@ -33,7 +29,6 @@ async function newMember(page: Page): Promise<string> {
   }).toPass({ timeout: 40_000 });
   await page.getByRole('checkbox', { name: /I understand/ }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Skip this' }).click();
   await expect(page).toHaveURL(/\/ask\?company=/);
   await page.waitForLoadState('networkidle');
   return name;
@@ -55,7 +50,7 @@ function resultArrives(thesisId: string) {
   execFileSync(process.execPath, ['--conditions=react-server', '--import', 'tsx', '--input-type=module', '-e', code], { stdio: 'pipe', timeout: 60_000 });
 }
 
-test('ask, open a source, save a thesis, check it again, get told', async ({ page }) => {
+test('ask, open a source, write down a reason, check it again, get told', async ({ page }) => {
   const name = await newMember(page);
 
   const box = page.getByRole('textbox', { name: 'Your question' });
@@ -64,20 +59,23 @@ test('ask, open a source, save a thesis, check it again, get told', async ({ pag
   await expect(box).toHaveValue('How have revenue and profit\n');
   await box.pressSequentially('changed over the last two years?');
   await box.press('Enter');
-  const save = page.getByRole('link', { name: 'Save as thesis' });
-  await expect(save).toBeVisible({ timeout: 60_000 });
+  const answered = page.getByRole('button', { name: 'Copy with sources' });
+  await expect(answered).toBeVisible({ timeout: 60_000 });
   await expect(page).toHaveURL(/\/ask\/[^?]+$/);
+  await expect(page.locator('[data-block]').first()).toBeAttached(); // the board comes in beside the answer
   await expect(page.getByRole('main')).not.toContainText(/\.\.| \| |sec-edgar/);
   await accessible(page);
 
+  // The board shows the figures, so in the chat they wait behind one line.
+  await page.getByText('The figures with their sources').click();
   await page.getByRole('button', { name: /^Source 1:/ }).first().click();
   await expect(page.getByRole('dialog', { name: 'Source' })).toContainText(/as of/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
-  await expect(save).toBeVisible(); // the answer is stored
+  await expect(answered).toBeVisible(); // the answer is stored
 
-  await save.click();
+  await page.goto('/theses/new?company=NASDAQ:AAPL');
   await expect(page).toHaveURL(/\/theses\/new/);
   await page.waitForLoadState('networkidle');
   await page.getByLabel(/Why do you own/).fill('It keeps most of what it earns.');
@@ -111,9 +109,6 @@ test('ask, open a source, save a thesis, check it again, get told', async ({ pag
   await expect(page.getByText('At least one reason does not meet your limit.')).toBeVisible();
   await page.getByText(/^Earlier checks/).click();
   await expect(page.getByRole('main').getByText('Intact').first()).toBeVisible();
-  await page.goto('/home');
-  await expect(page.getByRole('heading', { name: 'What needs your attention' })).toBeVisible();
-  await expect(page.getByRole('link', { name: new RegExp(`Why I own.*Broken`) })).toBeVisible();
   // Opening the message marks it as read in the background.
   await expect(async () => { await page.goto('/inbox'); await expect(page.getByText('Everything is read.')).toBeVisible({ timeout: 1000 }); }).toPass({ timeout: 15_000 });
 });
@@ -131,7 +126,7 @@ test('an address that is not yours says so at once, a debt question about a bank
   const box = page.getByRole('textbox', { name: 'Your question' });
   await box.fill('karza kitna hai');
   await box.press('Enter');
-  const main = page.getByRole('main');
+  const main = page.getByRole('region', { name: 'Chat' }); // the board has a balance sheet of its own
   await expect(main.getByText(/Debt ratios are not a useful measure for a bank/)).toBeVisible({ timeout: 30_000 });
   for (const measure of ['Borrowings', 'Deposits', 'Equity to assets']) await expect(main.getByRole('rowheader', { name: measure })).toBeVisible();
   await expect(main).not.toContainText(/could not match|CASA/);
@@ -181,8 +176,9 @@ test('a passage opens the same words, and a refresh keeps a question that is sti
   await box.press('Enter');
   await page.waitForURL(/\/ask\/[0-9a-f-]{36}$/, { timeout: 2000 });
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Save as thesis' })).toBeVisible({ timeout: 60_000 });
-  const quotes = page.locator('figure');
+  await expect(page.getByRole('button', { name: 'Copy with sources' })).toBeVisible({ timeout: 60_000 });
+  // On a phone the board, with quotes of its own, is on the other tab.
+  const quotes = page.getByRole('region', { name: 'Chat' }).locator('figure');
   for (let i = 0; i < await quotes.count(); i += 1) {
     const shown = await quotes.nth(i).locator('blockquote').innerText();
     await quotes.nth(i).getByRole('button', { name: /^Source/ }).click();

@@ -18,7 +18,8 @@ function tidy(block: BlockContent): BlockContent {
   return out;
 }
 const key = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
-const same = (a: BlockContent, b: BlockContent) => key({ ...a, title: undefined }) === key({ ...b, title: undefined });
+/** Apart from its title, and from when a note was written. */
+const same = (a: BlockContent, b: BlockContent) => key({ ...a, title: undefined, at: undefined }) === key({ ...b, title: undefined, at: undefined });
 
 /**
  * Applies a set of changes, or none of them. Pure, and the only place that decides what a board may hold: the server
@@ -55,8 +56,10 @@ function apply(board: Board, op: BoardOperation, companies: Companies): Step {
       const ids = unique(op.companyIds);
       const stranger = ids.find((id) => !companies.has(id));
       if (stranger) return { problem: `We do not know a company with the id "${stranger}".` };
-      // A title that only lists the companies keeps doing so.
-      const title = ids.length && board.title === autoTitle(board.companyIds, companies) ? autoTitle(ids, companies) : board.title;
+      // A title that lists the companies, alone or before what is asked about them, keeps doing so.
+      const [was, now] = [autoTitle(board.companyIds, companies), autoTitle(ids, companies)];
+      const renamed = was && ids.length && (board.title === was || board.title.startsWith(`${was}: `)) ? now + board.title.slice(was.length) : board.title;
+      const title = renamed.length <= BOARD_LIMITS.title ? renamed : now;
       const next = { ...board, title, companyIds: ids };
       const settled = blocks.map((b) => settle(b, board, next, companies));
       return { board: { ...next, blocks: settled.flatMap((s) => s.block ?? []) }, operation: { ...op, companyIds: ids }, notes: unique(settled.flatMap((s) => s.note ?? [])) };

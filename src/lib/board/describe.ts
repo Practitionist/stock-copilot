@@ -1,7 +1,14 @@
 import type { BlockContent, Board, BoardOperation } from '../../contracts/board.ts';
-import { companiesOf, list, metricNames, type Companies } from './rules.ts';
+import { ASSUMPTIONS } from '../../contracts/scenario.ts';
+import { formatNumber } from '../format.ts';
+import { companiesOf, list, lower, metricNames, type Companies } from './rules.ts';
 
 const STATEMENT = { income: 'profit and loss', balance: 'balance sheet', cash: 'cash flow' } as const;
+/** "operating margin 18%, 3 years ahead", or that nothing was changed. */
+export function assumptionText({ assumptions, years }: Pick<Extract<BlockContent, { type: 'scenario' }>, 'assumptions' | 'years'>): string {
+  const own = ASSUMPTIONS.flatMap((d) => { const v = assumptions[d.key]; return v === undefined ? [] : [`${lower(d.label)} ${formatNumber(v)}%`]; });
+  return `${own.length ? list(own) : 'nothing changed yet'}, ${years} ${years === 1 ? 'year' : 'years'} ahead`;
+}
 export const spanText = ({ periodType, count }: Board['span']): string => `the last ${count} ${periodType === 'ANNUAL' ? 'years' : 'quarters'}`;
 
 /** What a block shows, to follow "Added" or "Removed": "a chart of operating margin". */
@@ -18,7 +25,7 @@ export function blockText(block: BlockContent, companies: Companies): string {
     case 'quotes': return 'quotes from the filings';
     case 'note': return 'a note';
     case 'price': return `the share price chart of ${of(block.companyId)}`;
-    case 'scenario': return `a scenario for ${of(block.companyId)}`;
+    case 'scenario': return `a what-if for ${of(block.companyId)} with ${assumptionText(block)}`;
   }
 }
 

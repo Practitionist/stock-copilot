@@ -25,7 +25,7 @@ export function PeerBars({ set, compareHref, note }: { set: PeerSet; compareHref
           const low = Math.min(0, ...known), span = Math.max(0, ...known) - low || 1;
           const rows = [...set.rows].sort((a, b) => (b.points[key]?.value ?? -Infinity) - (a.points[key]?.value ?? -Infinity));
           return (
-            <section key={key} aria-label={`${d.label}, beside peers`} className="border-t-2 border-ink pt-2">
+            <section key={key} aria-label={`${d.label}, beside peers`} className="panel p-4">
               <h3 className="text-xl">{d.label.replace(' (EBIT)', '')}</h3>
               <p className="text-[13px] text-ink-soft">{key === 'operating_margin' ? 'What is left from each sale after running costs' : d.plain}</p>
               <ul className="mt-3 space-y-2.5">

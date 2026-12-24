@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PageHeader } from '@/components/shell/page-header';
-import { LinkButton } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { recallQuestion } from './pending-question';
 import { ProgressSteps } from './progress';
 
@@ -14,7 +14,7 @@ export function ConversationNotFound({ question = null }: { question?: string | 
   return (
     <div className="max-w-3xl">
       <PageHeader title="We could not find this conversation" description={question ? 'Your question did not reach us. Nothing was used from your allowance.' : 'It may have been deleted, or the address is not complete.'} />
-      {question ? <LinkButton href={`/ask?q=${encodeURIComponent(question)}`}>Ask it again</LinkButton> : <Link href="/ask" className="text-pen underline underline-offset-4">Ask a new question</Link>}
+      {question ? <form action="/start" method="post"><input type="hidden" name="q" value={question} /><Button type="submit">Ask it again</Button></form> : <Link href="/ask" className="text-pen underline underline-offset-4">Ask a new question</Link>}
     </div>
   );
 }

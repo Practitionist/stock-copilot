@@ -163,6 +163,17 @@ describe('facts-only answers', () => {
     assert.deepEqual(pick('China sales?', table('2026 | 2025')), []);
     assert.deepEqual(pick('China sales?', 'Greater China | 82,378 | 28% | 64,377'), []);
   });
+  it('knows a name with dots and apostrophes however it is typed, and a list of companies in its order', async () => {
+    const make = (id: string, name: string) => ({ ...EXAMPLE, id, symbol: id.split(':')[1], name });
+    const all = [make('NSE:DRREDDY', 'Dr. Reddy’s Laboratories Limited'), make('NSE:LALPATHLAB', 'Dr. Lal PathLabs Limited'), make('NYSE:MCD', "McDonald's Corp"), ...['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((n) => make(`NSE:MILL${n.toUpperCase()}`, `${n}stone Mills Limited`))];
+    // Finds loosely, as the real search does. The choice is ours.
+    const market = { ...fakeDeps().market, searchInstruments: async (q: string) => { const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, ''); return all.filter((i) => flat(i.name).startsWith(flat(q).slice(0, 4))); } };
+    const ids = async (q: string) => (await companiesInQuestion(q, market)).map((i) => i.symbol);
+    for (const q of ['How much cash does Dr. Reddy’s make?', "What are Dr Reddy's margins?", 'Where does the money go at Dr Reddys', 'dr. reddy margins', 'Tell me about Dr. Reddy’s Laboratories']) assert.deepEqual(await ids(q), ['DRREDDY'], q);
+    assert.deepEqual(await ids('How are McDonalds sales?'), ['MCD']);
+    assert.deepEqual(await ids('Who is the dr here?'), []);
+    assert.deepEqual(await ids('Compare Sixstone, Onestone, Dr. Reddy’s, Twostone, Threestone and Fourstone'), ['MILLSIX', 'MILLONE', 'DRREDDY', 'MILLTWO', 'MILLTHREE', 'MILLFOUR']);
+  });
   it('does not guess a company from ordinary words', async () => {
     assert.deepEqual(await companiesInQuestion('Which bank has the best margin?', fakeDeps().market), []);
     assert.deepEqual((await companiesInQuestion('Compare Example Bank with Example Industries', fakeDeps().market)).map((i) => i.id).sort(), [EXAMPLE.id, BANK.id]);

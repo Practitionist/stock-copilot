@@ -1,14 +1,17 @@
 import 'server-only';
-import { answerSchema, messageContentSchema, type AiService, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
+import { answerSchema, BOARD_LIMITS, messageContentSchema, type AiService, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
 import type { AiRun, Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log, requestContext } from '@/server/lib/log';
 import { boardCompanies } from '@/server/boards/companies';
+import { viewerMarket } from '@/server/reports/viewer-market';
 import { changesOfRun } from '@/server/boards/store';
+import { shortName } from '@/features/company/name';
+import { list } from '@/lib/board/rules';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
-import { factsOnly, runCopilot, type CopilotOutcome } from './agents/copilot';
+import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents/copilot';
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
@@ -18,6 +21,7 @@ import { boardPort } from './board/port';
 import { layOut, runCommand } from './board/without-ai';
 import { companiesInQuestion } from './evidence/facts-only';
 import { activeLens } from './lens-context';
+import { markApproved, newPlanMessage, openPlan, planRunKey, type ApprovedPlan } from './plan';
 import { isOpenStatus, watchRun, writeRun, type RunRef } from './ownership';
 import { closeRun, INTERRUPTED, refund, settleStopped, STOPPED, toRunView, withBoardNote } from './runs';
 import { StepRecorder } from './steps';
@@ -54,7 +58,7 @@ async function history(conversationId: string, exceptRunId: string): Promise<Cop
   const rows = await db.message.findMany({ where: { conversationId, NOT: { runId: exceptRunId } }, orderBy: { createdAt: 'desc' }, take: HISTORY_MESSAGES });
   return rows.reverse().flatMap((m): CopilotInput['history'] => {
     const c = messageContentSchema.safeParse(m.content);
-    if (!c.success || c.data.type === 'error') return [];
+    if (!c.success || c.data.type === 'error' || c.data.type === 'plan') return [];
     // Old answers are reduced to their headline: their citation ids mean nothing in a new run.
     return c.data.type === 'question' ? [{ role: 'user', content: c.data.text }] : c.data.answer.headline ? [{ role: 'assistant', content: `(earlier answer) ${c.data.answer.headline}` }] : [];
   });
@@ -64,6 +68,17 @@ const declineMessage = (g: Extract<GateDecision, { action: 'DECLINE' }>): Messag
   type: 'answer', outcome: 'DECLINED', charged: false, modelLabel: null, disclosure: FACTS_DISCLOSURE, citations: [],
   answer: answerSchema.parse({ headline: g.headline, headlineCitationIds: [], sections: [], gaps: g.help, followUps: g.followUps }),
 });
+interface Asked { companies: InstrumentRef[]; /** Said with the answer when more were named than fit. */ note: string | null }
+/** Picked, and named in the words: "@Infosys compared with Wipro" is about both. */
+async function companiesAsked(picked: InstrumentRef[], question: string, deps: Pick<AiDeps, 'market'>): Promise<Asked> {
+  const named = await companiesInQuestion(question, deps.market);
+  const all = [...picked, ...named.filter((n) => !picked.some((p) => p.id === n.id))];
+  const companies = all.slice(0, BOARD_LIMITS.companies), left = all.slice(BOARD_LIMITS.companies).map((c) => shortName(c));
+  return { companies, note: left.length ? `You named ${all.length} companies. A board holds up to ${BOARD_LIMITS.companies}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.` : null };
+}
+/** What the question named, added to an answer: who did not fit, and whose accounts we lack. */
+const withAsked = (o: CopilotOutcome, { note }: Asked): CopilotOutcome => (note ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, note] } } : o);
+const lacking = ({ companies }: Asked) => { const none = companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return none.length ? { uncovered: none } : {}; };
 const toMessage = (o: CopilotOutcome, charged: boolean, desk: BoardDesk): MessageContent => ({
   ...(desk.change ? { board: desk.change } : {}),
   type: 'answer', answer: o.answer, citations: o.citations, outcome: o.outcome, charged,
@@ -91,7 +106,7 @@ async function replay(run: AiRun, { userId, emit, signal }: AskInput): Promise<v
   const sendChanges = async () => {
     const fresh = (await changesOfRun(userId, run.id)).filter((c) => !sent.has(c.version));
     if (!fresh.length) return;
-    const names = await boardCompanies(fresh.flatMap((c) => [...c.before.companyIds, ...c.operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))]));
+    const names = await boardCompanies(fresh.flatMap((c) => [...c.before.companyIds, ...c.operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))]), userId);
     for (const { before, ...c } of fresh) { sent.add(c.version); emit({ type: 'board', ...c, changes: describeChanges(before, c.operations, names) }); }
   };
   while (isOpenStatus(current.status)) {
@@ -124,26 +139,48 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     return { code: p.code, text: p.reason === 'no_consent' ? `${NO_CONSENT} Until then we show figures and passages only.` : p.text };
   }
 
+  async function assertDeepLeft(userId: string): Promise<void> {
+    if ((await billingService.getAllowance(userId)).deep.remaining <= 0) throw new AppError('ALLOWANCE_EXHAUSTED', 'You have used all your full reports. You can wait for your next allowance, buy a top-up or change plan.');
+  }
+  /** Asked before the run exists, so a plan that cannot start now stays waiting instead of being used up. */
+  async function assertCanStart(userId: string): Promise<void> {
+    const p = await aiPermission({ userId, reserveMicroUsd: RESERVE_MICRO_USD.deep, configured: available() });
+    if (!p.ok) throw new AppError('UNAVAILABLE', p.reason === 'budget' ? 'AI work has reached today’s limit. Your plan stays here, so you can start it later.' : p.reason === 'no_consent' ? `${NO_CONSENT} Your plan stays here until then.` : 'AI answers are not available just now. Your plan stays here, so you can start it later.');
+    await assertDeepLeft(userId);
+  }
+
   /** The board is a help beside the answer. If it cannot be drawn, the answer still counts. */
   async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string): Promise<CopilotOutcome> {
     try { await layOut({ question, companies, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
     const { answer } = outcome;
     // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
-    return desk.change && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
+    return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
   }
 
   async function ask(input: AskInput): Promise<void> {
-    const { userId, request, emit } = input;
-    const idempotencyKey = runKey(userId, request.idempotencyKey);
-    const deps = getDeps();
-    const [existing, instruments, lens] = await Promise.all([db.aiRun.findUnique({ where: { idempotencyKey } }), resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug) : null]);
-    if (existing) return replay(existing, input);
+    const { userId, emit } = input;
+    const idempotencyKey = input.request.plan ? planRunKey(userId, input.request.plan.id) : runKey(userId, input.request.idempotencyKey);
+    const shared = getDeps();
+    // Read for this person alone, so a company they have a confirmed report of has figures in this answer and in no other.
+    const deps: AiDeps = { ...shared, market: viewerMarket(userId, undefined, shared.market) };
+    const existing = db.aiRun.findUnique({ where: { idempotencyKey } });
+    let approved: ApprovedPlan | null = null;
+    if (input.request.plan) {
+      const run = await existing;
+      if (run) return replay(run, input);
+      approved = await openPlan(userId, input.request.plan, input.request.idempotencyKey);
+      await assertCanStart(userId);
+      await input.beforeReport?.();
+    }
+    const request = approved?.request ?? input.request;
+    const [found, instruments, lens] = await Promise.all([existing, resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug) : null]);
+    if (found) return replay(found, input);
     const conversationId = await openConversation(userId, request);
     let run: AiRun;
     try {
       run = await db.aiRun.create({ data: {
-        userId, kind: request.depth === 'deep' ? 'DEEP_MEMO' : 'QUICK_ANSWER', status: 'RUNNING', instrumentId: instruments[0]?.id ?? null, conversationId, idempotencyKey,
-        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null },
+        userId, kind: approved ? 'DEEP_MEMO' : request.depth === 'deep' ? 'DEEP_PLAN' : 'QUICK_ANSWER', status: 'RUNNING', instrumentId: instruments[0]?.id ?? null, conversationId, idempotencyKey,
+        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null, ...(approved ? { plan: { id: approved.id, steps: approved.steps } } : {}) },
         requestId: requestContext.getStore()?.requestId,
       } });
     } catch (e) {
@@ -168,7 +205,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     try {
       // One statement that writes only while the run still belongs to this person.
       const content = JSON.stringify({ type: 'question', text: request.question, depth: request.depth } satisfies MessageContent);
-      const asked = await db.$executeRaw`
+      const asked = approved ? await markApproved(userId, approved) : await db.$executeRaw`
         INSERT INTO messages (id, conversation_id, role, run_id, content)
         SELECT gen_random_uuid()::text, ${conversationId}, 'user', r.id, ${content}::jsonb FROM ai_runs r WHERE r.id = ${runId} AND r.user_id = ${userId} FOR UPDATE`;
       if (!asked) return;
@@ -186,7 +223,8 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         blockedReason(userId, runId, request.depth), history(conversationId, runId), BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send),
       ]);
       desk = board;
-      const edited = gate.action === 'ALLOW' ? await runCommand(request.question, board, deps) : null;
+      // An approved plan has been past here: its question is not an order.
+      const edited = gate.action === 'ALLOW' && !approved ? await runCommand(request.question, board, deps, instruments) : null;
       if (edited) {
         await complete(ref, conversationId, edited, { status: 'SUCCEEDED', output: asJson({ message: edited }), validation: { outcome: 'BOARD_EDIT' }, latencyMs: Date.now() - started });
         send({ type: 'done', runId, message: edited });
@@ -194,21 +232,43 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       }
       const copilot: CopilotInput = {
         allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME',
-        history: earlier, lens, board, signal: controller.signal, onStep: steps.add,
+        history: earlier, lens, board, ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
+      if (!blocked && request.depth === 'deep' && !approved) {
+        await assertDeepLeft(userId);
+        const { companies: named } = await companiesAsked(instruments, request.question, deps);
+        const companies = named.length ? named : board.onBoard;
+        const { plan, modelId, prompts, usage } = await runPlanner({ ...copilot, instruments: companies }, deps);
+        await steps.flush();
+        const record = { modelId, promptRefs: asJson(prompts), ...usage, latencyMs: Date.now() - started };
+        if (!plan) {
+          await writeRun(ref, record);
+          await closeRun(ref, 'CANCELLED', 'cancelled', STOPPED);
+          send({ type: 'done', runId, message: await settleStopped(ref) });
+          return;
+        }
+        const message = newPlanMessage(runId, { ...plan, companies: companies.map((c) => ({ id: c.id, name: c.name })) });
+        const saved = await complete(ref, conversationId, message, { ...record, status: 'SUCCEEDED', output: asJson({ message }), validation: { outcome: 'PLAN' } });
+        log.info('ai.plan', { runId, ms: Date.now() - started, steps: plan.steps.length, costMicroUsd: usage.costMicroUsd });
+        if (saved) send({ type: 'plan', runId, message });
+        send({ type: 'done', runId, message: saved ? message : await settleStopped(ref) });
+        return;
+      }
       let outcome: CopilotOutcome;
+      let scope: Asked;
       if (blocked) {
         send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });
-        const named = instruments.length ? instruments : await companiesInQuestion(request.question, deps.market);
+        scope = await companiesAsked(instruments, request.question, deps);
+        const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
         outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
         outcome = await drawWithoutAi(named, outcome, board, request.question);
       } else {
-        await billingService.debitForRun({ userId, runId, depth: request.depth });
+        [scope] = await Promise.all([companiesAsked(instruments, request.question, deps), billingService.debitForRun({ userId, runId, depth: request.depth })]);
         outcome = await runCopilot(copilot, deps);
         // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(instruments.length ? instruments : await companiesInQuestion(request.question, deps.market), outcome, board, request.question);
+        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question);
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };
@@ -221,7 +281,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       const charged = !blocked && outcome.chargeable;
-      const message = toMessage(outcome, charged, board);
+      const message = { ...toMessage(withAsked(outcome, scope), charged, board), ...lacking(scope) };
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),

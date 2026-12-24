@@ -28,6 +28,9 @@ describe('regulatory switch', () => {
   });
   it('production never shows unlicensed or test data', () => {
     withEnv({ NODE_ENV: 'production' });
-    assert.deepEqual(visibleLicences(), ['PUBLIC', 'COMMERCIAL', 'USER']);
+    assert.deepEqual(visibleLicences(), ['PUBLIC', 'COMMERCIAL']);
+  });
+  it('never counts a person’s own upload as something to share, in any mode', () => {
+    for (const NODE_ENV of ['production', 'development', 'test']) { withEnv({ NODE_ENV }); assert.ok(!visibleLicences().includes('USER'), NODE_ENV); }
   });
 });

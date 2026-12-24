@@ -47,7 +47,7 @@ const person = { name: 'Smoke Test', email: `smoke-${randomBytes(6).toString('he
 await hit('/api/auth/sign-up/email', { method: 'POST', body: person });
 try {
   await hit('/api/account/onboarding', { method: 'POST', body: { market: 'US', explainLevel: 'PLAIN', acceptTerms: true, aiProcessing: false, emailUpdates: false } });
-  await hit('/home');
+  await hit('/ask');
   const thesis = JSON.parse(await hit('/api/theses', { method: 'POST', want: 201, body: { instrumentId: 'NASDAQ:AAPL', title: 'Smoke test', summary: '', claims: [{ kind: 'METRIC', text: 'Margin above 20%', metricKey: 'operating_margin', operator: 'GTE', threshold: 20, periodType: 'ANNUAL' }] } }));
   if (!(await hit(`/theses/${thesis.id}`)).includes('Smoke test')) throw new Error('The thesis page does not show the thesis');
 } finally {

@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
-import { instrumentsById } from '@/features/copilot/queries';
+import { cookies } from 'next/headers';
+import { WAITING_COOKIE } from '@/features/landing/waiting-question';
 import { Welcome } from '@/features/onboarding/welcome';
-import { isWatching, starterCompanies } from '@/features/company/queries';
+import { aiStatus } from '@/server/ai/config';
 import { getAccount } from '@/server/auth/account';
 import { safeCallbackUrl } from '@/server/auth/callback-url';
 import { requireUser } from '@/server/auth/session';
@@ -10,20 +11,18 @@ import { listConsents } from '@/server/privacy';
 
 export const metadata: Metadata = { title: 'Welcome' };
 
-export default async function WelcomePage({ searchParams }: { searchParams: Promise<{ step?: string; next?: string; company?: string }> }) {
-  const [user, query] = await Promise.all([requireUser(), searchParams]);
-  const [account, consents, IN, US, [picked], watching] = await Promise.all([getAccount(user.id), listConsents(user.id), starterCompanies('IN'), starterCompanies('US'), instrumentsById(typeof query.company === 'string' ? [query.company] : []), typeof query.company === 'string' ? isWatching(user.id, query.company) : false]);
+export default async function WelcomePage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+  const [user, query, jar] = await Promise.all([requireUser(), searchParams, cookies()]);
+  const [account, consents] = await Promise.all([getAccount(user.id), listConsents(user.id)]);
   const granted = (purpose: string) => consents.find((c) => c.purpose === purpose)?.granted ?? false;
-  const termsAccepted = granted('ACCOUNT') && granted('RESEARCH_TERMS');
-  const completed = account.onboarding.completed;
-  // The address can ask for a step, but consent cannot be skipped and finished people only need the last one.
-  const step = completed ? 3 : query.step === '2' && termsAccepted ? 2 : 1;
-  const next = query.next ? safeCallbackUrl(query.next, '') : '';
+  const next = typeof query.next === 'string' ? safeCallbackUrl(query.next, '') || null : null;
+  // Someone on the way to another page goes there, and finds the question in the box when they come to ask.
+  const question = next === null ? jar.get(WAITING_COOKIE)?.value ?? null : null;
   return (
     <Welcome
-      step={step} termsAccepted={termsAccepted} aiConsent={granted('AI_PROCESSING')} emailUpdates={granted('EMAIL_UPDATES')}
-      preferences={{ market: account.preferences.market, explainLevel: account.preferences.explainLevel }} starters={{ IN, US }} next={next || null}
-      company={completed && watching ? picked ?? null : null} canUpload={uploadMode().available}
+      // The agreements cannot be skipped. A reload after them, or a later visit, opens the question.
+      step={account.onboarding.completed ? 2 : 1} termsAccepted={granted('ACCOUNT') && granted('RESEARCH_TERMS')} aiConsent={granted('AI_PROCESSING')} emailUpdates={granted('EMAIL_UPDATES')}
+      preferences={{ market: account.preferences.market, explainLevel: account.preferences.explainLevel }} next={next} question={question} aiReady={aiStatus().configured} canUpload={uploadMode().available}
     />
   );
 }

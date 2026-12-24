@@ -19,7 +19,7 @@ const shape = (b: Board) => b.blocks.map((x) => `${x.type}${'metricKeys' in x ? 
 describe('a board without a model', () => {
   it('gives an overview of one company', () => {
     const b = draw('How is Alpha doing?', [ALPHA]);
-    assert.deepEqual([b.title, b.companyIds], ['Alpha', [ALPHA.id]]);
+    assert.deepEqual([b.title, b.companyIds], ['Alpha: overview', [ALPHA.id]]);
     assert.deepEqual(shape(b), ['tiles:revenue+net_income+roce+operating_margin+ocf+debt_to_equity', 'chart:revenue+net_income', 'chart:gross_margin+operating_margin+net_margin', 'moneyFlow', 'redFlags']);
   });
   it('is about what was asked, over the years that were asked', () => {
@@ -35,10 +35,21 @@ describe('a board without a model', () => {
     const mixed = draw('Compare the revenue of Alpha and Dollar Tech', [ALPHA, DOLLAR]);
     assert.equal(shape(mixed)[0], 'chart:revenue_growth_yoy');
   });
+  it('shows the balance sheet of a bank whose debt was asked about', () => {
+    const b = draw('karza kitna hai', [BANK]);
+    assert.deepEqual(shape(b), ['statements']);
+    assert.ok(b.blocks[0].type === 'statements' && b.blocks[0].statement === 'balance');
+    assert.match(b.title, /: debt$/);
+  });
   it('uses the measures of a bank for a bank', () => {
     const b = draw('How is Example Bank doing?', [BANK]);
     assert.ok(shape(b)[0].includes('nim'));
     assert.ok(!JSON.stringify(b).includes('operating_margin'));
+  });
+  it('draws nothing for a company without accounts, and keeps the company for when they come', () => {
+    const none = draw('How is Alpha doing?', [ALPHA], null, new Map());
+    assert.deepEqual([none.companyIds, none.title, none.blocks], [[ALPHA.id], 'Alpha: overview', []]);
+    assert.ok(draw('How is Alpha doing?', [ALPHA], none).blocks.length > 3, 'asked again with accounts it draws them');
   });
   it('leaves out charts it knows to be empty', () => {
     const b = draw('How is Alpha doing?', [ALPHA], null, new Map([[ALPHA.id, new Set(['revenue'])]]));
@@ -57,6 +68,15 @@ describe('a board without a model', () => {
     assert.ok(s?.type === 'screen');
     assert.deepEqual(s.query.filters, [{ metricKey: 'roce', operator: 'GT', value: 20 }]);
     assert.deepEqual(draw('Hello there', []).blocks, []);
+  });
+  it('is named after what was asked, so that two boards of one company differ', () => {
+    const title = (q: string, ...of: BoardCompany[]) => draw(q, of).title;
+    assert.equal(title('Compare the margins of Alpha and Beta', ALPHA, BETA), 'Alpha and Beta: margins');
+    assert.equal(title('Compare Alpha and Beta', ALPHA, BETA), 'Alpha and Beta: side by side');
+    assert.equal(title('Where does the money go at Alpha?', ALPHA), 'Alpha: where the money goes');
+    assert.equal(title('What are the risks for Alpha?', ALPHA), 'Alpha: risks');
+    assert.equal(title('Why did Alpha lose the Oslo contract?', ALPHA), 'Why did Alpha lose the Oslo contract');
+    assert.ok(title(`Why did Alpha ${'really '.repeat(30)}change?`, ALPHA).length <= 80);
   });
   it('reads a span from words', () => {
     assert.deepEqual([spanIn('over five years'), spanIn('the last 8 quarters'), spanIn('this year')], [{ count: 5, periodType: 'ANNUAL' }, { count: 8, periodType: 'QUARTER' }, null]);

@@ -7,7 +7,8 @@ import { gapNotes, GENERAL_STATEMENTS, isWorkedOut, LENDER_STATEMENTS, rowsFor, 
 
 const UNIT = { INR: { size: 1e7, name: '₹ crore' }, USD: { size: 1e6, name: '$ million' } } as const;
 
-function StatementTable({ s, lines, name }: { s: Statement; lines: readonly StatementLines[]; name: string }) {
+/** One statement as a table. Also a block on a board. */
+export function StatementTable({ s, lines, name }: { s: Statement; lines: readonly StatementLines[]; name: string }) {
   const newest = lines[0];
   if (!newest) return null;
   const unit = UNIT[newest.currency === 'USD' ? 'USD' : 'INR'], currency = newest.currency === 'USD' ? 'USD' as const : 'INR' as const;

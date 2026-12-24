@@ -1,24 +1,37 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { PageHeader } from '@/components/shell/page-header';
-import { Button, LinkButton } from '@/components/ui/button';
-import type { AllowanceView, CompanyView, InstrumentRef } from '@/contracts';
-import type { Depth } from './allowance';
-import type { AskInput, Problem, ThreadItem } from './ask-state';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
+import type { AllowanceView, CompanyView, InstrumentRef, ResolvedBoard } from '@/contracts';
+import { blockAnchor } from '@/features/boards/block-frame';
+import { BoardPane } from '@/features/boards/board-pane';
+import { blockOfChange } from '@/features/boards/changes';
+import { useBoard } from '@/features/boards/use-board';
+import { shortName } from '@/features/company/name';
+import type { UploadConfig } from '@/features/documents/send';
+import { AddReport } from '@/features/documents/add-report';
+import { canAfford, costText, type Depth } from './allowance';
+import type { AskInput, ThreadItem } from './ask-state';
 import { Composer } from './composer';
-import { ConversationList, type ConversationRow } from './conversation-list';
+import { EXAMPLES } from './examples';
 import { errorText, request } from './http';
-import { AnswerMessageView, FollowUps } from './message';
-import { ProgressSteps } from './progress';
+import { FollowUps } from './message';
+import type { Split } from './split';
 import { suggestQuestions } from './suggestions';
+import { Thread } from './thread';
 import { useAsk } from './use-ask';
 import { useKeyboardInset } from './use-keyboard-inset';
+import { Workspace, type Side } from './workspace';
 
 export interface AskScreenProps {
   conversation: { id: string; title: string; items: ThreadItem[]; /** A question is being answered elsewhere, for example in another tab. */ waiting: boolean } | null;
+  board: ResolvedBoard | null;
+  /** The side to show first on a phone. */
+  side?: Side;
+  split: Split;
   companies: InstrumentRef[];
   suggestions: string[];
+  /** Already in the box. */
   question: string;
   allowance: AllowanceView | null;
   ai: { configured: boolean; reason: string | null };
@@ -26,11 +39,16 @@ export interface AskScreenProps {
   hasPortfolio: boolean;
   /** Companies this person has uploaded a readable document for. */
   uploadedFor: string[];
+  /** Companies whose figures come from this person's own confirmed report. */
+  ownFigures: string[];
+  uploads: UploadConfig | null;
   /** The person asked for terms to be explained the first time. */
   plainWords: boolean;
-  recent?: ConversationRow[];
+  /** Under the question box of the first screen: recent boards and new filings. */
+  children?: ReactNode;
 }
 
+/** The first screen while nothing has been asked, then the conversation with its board. */
 export function AskScreen(props: AskScreenProps) {
   const router = useRouter();
   const [question, setQuestion] = useState(props.question);
@@ -40,27 +58,46 @@ export function AskScreen(props: AskScreenProps) {
   const [allowance, setAllowance] = useState(props.allowance);
   const [aiConsent, setAiConsent] = useState(props.aiConsent);
   const [announcement, setAnnouncement] = useState('');
+  const [split, setSplit] = useState(props.split);
+  const [side, setSide] = useState<Side>(props.side ?? 'chat');
+  /** The version of the board that was on screen when it was last visible. */
+  const [seen, setSeen] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const latest = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboardInset();
+  const control = useBoard(props.board);
+  const { board, follow } = control;
 
   const { state, ask, stop } = useAsk({ items: props.conversation?.items ?? [], conversationId: props.conversation?.id ?? null }, (event) => {
-    setAnnouncement(event.message.type === 'answer' ? `Answer ready. ${event.message.answer.headline}` : event.message.type === 'error' ? event.message.message : '');
-    if (event.message.type !== 'question' && event.message.charged) request<AllowanceView>('/api/billing/allowance').then(setAllowance).catch(() => undefined);
+    setAnnouncement(event.message.type === 'answer' ? `Answer ready. ${event.message.answer.headline}` : event.message.type === 'plan' ? 'A plan for your report is ready. Look at it and start it when you like.' : event.message.type === 'error' ? event.message.message : '');
+    if ('charged' in event.message && event.message.charged) request<AllowanceView>('/api/billing/allowance').then(setAllowance).catch(() => undefined);
   });
-  const { items, running, failed, conversationId } = state;
-  const started = items.length > 0;
+  const { items, running, conversationId } = state;
+  const started = items.length > 0 || board !== null;
   const factsOnly = !props.ai.configured || !aiConsent;
 
   // Give the conversation its own address without leaving the page, so a reload or a shared tab finds it.
   useEffect(() => {
     if (conversationId && !props.conversation) window.history.replaceState(null, '', `/ask/${conversationId}`);
   }, [conversationId, props.conversation]);
+  useEffect(() => { if (state.board) follow(state.board.boardId, state.board.version); }, [state.board, follow]);
+  // The question box moves to its place under the chat. Whoever typed in it goes on typing there.
+  const asked = useRef(started);
+  useEffect(() => { if (started && !asked.current) input.current?.focus({ preventScroll: true }); asked.current = started; }, [started]);
   const step = running?.steps.at(-1);
   const lastItem = items.at(-1)?.key;
-  useEffect(() => { if (running) latest.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [running !== null, lastItem]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The newest question stays at the top: when a saved conversation opens, when it is asked, and when its answer lands.
+  const opened = useRef(false);
+  useEffect(() => {
+    const first = !opened.current;
+    // Whoever scrolled before the page was ready stays where they are.
+    if (first && latest.current?.closest('[data-chat-scroll]')?.scrollTop) { opened.current = true; return; }
+    const calm = first || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    opened.current = true;
+    latest.current?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  }, [lastItem]);
   // An answer is being written in another tab: look again until it is there.
-  const waiting = props.conversation?.waiting === true && !running && items.at(-1)?.content.type === 'question';
+  const waiting = props.conversation?.waiting === true && !running && isOpen(items.at(-1)?.content);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => router.refresh(), 3000);
@@ -72,80 +109,85 @@ export function AskScreen(props: AskScreenProps) {
     setQuestion('');
     void ask(q);
   }, [ask]);
-  const submit = () => send({ question: question.trim(), depth: factsOnly ? 'quick' : depth, instrumentIds: companies.map((c) => c.id), includePortfolio: usePortfolio && !factsOnly });
-  const pick = (q: string) => { setQuestion(q); input.current?.focus(); };
-  const thesisHref = (runId: string | null) => (companies[0] ? `/theses/new?company=${encodeURIComponent(companies[0].id)}${runId ? `&run=${encodeURIComponent(runId)}` : ''}` : null);
+  const submit = () => {
+    send({ question: question.trim(), depth: factsOnly ? 'quick' : depth, instrumentIds: companies.map((c) => c.id), includePortfolio: usePortfolio && !factsOnly });
+    // The board keeps the companies from here on. One report asked for is not a wish for the next question too.
+    if (board) setCompanies([]);
+    setDepth('quick');
+  };
+  const fill = (q: string) => { setQuestion(q); setSide('chat'); requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(q.length, q.length); }); };
+  /** An example or a follow-up asks at once. With none left, or while another answer is on its way, it waits in the box, where the reason is written. */
+  const pick = (q: string) => {
+    if (running || (!factsOnly && allowance !== null && !canAfford(allowance, 'quick'))) return fill(q);
+    setSide('chat');
+    send({ question: q, depth: 'quick', instrumentIds: board ? [] : companies.map((c) => c.id), includePortfolio: false });
+  };
+  const show = (to: Side) => { setSide(to); setSeen(control.shown); };
+  const showChange = (change: string) => {
+    show('board');
+    if (split.hidden === 'board') setSplit({ ...split, hidden: null });
+    requestAnimationFrame(() => {
+      const id = board && blockOfChange(change, board);
+      const el = id ? document.getElementById(blockAnchor(id)) : null;
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (el) { el.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); el.focus({ preventScroll: true }); } else document.querySelector('[data-board-scroll]')?.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+    });
+  };
+  /** A report confirmed since the answer was written has filled the gap. */
+  const offer = (uncovered: readonly { id: string; name: string }[]) => <AddReport companies={uncovered.filter((c) => !props.ownFigures.includes(c.id) && !board?.companies.some((b) => b.id === c.id && b.coverage))} from={conversationId} uploads={props.uploads !== null} />;
 
   const composer = (
     <Composer
-      compact={started} question={question} onQuestion={setQuestion} companies={companies} onCompanies={setCompanies} depth={depth} onDepth={setDepth} usePortfolio={usePortfolio} onUsePortfolio={setUsePortfolio}
-      hasPortfolio={props.hasPortfolio} allowance={allowance} factsOnly={factsOnly} running={running !== null} onAsk={submit} onStop={() => { stop(); setAnnouncement('Stopped.'); input.current?.focus(); }} inputRef={input}
+      size={started ? 'thread' : 'start'} question={question} onQuestion={setQuestion} companies={companies.filter((c) => !board?.companies.some((b) => b.id === c.id))} onCompanies={setCompanies} onBoard={board?.companies ?? []}
+      depth={depth} onDepth={setDepth} usePortfolio={usePortfolio} onUsePortfolio={setUsePortfolio} hasPortfolio={props.hasPortfolio} allowance={allowance} factsOnly={factsOnly} uploads={props.uploads} ownFigures={props.ownFigures}
+      onUndo={board?.canUndo ? () => void control.step('undo').then((done) => { if (done) setAnnouncement('The last change to the board was undone.'); }) : null}
+      running={running !== null} onAsk={submit} onStop={() => { stop(); setAnnouncement('Stopped.'); input.current?.focus(); }} inputRef={input}
     />
   );
+  const answer = items.findLast((i) => i.content.type === 'answer')?.content;
+  const uncovered = answer?.type === 'answer' ? answer.uncovered ?? [] : [];
+  const status = <p className="sr-only" role="status" aria-live="polite">{running ? step ?? announcement : announcement}</p>;
+
+  if (started) {
+    return (
+      <>
+        {status}
+        <Workspace
+          title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
+          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} /></>}
+          board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} uncovered={uncovered} corner={corner} offer={offer} />}
+        />
+      </>
+    );
+  }
+  const company = companies[0] ?? null;
   return (
-    <div className="max-w-3xl">
-      <p className="sr-only" role="status" aria-live="polite">{running ? step ?? announcement : announcement}</p>
-      {started ? (
-        <div className="mb-4 flex items-center justify-between gap-3 border-b border-rule pb-3">
-          <h1 className="min-w-0 truncate text-xl">{props.conversation?.title ?? firstQuestion(items)}</h1>
-          <a href={NEW_QUESTION} className="inline-flex min-h-11 shrink-0 items-center font-semibold text-pen hover:underline">New question</a>
-        </div>
-      ) : <PageHeader title="Ask about a company" description="Every number in an answer is checked against its source before you see it." />}
-      {started && aiConsent ? null : <AiNote ai={props.ai} consent={aiConsent} onConsent={() => setAiConsent(true)} />}
-
-      {started ? (
-        <ol className="space-y-8 pb-8">
-          {items.map((item, i) => {
-            const c = item.content;
-            const last = i === items.length - 1;
-            if (c.type === 'question') {
-              return (
-                <li key={item.key} className="scroll-mt-20">
-                  <div ref={last ? latest : undefined} className="scroll-mt-20" />
-                  <p className="text-[13px] text-ink-faint">You asked{c.depth === 'deep' ? ' for a deep memo' : ''}</p>
-                  <h2 className="font-sans text-lg font-semibold break-words whitespace-pre-wrap">{c.text}</h2>
-                </li>
-              );
-            }
-            const before = items[i - 1]?.content;
-            const asked = before?.type === 'question' ? before : undefined;
-            return (
-              <li key={item.key} className="-mt-4">
-                {c.type === 'answer'
-                  ? <AnswerMessageView message={c} question={asked?.text} depth={asked?.depth} thesisHref={thesisHref(item.runId)} plainWords={props.plainWords} onFollowUp={pick} />
-                  : <ProblemNote problem={{ code: 'STOPPED', message: c.message }} onRetry={last && !running && asked ? () => pick(asked.text) : undefined} />}
-              </li>
-            );
-          })}
-          {running ? <li className="-mt-4"><ProgressSteps steps={running.steps} reconnecting={running.reconnecting} deep={running.input.depth === 'deep'} /></li> : null}
-          {waiting ? <li className="-mt-4"><ProgressSteps steps={['Still working on this answer']} reconnecting={false} deep={false} /></li> : null}
-          {failed ? <li className="-mt-4"><ProblemNote problem={failed.problem} onRetry={() => send(failed.input)} /></li> : null}
-        </ol>
-      ) : null}
-
-      {started ? (
-        <div style={{ bottom: keyboard || undefined }} className="max-sm:max-h-[70dvh] max-sm:overflow-y-auto sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-rule-strong bg-paper px-4 pt-3 sm:mx-0 sm:px-0 lg:bottom-0 lg:pb-2 short:static">{composer}</div>
-      ) : (
-        <div className="space-y-8">
-          {composer}
-          <Suggestions company={companies[0] ?? null} uploaded={companies[0] !== undefined && props.uploadedFor.includes(companies[0].id)} initial={props.companies[0]?.id === companies[0]?.id ? props.suggestions : null} onPick={pick} />
-          {props.recent ? <ConversationList conversations={props.recent} /> : null}
-        </div>
-      )}
+    <div data-workspace="start" className="mx-auto max-w-3xl pt-2 sm:pt-10 lg:pt-16">
+      {status}
+      <h1 className="text-[1.75rem] sm:text-4xl">Ask about a company</h1>
+      <p className="mt-2 mb-6 max-w-prose text-ink-soft">You get a short answer and a board of charts you can change. Every figure is checked against its source first.</p>
+      <AiNote ai={props.ai} consent={aiConsent} onConsent={() => setAiConsent(true)} />
+      {composer}
+      <div className="mt-8">
+        {company ? <Suggestions company={company} own={props.ownFigures.includes(company.id)} uploads={props.uploads !== null} uploaded={props.uploadedFor.includes(company.id)} initial={props.companies[0]?.id === company.id ? props.suggestions : null} onPick={pick} />
+          : <Examples onPick={pick} />}
+      </div>
+      {props.children}
     </div>
   );
 }
-/** A plain link on purpose: a full load clears the state of this conversation. */
-const NEW_QUESTION = '/ask';
 const firstQuestion = (items: ThreadItem[]) => { const c = items[0]?.content; return c?.type === 'question' ? c.text : 'Conversation'; };
 
-function ProblemNote({ problem, onRetry }: { problem: Problem; onRetry?: () => void }) {
-  const link = problem.code === 'UNAUTHENTICATED' ? { href: '/login?callbackUrl=/ask', text: 'Sign in' } : problem.code === 'ALLOWANCE_EXHAUSTED' ? { href: '/billing', text: 'See plans and top-ups' } : null;
+function Examples({ onPick }: { onPick: (q: string) => void }) {
   return (
-    <div role={problem.code === 'STOPPED' ? undefined : 'alert'} className="flex flex-wrap items-center gap-3 border-l-2 border-rule-strong pl-3">
-      <p className="min-w-0 flex-1 basis-64">{problem.message}</p>
-      {link ? <LinkButton href={link.href} variant="secondary" size="sm">{link.text}</LinkButton> : onRetry ? <Button variant="secondary" size="sm" onClick={onRetry}>Ask again</Button> : null}
-    </div>
+    <section aria-labelledby="examples">
+      <h2 id="examples" className="text-sm text-ink-soft">Questions to start with</h2>
+      <ul className="mt-1 divide-y divide-rule border-b border-rule">
+        {EXAMPLES.map((e) => (
+          <li key={e.question}><button type="button" onClick={() => onPick(e.question)} className="group flex min-h-12 w-full flex-wrap items-center justify-between gap-x-6 py-2.5 text-left"><span className="text-[1.0625rem] group-hover:text-pen group-hover:underline">{e.question}</span><span className="text-sm text-ink-faint">{e.shows}</span></button></li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -154,9 +196,9 @@ function AiNote({ ai, consent, onConsent }: { ai: AskScreenProps['ai']; consent:
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unavailable = ai.configured ? null : ai.reason ?? 'AI answers are not available.';
-  if (consent) return unavailable ? <p className="mb-6 border-l-2 border-rule-strong pl-3 text-ink-soft">{unavailable} You will get reported figures and filing passages with their sources, and it will not use your allowance.</p> : null;
+  if (consent) return unavailable ? <p className="mb-4 rounded-lg bg-sunken px-4 py-3 text-sm text-ink-soft">{unavailable} You will get reported figures and filing passages with their sources, and it will not use your allowance.</p> : null;
   return (
-    <div className="mb-6 flex flex-wrap items-center gap-3 border-l-2 border-rule-strong pl-3">
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-sunken px-4 py-3 text-sm">
       <p className="min-w-0 flex-1 basis-72 text-ink-soft">AI writing is off because you have not agreed to it. You will get reported figures and filing passages, and it will not use your allowance. If you turn it on, your questions and the documents you ask about are sent to AI model providers.{unavailable ? ` ${unavailable} If you agree now, AI writing starts once they are available.` : ''}</p>
       <Button variant="secondary" size="sm" pending={pending} onClick={async () => {
         setPending(true);
@@ -167,28 +209,24 @@ function AiNote({ ai, consent, onConsent }: { ai: AskScreenProps['ai']; consent:
   );
 }
 
+/** The server is still at work on what was asked last. */
+const isOpen = (c: ThreadItem['content'] | undefined) => c?.type === 'question' || (c?.type === 'plan' && c.status === 'APPROVED');
+const OWN_QUESTIONS = ['How have sales and profit changed?', 'Where does the money go?'];
 const UPLOAD_QUESTIONS = ['What does the report say about the main risks?', 'What does management say about the year ahead?', 'What does it say about debt and borrowing?'];
 /** Questions raised by the chosen company's own figures. `initial` was worked out on the server. */
-function Suggestions({ company, uploaded, initial, onPick }: { company: InstrumentRef | null; uploaded: boolean; initial: string[] | null; onPick: (q: string) => void }) {
+function Suggestions({ company, own, uploads, uploaded, initial, onPick }: { company: InstrumentRef; own: boolean; uploads: boolean; uploaded: boolean; initial: string[] | null; onPick: (q: string) => void }) {
   const [loaded, setLoaded] = useState<{ id: string; items: string[] } | null>(null);
-  const id = company?.id ?? null;
+  const { id } = company;
   useEffect(() => {
-    if (!id || initial) return;
+    if (initial || own) return;
     const abort = new AbortController();
     request<CompanyView>(`/api/companies/${encodeURIComponent(id)}`, { signal: abort.signal }).then((view) => setLoaded({ id, items: suggestQuestions(view) })).catch(() => { if (!abort.signal.aborted) setLoaded({ id, items: [] }); });
     return () => abort.abort();
-  }, [id, initial]);
-  if (!company) return null;
+  }, [id, initial, own]);
+  if (own) return <FollowUps title="From the figures you confirmed" headingLevel={2} items={[...OWN_QUESTIONS, ...UPLOAD_QUESTIONS]} onPick={onPick} />;
   if (!company.coverage && uploaded) return <FollowUps title="From the document you uploaded" headingLevel={2} items={UPLOAD_QUESTIONS} onPick={onPick} />;
-  if (!company.coverage) {
-    return (
-      <div className="border-l-2 border-dashed border-rule-strong pl-3">
-        <p>We do not hold figures for {company.name} yet. Upload its annual report and we can answer from that.</p>
-        <LinkButton href={`/documents?company=${encodeURIComponent(company.id)}`} variant="secondary" size="sm" className="mt-2">Upload a report</LinkButton>
-      </div>
-    );
-  }
+  if (!company.coverage) return <AddReport companies={[{ id, name: shortName(company) }]} from={null} uploads={uploads} />;
   const items = initial ?? (loaded?.id === id ? loaded.items : null);
-  if (!items) return <p role="status" className="text-ink-soft">Looking at {company.name}&rsquo;s figures</p>;
-  return <FollowUps title={`Questions ${company.name}’s figures raise`} headingLevel={2} items={items} onPick={onPick} />;
+  if (!items) return <p role="status" className="text-ink-soft">Looking at {shortName(company)}&rsquo;s figures</p>;
+  return <FollowUps title={`Questions ${shortName(company)}’s figures raise`} headingLevel={2} items={items} onPick={onPick} />;
 }

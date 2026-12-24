@@ -68,7 +68,7 @@ export function LimitChart({ series, initial, min, max, step = 0.5, onLimitChang
           </span>
         </button>
       )} />
-      <p className="mt-2 text-sm text-ink-soft">Drag the blue handle, or focus it and use the arrow keys.</p>
+      <p className="mt-2 text-sm text-ink-soft">Drag the handle, or focus it and use the arrow keys.</p>
     </div>
   );
 }

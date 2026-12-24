@@ -44,12 +44,12 @@ async function fillEverything(p: Person) {
   const conversation = await db.conversation.create({ data: { userId, title: m, messages: { create: { role: 'user', content: { type: 'question', text: m } } } } });
   await db.aiRun.create({ data: { userId, kind: 'QUICK_ANSWER', status: 'SUCCEEDED', instrumentId, conversationId: conversation.id, idempotencyKey: `${userId}:1`, input: { question: m }, evidence: { facts: [m] }, output: { text: m }, validation: { text: m }, error: m, inputTokens: 5, requestId: randomUUID(), steps: { create: { ordinal: 0, type: 'model', name: 'answer', input: { m }, output: { m }, error: m } } } });
   await db.aiRun.create({ data: { userId, kind: 'QUICK_ANSWER', status: 'RUNNING', input: { question: m } } });
-  await db.board.create({ data: { userId, conversationId: conversation.id, title: m, versions: { create: { version: 1, by: 'PERSON', operations: [{ m }], state: { title: m } } } } });
+  await db.board.create({ data: { userId, conversationId: conversation.id, title: m, versions: { create: { version: 1, by: 'PERSON', operations: [{ m }], state: { title: m } } }, share: { create: { tokenHash: `SECRETVALUE${userId}`, title: m, version: 1, state: { title: m } } } } });
   await db.savedScreen.create({ data: { userId, name: m, query: { m } } });
   await db.thesis.create({ data: { userId, instrumentId, title: m, summary: m, claims: { create: { ordinal: 0, text: m, kind: 'TEXT', checks: { create: { triggerKey: 'x', result: 'HOLDS', explanation: m } } } } } });
   await db.watchlist.create({ data: { userId, name: m, items: { create: { instrumentId } } } });
   await db.investorPortfolio.create({ data: { userId, name: m, holdings: { create: { instrumentId, quantity: 1, avgCost: 2 } } } });
-  const filing = await db.filing.create({ data: { ownerUserId: userId, instrumentId, type: 'OTHER', title: m, source: 'upload', licence: 'USER', chunks: { create: { ordinal: 0, text: m, tokenCount: 2 } } } });
+  const filing = await db.filing.create({ data: { ownerUserId: userId, instrumentId, type: 'OTHER', title: m, source: 'upload', licence: 'USER', chunks: { create: { ordinal: 0, text: m, tokenCount: 2 } }, report: { create: { status: 'CONFIRMED', read: { m }, edits: { m } } }, figures: { create: { basis: 'CONSOLIDATED', periodEnd: new Date('2026-03-31'), reportEnd: new Date('2026-03-31'), entityType: 'GENERAL', currency: 'INR', items: { m }, places: { m } } } } });
   await db.statementPeriod.create({ data: { instrumentId, filingId: filing.id, basis: 'CONSOLIDATED', periodType: 'ANNUAL', periodEnd: new Date('2026-03-31'), version: Math.floor(Math.random() * 1e9), fiscalLabel: 'FY2026', currency: 'INR', items: { m }, source: 'upload', licence: 'USER' } });
   await db.guidanceItem.create({ data: { instrumentId, filingId: filing.id, topic: m, quote: m, chunkId: 'c' } });
   await db.notification.create({ data: { userId, type: 'DIGEST', title: m, body: m, href: '/', dedupeKey: 'k' } });

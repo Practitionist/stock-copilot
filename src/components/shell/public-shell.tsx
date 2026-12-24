@@ -19,7 +19,7 @@ export function PublicShell({ user, unsure = false, registrationNumber, children
   const account = (
     <>
       <ThemeToggle />
-      {user || unsure ? <LinkButton href="/home" variant="secondary" size="sm">Open app</LinkButton>
+      {user || unsure ? <LinkButton href="/ask" variant="secondary" size="sm">Open app</LinkButton>
         : <LinkButton href="/login" variant="secondary" size="sm">Sign in</LinkButton>}
     </>
   );

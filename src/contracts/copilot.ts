@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { boardChangeSchema, boardEventSchema } from './board.ts';
 import { citationSchema } from './common.ts';
+import { planApprovalSchema, planMessageSchema } from './plan.ts';
 
 export const askRequestSchema = z.object({
   question: z.string().trim().min(3).max(2000),
@@ -12,6 +13,8 @@ export const askRequestSchema = z.object({
   includePortfolio: z.boolean().default(false),
   lensSlug: z.string().max(64).optional(),
   idempotencyKey: z.string().uuid(),
+  /** Starts the work of a plan the person approved. However often it is sent, the plan starts one run. */
+  plan: planApprovalSchema.optional(),
 });
 export type AskRequest = z.infer<typeof askRequestSchema>;
 
@@ -34,7 +37,11 @@ export const messageContentSchema = z.discriminatedUnion('type', [
     outcome: z.enum(['VERIFIED', 'TRIMMED', 'DECLINED', 'FACTS_ONLY', 'BOARD_EDIT']), charged: z.boolean(), modelLabel: z.string().nullable(), disclosure: z.string(),
     /** Set when this answer changed the board. */
     board: boardChangeSchema.optional(),
+    /** Companies the question is about that we hold no accounts of. Their annual report can be added. */
+    uncovered: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   }),
+  /** What a full report will look at. Nothing is read and nothing is charged until it is approved. */
+  planMessageSchema,
   z.object({ type: z.literal('error'), message: z.string(), /** True only for a stopped answer after several free stops in a day. */ charged: z.boolean() }),
 ]);
 export type MessageContent = z.infer<typeof messageContentSchema>;
@@ -45,6 +52,8 @@ export const copilotEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('progress'), stage: z.enum(['planning', 'reading', 'calculating', 'writing', 'checking', 'repairing']), label: z.string() }),
   /** The board changed. Sent as soon as the change is saved, before the words are written. Can repeat after a reconnect. */
   boardEventSchema,
+  /** The plan of a full report is ready and saved. `done` follows with the same message, so a screen may use either. */
+  z.object({ type: z.literal('plan'), runId: z.string(), message: planMessageSchema }),
   z.object({ type: z.literal('done'), runId: z.string(), message: messageContentSchema }),
   z.object({ type: z.literal('error'), code: z.string(), message: z.string() }),
 ]);

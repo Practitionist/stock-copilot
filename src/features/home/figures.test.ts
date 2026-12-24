@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { holds } from '../../components/charts/geometry/scale.ts';
 import type { MetricPoint, MetricSeries } from '../../contracts/company.ts';
 import { METRIC_BY_KEY } from '../../contracts/metrics.ts';
-import { chartableCause, reasonFigures, trendOf, trendTable, type CheckedReason } from './figures.ts';
+import { reasonFigures, trendOf, trendTable, type CheckedReason } from './figures.ts';
 
 const series = (key: string, values: (number | null)[], currency: string | null = null): MetricSeries => {
   const history = values.map((value, i): MetricPoint => ({ key, periodType: 'ANNUAL', periodEnd: `${2022 + i}-03-31`, value, currency, status: value === null ? 'INSUFFICIENT_DATA' : 'OK', reason: value === null ? 'Not filed.' : null, formulaVersion: '1', provenance: null })).reverse();
@@ -34,9 +34,5 @@ describe('a reason against its limit', () => {
     assert.equal(reasonFigures(claim({ kind: 'TEXT', metricKey: null }), margin), null);
     assert.equal(reasonFigures(claim(), [series('operating_margin', [12])]), null);
     assert.equal(reasonFigures(claim({ metricKey: 'revenue', text: 'Revenue stays above ₹100 crore' }), [series('revenue', [1, 2], 'USD')]), null);
-  });
-  it('picks the broken number reason before a weakening one', () => {
-    const claims = [{ ...claim(), status: 'WEAKENING' as const }, { ...claim({ threshold: 20 }), status: 'BROKEN' as const }];
-    assert.equal(chartableCause(claims)!.threshold, 20);
   });
 });

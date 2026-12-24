@@ -97,7 +97,7 @@ describe('allowance and ledger', () => {
     await assert.rejects(run(p.id), rejectsWith('ALLOWANCE_EXHAUSTED'));
   });
 
-  it('never pays for a deep memo with quick answers', async () => {
+  it('never pays for a full report with quick answers', async () => {
     const p = await signUp();
     await onlyUnits(p.id, 9);
     await db.creditGrant.updateMany({ where: { userId: p.id, unit: 'DEEP' }, data: { remaining: 0 } });
@@ -321,7 +321,7 @@ describe('gates', () => {
       assert.equal((await getCatalogue()).canBuy, false);
     });
   });
-  it('does not sell deep memo top-ups before registration', async () => {
+  it('does not sell full report top-ups before registration', async () => {
     const p = await signUp();
     assert.equal((await checkout(p, { purpose: 'TOPUP', packId: 't_deep_2' })).body.error?.code, 'REGULATORY_GATE');
   });

@@ -34,8 +34,8 @@ export default async function AdminPage() {
           <Kpi label="Investor accounts" value={n(kpis.users.total)} definition={`All accounts with the investor role, as of ${formatDate(kpis.asOf)}.`} />
           <Kpi label="New in 7 days" value={n(kpis.users.new7d)} definition={`Investor accounts created. ${since(7)}`} />
           <Kpi label="New in 30 days" value={n(kpis.users.new30d)} definition={`Investor accounts created. ${since(30)}`} />
-          <Kpi label="Asked in 7 days" value={n(kpis.users.askedLast7d)} definition={`People who asked for a quick answer or deep memo. ${since(7)}`} />
-          <Kpi label="Asked in 30 days" value={n(kpis.users.askedLast30d)} definition={`People who asked for a quick answer or deep memo. ${since(30)}`} />
+          <Kpi label="Asked in 7 days" value={n(kpis.users.askedLast7d)} definition={`People who asked for a quick answer or full report. ${since(7)}`} />
+          <Kpi label="Asked in 30 days" value={n(kpis.users.askedLast30d)} definition={`People who asked for a quick answer or full report. ${since(30)}`} />
           <Kpi label="People with a live thesis" value={n(kpis.theses.people)} definition={`${n(kpis.theses.active)} theses that are not drafts or archived, as of ${formatDate(kpis.asOf)}.`} />
         </dl>
       </Section>

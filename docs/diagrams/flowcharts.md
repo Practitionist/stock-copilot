@@ -11,14 +11,13 @@ flowchart TD
   C -->|yes| D["Confirm the address"]
   C -->|no| E["Signed in at once"]
   D --> E
-  E --> F["Welcome<br/>market and explanation level"]
+  E --> F["Welcome, step 1<br/>market"]
   F --> G["Agree to account and research terms<br/>required"]
   G --> H{"Allow AI processing?"}
-  H -->|yes| I["Ask a first question<br/>suggested from the page they came from"]
-  H -->|no| J["Company pages, screener, theses<br/>AI stays off, can be turned on later"]
-  I --> K["Offer to save a thesis"]
-  J --> K
-  K --> L["Home"]
+  H -->|yes| I["Step 2: a first question<br/>the one typed on the front page, or an example"]
+  H -->|no| J["The same step 2<br/>boards and figures, AI stays off until turned on"]
+  I --> L["The conversation with its board"]
+  J --> L
 ```
 
 Email updates are a separate choice, off to begin with.

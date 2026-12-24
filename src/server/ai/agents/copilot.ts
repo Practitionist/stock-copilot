@@ -10,7 +10,7 @@ import { ANSWER_FORMAT, REPAIR, SYSTEM } from '../prompts/index.ts';
 import type { PromptRef } from '../runtime/port.ts';
 import type { AiDeps } from '../types.ts';
 import { cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
-import { runDeep } from './deep.ts';
+import { planMemo, runDeep, type Plan } from './deep.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -47,6 +47,14 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
     validation: { outcome: 'FACTS_ONLY', validatorVersion: validateAnswer(final, ledger).validatorVersion, firstPass: false, repaired: false, removedBlocks: 0, issues: [], reason: reason.code },
     evidence: ledger.toAudit(), thesisDraft: null,
   };
+}
+
+export type PlanOutcome = { plan: Plan | null; /** Null plan: the run was stopped. */ } & Pick<CopilotOutcome, 'modelId' | 'prompts' | 'usage'>;
+/** The plan of a full report and nothing more: no tools, no evidence, no charge. */
+export async function runPlanner(input: CopilotInput, deps: AiDeps): Promise<PlanOutcome> {
+  const session = new CopilotSession(input, deps);
+  const plan = await planMemo(session);
+  return { plan, modelId: session.modelId, prompts: [...session.promptRefs.values()], usage: session.usage };
 }
 
 /** The agent loop of the plan: draft, check, repair once, then remove what still fails. Touches no database. */

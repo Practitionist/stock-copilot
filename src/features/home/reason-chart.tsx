@@ -16,7 +16,7 @@ export function ReasonChart({ company, claim, metrics }: { company: string; clai
   return (
     <ChartFrame title={title} hideTitle headingLevel={3} source={f.source}
       // A small chart among words is simply there: fading it in would only delay the reading.
-      className="border-t-0 pt-0 [&_.viz-fade]:animate-none [&_.viz-wipe]:animate-none"
+      className="border-0 bg-transparent p-0 sm:p-0 [&_.viz-fade]:animate-none [&_.viz-wipe]:animate-none"
       table={seriesTable({ caption: `${company}, ${f.label} against your limit`, periods: f.periods, series: [f.series], unit: f.unit, currency: f.currency })}>
       <LineArea label={title} periods={f.periods} series={[f.series]} unit={f.unit} currency={f.currency} limit={f.limit} height={120} />
     </ChartFrame>

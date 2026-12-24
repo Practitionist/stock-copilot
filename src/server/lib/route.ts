@@ -44,10 +44,14 @@ export function errorResponse(error: unknown, requestId: string): Response {
   const code = known?.code ?? 'INTERNAL';
   return Response.json({ error: { code, message: known?.message ?? 'Something went wrong on our side. Please try again.', requestId, ...(known?.details ? { details: known.details } : {}) } }, { status: known?.status ?? 500, headers: { 'cache-control': 'no-store', 'x-request-id': requestId } });
 }
-function assertSameOrigin(req: Request) {
+/** Browsers name the page a form or a request came from. "null" is a page that hides where it is. */
+export function isSameOrigin(req: Request): boolean {
   const origin = req.headers.get('origin');
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  if (origin && host && new URL(origin).host !== host) throw new AppError('FORBIDDEN', 'This request came from another site.');
+  return !origin || !host || (URL.canParse(origin) && new URL(origin).host === host);
+}
+function assertSameOrigin(req: Request) {
+  if (!isSameOrigin(req)) throw new AppError('FORBIDDEN', 'This request came from another site.');
 }
 /** The route pattern, not the raw path: /API/x, %61pi/x and different ids all share one limit. */
 function routeKey(req: Request, params: Record<string, string>): string {

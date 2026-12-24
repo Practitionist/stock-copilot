@@ -116,6 +116,8 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | `GET`, `POST /api/documents` | Session, 20 uploads an hour | List, with how to upload. Upload a PDF as a form (local development) |
 | `POST /api/documents/upload-token`, `POST /api/documents/complete` | Session | Send a PDF straight to private storage, then turn it into a document. `complete` is safe to repeat |
 | `GET /api/documents/[id]/file`, `DELETE /api/documents/[id]` | Session, own | Download the original, delete |
+| `GET`, `POST`, `PUT`, `DELETE /api/documents/[id]/figures` | Session, own | Figures read from an annual report: see them, start reading, save corrections, stop using them. Corrections name rows and printed text, never results |
+| `POST /api/documents/[id]/figures/confirm` | Session, own | Put the figures on screen into use, for this person only |
 
 ### Admin: in code
 
@@ -159,6 +161,11 @@ Shapes and limits are in `src/contracts/board.ts`. Every reply that holds a boar
 | `GET`, `PATCH`, `DELETE /api/boards/[id]` | Session, own | Read, rename, delete. The conversation stays |
 | `POST /api/boards/[id]/operations` | Session, own, 120 per minute | Change it. Needs the version on screen. `CONFLICT` when it is not the newest |
 | `POST /api/boards/[id]/undo`, `.../redo` | Session, own, 120 per minute | One version back or forward |
+| `GET /api/boards/[id]/share` | Session, own | The link, if any, and what a link made now would show and leave out |
+| `POST /api/boards/[id]/share` | Session, own, 30 an hour | Switches the link on. Needs the ids of the blocks that are left out, so nobody shares without being told. The address is in the reply once |
+| `DELETE /api/boards/[id]/share` | Session, own | Switches it off for good. A new link gets a new address |
+| `POST /api/shared` | Session, 20 an hour | Copies a shared board into the reader's own account |
+| `DELETE /api/copilot/plans/[id]` | Session, own | Puts a waiting plan aside. Approving one is `POST /api/copilot` with `plan` |
 
 ### Admin lenses: in code
 

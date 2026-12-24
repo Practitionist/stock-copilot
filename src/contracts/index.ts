@@ -1,7 +1,10 @@
 export * from './common.ts';
 export * from './metrics.ts';
 export * from './company.ts';
+export * from './scenario.ts';
 export * from './board.ts';
+export * from './share.ts';
+export * from './plan.ts';
 export * from './copilot.ts';
 export * from './thesis.ts';
 export * from './screener.ts';
@@ -9,3 +12,4 @@ export * from './portfolio.ts';
 export * from './billing.ts';
 export * from './privacy.ts';
 export * from './services.ts';
+export * from './report.ts';

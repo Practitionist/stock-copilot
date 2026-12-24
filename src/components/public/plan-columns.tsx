@@ -29,7 +29,7 @@ export function PlanColumns({ plans, canSell, signedIn }: { plans: PlanRow[]; ca
             </dl>
             {features.length > 0 ? <ul className="mt-3 list-disc pl-5 text-sm text-ink-soft">{features.map((f) => <li key={f}>{f}</li>)}</ul> : null}
             <div className="mt-auto pt-4">
-              {!paid ? <LinkButton href={signedIn ? '/home' : '/signup'} className="w-full">{signedIn ? 'Open app' : 'Start free'}</LinkButton>
+              {!paid ? <LinkButton href={signedIn ? '/ask' : '/signup'} className="w-full">{signedIn ? 'Open app' : 'Start free'}</LinkButton>
                 : canSell ? <LinkButton href={signedIn ? '/billing' : '/signup?callbackUrl=%2Fbilling'} variant="secondary" className="w-full">Choose {plan.name}</LinkButton>
                 : <p className="text-sm text-ink-faint">Not on sale yet.</p>}
             </div>

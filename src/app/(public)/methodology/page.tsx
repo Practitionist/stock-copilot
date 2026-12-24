@@ -9,7 +9,7 @@ import { loadExamples } from './load';
 import { Steps } from './steps';
 import { Worked } from './worked';
 
-export const metadata: Metadata = { title: 'Methodology', description: 'What we calculate, worked through with real figures, how answers are checked, and what we know we cannot do.' };
+export const metadata: Metadata = { title: 'Methodology', description: 'How a board is filled, how answers are checked, how your own reports are read, each formula worked through with real figures, and what we cannot do.' };
 export const dynamic = 'force-dynamic';
 
 const GROUPS: [MetricGroup, string][] = [
@@ -22,8 +22,8 @@ const appliesTo = (kinds: readonly EntityKind[]) => (kinds.length === 4 ? 'all c
 const generalOnly = METRICS.filter((m) => !(m.appliesTo as readonly string[]).includes('BANK'));
 const lenderOnly = METRICS.filter((m) => m.group === 'lender');
 
-const SECTIONS = [['worked', 'Formulas worked through'], ['lenders', 'Banks and lenders'], ['checked', 'How answers are checked'], ['limits', 'Known limits'], ['every', 'Every figure']] as const;
-const H2 = 'mt-14 scroll-mt-24 border-t-2 border-ink pt-3 text-2xl';
+const SECTIONS = [['boards', 'How a board is filled'], ['checked', 'How answers are checked'], ['reports', 'How your report is read'], ['worked', 'Formulas worked through'], ['lenders', 'Banks and lenders'], ['limits', 'Known limits'], ['every', 'Every figure']] as const;
+const H2 = 'mt-14 scroll-mt-24 border-t border-rule pt-8 text-2xl';
 
 export default async function MethodologyPage() {
   const { general, lender, covered } = await loadExamples();
@@ -44,13 +44,15 @@ export default async function MethodologyPage() {
         { title: 'Label', text: 'Every figure keeps its source, its date and the licence it is used under.' },
       ]} />
 
-      <h2 id="worked" className={H2}>Formulas worked through</h2>
-      <p className="mt-2 mb-4 max-w-prose text-ink-soft">The amounts below come from our database, from each company’s latest yearly accounts. The answer is the same stored figure the company page shows.</p>
-      {SPECS.map((spec, i) => <Worked key={spec.key} spec={spec} example={general[i] ?? null} />)}
-
-      <h2 id="lenders" className={H2}>Banks and lenders</h2>
-      <p className="mt-2 mb-4 max-w-prose text-ink-soft">A bank’s borrowing is its raw material, so the usual rules do not fit. {generalOnly.length} of our figures, including debt to equity, free cash flow and the Beneish and Altman checks, are not calculated for banks. {lenderOnly.length} lending measures are used instead.</p>
-      {LENDER_SPECS.map((spec, i) => <Worked key={spec.key} spec={spec} example={lender[i] ?? null} />)}
+      <h2 id="boards" className={H2}>How a board is filled</h2>
+      <p className="mt-2 max-w-prose text-ink-soft">A board stores what to show, never the numbers themselves. So the AI can choose a chart, but it cannot put a point on it.</p>
+      <Steps label="How a board is filled" steps={[
+        { title: 'Ask', text: 'You ask a question or give a short order, such as “add Wipro”. Short orders are read by plain rules, without AI.' },
+        { title: 'Choose', text: 'The copilot picks blocks: which measure, which companies, how many years. Without AI, rules pick them.' },
+        { title: 'Refuse', text: 'Code turns down what makes no sense, such as an unknown measure, or rupees and dollars on one axis.' },
+        { title: 'Fill', text: 'Code reads every figure from our database, again each time you open the board. A gap stays a gap, with its reason.' },
+      ]} />
+      <p className="mt-4 max-w-prose text-ink-soft">A what-if is plain arithmetic on the last full year of accounts, with the numbers you typed. What you do not change carries on as it was. It is not a forecast, and it says nothing about the share price.</p>
 
       <h2 id="checked" className={H2}>How answers are checked</h2>
       <p className="mt-2 max-w-prose text-ink-soft">Every AI answer passes through these steps before you see it.</p>
@@ -63,11 +65,30 @@ export default async function MethodologyPage() {
       ]} />
       <p className="mt-4 max-w-prose text-sm text-ink-soft">Text inside filings and uploads is treated as data, never as instructions to the AI.</p>
 
+      <h2 id="reports" className={H2}>How your annual report is read</h2>
+      <p className="mt-2 max-w-prose text-ink-soft">For an Indian company we do not cover, you can add its annual report as a PDF. The figures are used for you alone.</p>
+      <Steps label="How your annual report is read" steps={[
+        { title: 'Find', text: 'Code looks for the balance sheet, the profit and loss and the cash flow. A scanned page has no text to read, so it is not used.' },
+        { title: 'Copy', text: 'Each printed figure is copied with its unit, such as lakh or crore, and its place on the page.' },
+        { title: 'Match', text: 'Rows are matched to our lines by their names. With your consent, AI may suggest a match for a name we do not know. It sees names, not figures.' },
+        { title: 'Check', text: 'Code checks that totals add up and that assets equal liabilities plus equity. You see what passed and what failed.' },
+        { title: 'Confirm', text: 'You compare with the page, correct or leave out lines, and confirm. Before that, no chart or answer uses the figures.' },
+      ]} />
+
+      <h2 id="worked" className={H2}>Formulas worked through</h2>
+      <p className="mt-2 mb-4 max-w-prose text-ink-soft">The amounts below come from our database, from each company’s latest yearly accounts. The answer is the same stored figure the company page shows.</p>
+      {SPECS.map((spec, i) => <Worked key={spec.key} spec={spec} example={general[i] ?? null} />)}
+
+      <h2 id="lenders" className={H2}>Banks and lenders</h2>
+      <p className="mt-2 mb-4 max-w-prose text-ink-soft">A bank’s borrowing is its raw material, so the usual rules do not fit. {generalOnly.length} of our figures, including debt to equity, free cash flow and the Beneish and Altman checks, are not calculated for banks. {lenderOnly.length} lending measures are used instead.</p>
+      {LENDER_SPECS.map((spec, i) => <Worked key={spec.key} spec={spec} example={lender[i] ?? null} />)}
+
       <h2 id="limits" className={H2}>Known limits</h2>
       <ul className="mt-3 grid gap-x-10 md:grid-cols-2">
         {[
           ['A matched number is not a right explanation', 'A check can show that a number appears in a source. It cannot show that the reason given for a change is right. Read the passage.'],
           ['Filings can be wrong', 'They are restated later, or scanned badly. Our copy is only as good as the source.'],
+          ['Reading a report can go wrong', 'A figure can be matched to the wrong row and still add up. That is why you confirm before anything is used, and why your own figures are marked as yours.'],
           ['A flag is not a finding', 'Beneish, Piotroski and Altman are screens. A flag is a reason to look closer, and no flag is not a clean bill of health. Beneish and Altman do not work for lenders, so they are not calculated for them.'],
           ['“Growth already in the price” rests on our assumptions', `We assume a yearly return of ${inr.discountRatePct}% and long-run growth of ${inr.terminalGrowthPct}% for rupee accounts, and ${usd.discountRatePct}% and ${usd.terminalGrowthPct}% for US dollar accounts, over ${inr.years} years. Change them and the answer changes.`],
           ['Prices are not up to the second', 'Where we show prices they are end-of-day or delayed.'],

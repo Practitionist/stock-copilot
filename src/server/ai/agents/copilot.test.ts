@@ -4,7 +4,7 @@ import type { Answer } from '../../../contracts/copilot.ts';
 import { APICallError } from 'ai';
 import { EXAMPLE, fakeDeps } from '../testing/fixtures.ts';
 import { mockRuntime, type Reply } from '../testing/mock-model.ts';
-import { runCopilot } from './copilot.ts';
+import { runCopilot, runPlanner } from './copilot.ts';
 import type { CopilotInput } from './session.ts';
 
 const getRoce: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 2 } }] };
@@ -149,8 +149,8 @@ describe('spend that the provider never reported', () => {
   });
 });
 
-describe('deep memos', () => {
-  const plan: Reply = { json: { tasks: [{ title: 'Numbers', question: 'What happened to ROCE?' }, { title: 'Filings', question: 'What does the report say?' }] } };
+describe('full reports', () => {
+  const plan: Reply = { json: { steps: ['Look up how ROCE moved', 'Read what the latest report says about returns', 'Buy the shares now', 'Compare it with 40% returns elsewhere'], sections: ['chart', 'quotes'] } };
   const route = (worker: (prompt: string) => Reply, writer: Reply) => (_: number, prompt: string): Reply => {
     if (/Plan a research memo/.test(prompt)) return plan;
     if (/Write the memo from the findings/.test(prompt)) return writer;
@@ -166,6 +166,35 @@ describe('deep memos', () => {
     assert.ok(stages.includes('writing'));
     const writerPrompt = mock.primary.seen.find((p) => /Write the memo/.test(p))!;
     assert.ok(writerPrompt.includes('ROCE was 21.4%') && !writerPrompt.includes('40%'));
+  });
+  const planned = (replies: Parameters<typeof mockRuntime>[0], over: Partial<CopilotInput> = {}) => {
+    const mock = mockRuntime(replies);
+    const input: CopilotInput = { allowEmbedding: false, runId: 'r', userId: 'user-1', question: 'Why did ROCE fall?', depth: 'deep', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined, ...over };
+    return { mock, result: runPlanner(input, fakeDeps({ runtime: mock.runtime })) };
+  };
+  it('makes a plan of 3 to 6 plain steps, without advice or figures, and reads nothing', async () => {
+    const { mock, result } = planned([plan]);
+    const r = await result;
+    assert.deepEqual(r.plan?.steps.slice(0, 2), ['Look up how ROCE moved', 'Read what the latest report says about returns']);
+    assert.equal(r.plan?.steps.length, 3);
+    assert.ok(!/Buy|40%/.test(JSON.stringify(r.plan)));
+    assert.deepEqual(r.plan?.sections, ['chart', 'quotes']);
+    assert.equal(mock.primary.calls(), 1);
+    assert.ok(r.prompts.some((p) => p.id === 'planner' && p.version === '2.0.0'));
+  });
+  it('has a usual plan when the planner fails, and none when it was stopped', async () => {
+    assert.equal((await planned([{ text: 'nonsense' }]).result).plan?.steps.length, 3);
+    const controller = new AbortController();
+    controller.abort();
+    assert.equal((await planned([plan], { signal: controller.signal }).result).plan, null);
+  });
+  it('works through the approved steps and no others', async () => {
+    const { result, mock } = start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { json: answer([{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }]) }), { depth: 'deep', plan: { steps: ['Only look at ROCE', ...Array.from({ length: 5 }, (_, i) => `Step number ${'abcde'[i]}`)], sections: ['chart'] } });
+    assert.equal((await result).outcome, 'VERIFIED');
+    assert.ok(!mock.primary.seen.some((p) => /Plan a research memo/.test(p)), 'it was planned already');
+    // Six steps, five researchers: the last one takes two.
+    assert.equal(new Set(mock.primary.seen.flatMap((p) => /Your task:(.*?)"/.exec(p)?.[1] ?? [])).size, 5);
+    assert.ok(mock.primary.seen.find((p) => /Write the memo/.test(p))!.includes('1. Only look at ROCE'));
   });
   it('shows checked findings when the writer fails', async () => {
     const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { text: 'broken' }), { depth: 'deep' }).result;

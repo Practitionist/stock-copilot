@@ -20,7 +20,7 @@ export function AdminShell({ user, children }: { user: SessionUser; children: Re
           <Link href={links[0][0]} className="flex min-h-11 items-center"><Logo className="text-lg" /></Link>
           <span className="text-sm text-ink-faint">Admin</span>
           <div className="ml-auto flex items-center gap-2">
-            <Link href="/home" className="flex min-h-11 items-center px-2 text-sm whitespace-nowrap text-pen underline underline-offset-4">Back to app</Link>
+            <Link href="/ask" className="flex min-h-11 items-center px-2 text-sm whitespace-nowrap text-pen underline underline-offset-4">Back to app</Link>
             <AccountMenu user={user} />
           </div>
         </div>

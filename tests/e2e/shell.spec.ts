@@ -15,12 +15,12 @@ test('nothing the site uses is refused by its content policy, and an injected sc
   const refused = await watchPolicy(page);
   for (const path of ['/', '/pricing', '/login', '/companies/NASDAQ/AAPL']) await page.goto(path, { waitUntil: 'networkidle' });
   await signUp(page);
-  for (const path of ['/home', '/ask?company=NASDAQ%3AAAPL', '/portfolio', '/settings', '/documents', '/screener', '/watchlists']) {
+  for (const path of ['/boards', '/ask?company=NASDAQ%3AAAPL', '/portfolio', '/settings', '/documents', '/screener', '/watchlists']) {
     const response = await page.goto(path, { waitUntil: 'networkidle' });
     expect(response!.headers()['content-security-policy']).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
   }
   // The page's own scripts ran: the theme button works.
-  await page.goto('/home', { waitUntil: 'networkidle' });
+  await page.goto('/boards', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Account menu/ }).click();
   await page.getByRole('menuitem', { name: /Dark theme/ }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);

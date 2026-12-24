@@ -1,0 +1,18 @@
+/* Printing a board, or saving it as a PDF. Loaded only by the pages that show a BoardSheet. */
+@media print {
+  @page { size: A4; margin: 14mm 13mm; }
+  html, body { background: #fff; }
+  .board-sheet { --paper: #fff; --viz-paper: #fff; }
+  /* The site's own frame. */
+  body:has(.board-sheet) :is(header, footer, nav):not(.board-sheet *) { display: none !important; }
+  body:has(.board-sheet) main { max-width: none; padding: 0; }
+  .board-sheet .sheet-screen, .board-sheet button:not([aria-label^='Not available']) { display: none !important; }
+  /* A chart or a table stays on one page. Only a table longer than a page may be cut, and then between two rows. */
+  .board-sheet .sheet-block { break-inside: avoid; }
+  .board-sheet .sheet-long { break-inside: auto; }
+  .board-sheet .sheet-long > * > figure, .board-sheet figure, .board-sheet tr, .board-sheet li, .board-sheet blockquote { break-inside: avoid; }
+  .board-sheet :is(h1, h2, h3, h4) { break-after: avoid; }
+  .board-sheet thead { display: table-header-group; }
+  .board-sheet [role='region'] { max-height: none; overflow: visible; }
+  .board-sheet .sheet-sources a::after { content: ' ' attr(href); overflow-wrap: anywhere; color: var(--ink-faint); font-size: 11px; }
+}

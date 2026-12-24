@@ -48,3 +48,16 @@ export function arrangeFacts(answer: Pick<Answer, 'sections'>, citations: readon
     return out;
   });
 }
+
+/** Figures on one side, words from filings and anything else on the other. A section with both appears in both. */
+export function splitFacts(answer: Pick<Answer, 'sections'>, citations: readonly Citation[]): { figures: Answer['sections']; words: Answer['sections'] } {
+  const facts = new Set(citations.flatMap((c) => (c.type === 'fact' ? [c.id] : [])));
+  // Our own words introduce the figures after them, such as why a debt ratio says little about a bank. They stay together.
+  const told = answer.sections.findIndex((s) => s.blocks.some((b) => !b.citationIds.length));
+  const part = (figure: boolean) => answer.sections.flatMap((s, i) => {
+    if (told >= 0 && i >= told) return figure ? [] : [s];
+    const blocks = s.blocks.filter((b) => (b.citationIds.length > 0 && b.citationIds.every((id) => facts.has(id))) === figure);
+    return blocks.length ? [{ ...s, blocks }] : [];
+  });
+  return { figures: part(true), words: part(false) };
+}

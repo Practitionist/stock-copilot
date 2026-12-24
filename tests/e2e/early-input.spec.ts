@@ -66,7 +66,7 @@ test('a question typed before the page is ready stays, and Enter pressed early s
   await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name: 'How much debt is there?', level: 2 })).toBeVisible();
   // Afterwards Enter and Shift with Enter work as always.
-  await expect(page.getByRole('link', { name: 'Save as thesis' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Copy with sources' })).toBeVisible({ timeout: 30_000 });
   await box.fill('one');
   await box.press('Shift+Enter');
   await expect(box).toHaveValue('one\n');
@@ -139,18 +139,18 @@ test('choices ticked while setting up, before the page is ready, are kept', asyn
   await page.goto('/signup');
   await post(page, '/api/auth/sign-up/email', { name: person.name, email: person.email, password: person.password });
   await beforeScripts(page, '/welcome', async () => {
+    await page.getByRole('radio', { name: /^American/ }).check();
     await page.getByRole('checkbox', { name: /I understand/ }).check();
     await page.getByRole('checkbox', { name: /Use AI/ }).check();
   });
   await expect(page.getByRole('checkbox', { name: /Use AI/ })).toBeChecked();
   await page.getByRole('button', { name: 'Continue' }).click();
-  // Leaving before the agreement is saved starts again at the first step, as it should.
-  await expect(page.getByRole('heading', { name: 'Make it fit you' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ask your first question' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Apple and Microsoft/ })).toBeVisible();
   await page.waitForLoadState('networkidle');
-  await beforeScripts(page, '/welcome?step=2', () => page.getByRole('radio', { name: /^United States/ }).check());
-  await expect(page.getByRole('radio', { name: /^United States/ })).toBeChecked();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('combobox', { name: 'Company name or symbol' })).toHaveAttribute('placeholder', 'For example, Apple');
+  await beforeScripts(page, '/welcome', () => page.getByLabel('Your question').fill('How much debt does Wipro have?'));
+  await expect(page.getByLabel('Your question')).toHaveValue('How much debt does Wipro have?');
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
   await page.goto('/settings/privacy');
   await expect(page.getByRole('switch', { name: 'AI answers' })).toBeChecked();
 });

@@ -1,5 +1,7 @@
 import type { Answer, InstrumentRef } from '../../../contracts/index.ts';
+import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { endSentence } from '../../../lib/text.ts';
+import { list } from '../../../lib/board/rules.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { addMetrics } from '../tools/market-tools.ts';
 import type { AiDeps } from '../types.ts';
@@ -15,8 +17,12 @@ import { safeLabel } from './untrusted.ts';
 const SEARCHED = 16;
 
 /** Fine inside a name ("Example Bank"), but not a name alone. */
-const COMMON = new Set('ago bank banks cash change changed changes company companies debt filing filings flags good growth india indian limited ltd main make many margin margins news profit profits quarter quarters ratio red report reports results revenue risk risks sales share shares stock stocks annual value'.split(' '));
-const bareName = (name: string) => name.toLowerCase().replace(/[.,]/g, '').replace(/\s+(?:ltd|limited|inc|corp|corporation|plc|co|company)$/g, '').trim();
+const COMMON = new Set('ago dr bank banks cash change changed changes company companies debt filing filings flags good growth india indian limited ltd main make many margin margins news profit profits quarter quarters ratio red report reports results revenue risk risks sales share shares stock stocks annual value'.split(' '));
+/** Letters that decide, whatever the typing: "Dr. Reddy's Laboratories Limited" is "dr reddy laboratories" and also "dr reddys laboratories". */
+const LEGAL = /\s+(?:ltd|limited|inc|corp|corporation|plc|co|company)$/;
+const plainName = (name: string) => name.toLowerCase().replace(/[.,]/g, '').replace(/[’'`]/g, "'").trim().replace(LEGAL, '').trim();
+const spellings = (name: string): string[] => { const p = plainName(name); return [...new Set([p.replace(/'s\b/g, '').replace(/'/g, ''), p.replace(/'/g, '')])]; };
+const bareName = (name: string) => spellings(name)[0];
 /** One company, or nothing when the words could mean several. The same company on two exchanges counts as one. */
 function pickCompany(phrase: string, hits: readonly InstrumentRef[]): InstrumentRef | null {
   const low = phrase.toLowerCase();
@@ -24,33 +30,39 @@ function pickCompany(phrase: string, hits: readonly InstrumentRef[]): Instrument
   // US tickers include everyday words (NOW, COST, WELL), so lower case only counts for Indian symbols.
   const bySymbol = hits.filter((h) => h.symbol.toLowerCase() === low && (phrase === phrase.toUpperCase() || h.country === 'IN'));
   if (bySymbol.length) return only(bySymbol);
-  const byName = hits.filter((h) => bareName(h.name) === bareName(phrase));
+  const typed = new Set(spellings(phrase));
+  const byName = hits.filter((h) => spellings(h.name).some((n) => typed.has(n)));
   if (byName.length) return only(byName);
-  return only(hits.filter((h) => h.name.toLowerCase().startsWith(`${low} `)));
+  return only(hits.filter((h) => spellings(h.name).some((n) => [...typed].some((t) => n.startsWith(`${t} `)))));
 }
 
-/** Finds a company named in the question. Only strong matches count: showing the wrong company's figures is worse than showing none. */
+/** More than a board holds, so that we can say who was left out. */
+const MOST_FOUND = 8;
+/** Finds the companies named in the question, in the order they are written. Only strong matches count: showing the wrong company's figures is worse than showing none. */
 export async function companiesInQuestion(question: string, market: AiDeps['market']): Promise<InstrumentRef[]> {
-  const tokens = normaliseText(question).replace(/['’]s\b/g, '').split(/[^\p{L}\p{N}&.-]+/u).map((w) => w.replace(/^[.-]+|[.-]+$/g, '')).filter(Boolean);
-  const phrases: string[] = [];
-  for (let size = 3; size >= 1; size -= 1) for (let i = 0; i + size <= tokens.length; i += 1) {
+  // A name does not run across a comma, so a list of companies stays a list.
+  const parts = normaliseText(question).replace(/['’]s\b/g, '').split(/[,;:?!()"“”]+/).map((part) => part.split(/[^\p{L}\p{N}&.-]+/u).map((w) => w.replace(/^[.-]+|[.-]+$/g, '')).filter(Boolean));
+  const phrases = new Map<string, number>();
+  const starts = parts.map((_, k) => parts.slice(0, k).reduce((n, t) => n + t.length, 0));
+  for (let size = 3; size >= 1; size -= 1) for (const [k, tokens] of parts.entries()) for (let i = 0; i + size <= tokens.length; i += 1) {
     const slice = tokens.slice(i, i + size);
     if (slice.some((w) => GRAMMAR.has(w.toLowerCase())) || slice.every((w) => COMMON.has(w.toLowerCase())) || slice.join('').length < 2 || (size === 1 && /^\d+$/.test(slice[0]))) continue;
-    phrases.push(slice.join(' '));
+    const phrase = slice.join(' ');
+    if (!phrases.has(phrase)) phrases.set(phrase, starts[k] + i);
   }
-  const found: InstrumentRef[] = [];
+  const found: { company: InstrumentRef; at: number }[] = [];
   const covered = new Set<string>();
   // Asked together: one after the other would make the person wait for every trip to the database.
-  const wanted = phrases.slice(0, 12);
+  const wanted = [...phrases.keys()].slice(0, 20);
   const hits = await Promise.all(wanted.map((phrase) => market.searchInstruments(phrase, { limit: 6 })));
   for (const [n, phrase] of wanted.entries()) {
     const low = phrase.toLowerCase();
     if ([...covered].some((c) => c.includes(low))) continue;
     const hit = pickCompany(phrase, hits[n]);
-    if (hit && !found.some((f) => f.id === hit.id)) { found.push(hit); covered.add(low); }
-    if (found.length === 3) break;
+    if (hit && !found.some((f) => f.company.id === hit.id)) { found.push({ company: hit, at: phrases.get(phrase)! }); covered.add(low); }
+    if (found.length === MOST_FOUND) break;
   }
-  return found;
+  return found.sort((a, b) => a.at - b.at).map((f) => f.company);
 }
 
 /** The latest year against the one before, by value alone. Whether a move is good or bad is not ours to say. */
@@ -62,7 +74,7 @@ const factBlock = (f: Known) => ({ text: `${f.label}: ${displayValue(f.value, f.
 
 export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
   const ledger = new EvidenceLedger();
-  const instruments = input.instruments.length ? input.instruments : await companiesInQuestion(input.question, deps.market);
+  const instruments = input.instruments.length ? input.instruments : (await companiesInQuestion(input.question, deps.market)).slice(0, BOARD_LIMITS.companies);
   ledger.setUserCompanies(instruments);
   const gaps = [input.reason];
   const question = normaliseText(input.question);
@@ -103,7 +115,7 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
 
   const blocks = quotes.map(({ passage, id, quote }) => { ledger.showQuote(id, quote); return { text: `${safeLabel(passage.filing.title, 80)}: "${quote}"`, citationIds: [id] }; });
   if (blocks.length) sections.push({ title: 'From the filings', blocks });
-  const names = instruments.map(nameOf).join(' and ');
+  const names = list(instruments.map(nameOf));
   if (!instruments.length) gaps.push('We could not tell which company you mean. Pick one from the search box and ask again.');
   else if (overview && !input.advice && sections.length && !(terms.length && terms.every((t) => t.movement))) gaps.push('We could not match your question to a figure or a passage, so these are the main figures. Naming a measure helps, for example debt, margins or cash.');
   else if (!blocks.length && sections.length && terms.some((t) => !t.movement)) gaps.push('No passage in the filings we have read answers this directly.');

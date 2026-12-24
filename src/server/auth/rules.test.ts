@@ -8,7 +8,7 @@ describe('safeCallbackUrl', () => {
     for (const ok of ['/home', '/ask?q=1#a', '/companies/NSE/TCS', '/admin/runs/1']) assert.equal(safeCallbackUrl(ok), ok);
   });
   it('falls back for anything that could leave the site or loop', () => {
-    for (const bad of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example', '\\\\evil', 'javascript:alert(1)', '/\t/evil.example', '/x/..//evil.example', '/login?callbackUrl=/x', '/api/privacy/export', 'home']) assert.equal(safeCallbackUrl(bad), '/home', String(bad));
+    for (const bad of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example', '\\\\evil', 'javascript:alert(1)', '/\t/evil.example', '/x/..//evil.example', '/login?callbackUrl=/x', '/api/privacy/export', 'home']) assert.equal(safeCallbackUrl(bad), '/ask', String(bad));
   });
 });
 describe('roles', () => {

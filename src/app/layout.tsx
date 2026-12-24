@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { Newsreader, Source_Sans_3 } from 'next/font/google';
+import { Schibsted_Grotesk, Source_Sans_3 } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { BRAND } from '@/lib/brand';
 import { siteUrl } from '@/lib/site-url';
@@ -11,7 +11,7 @@ import { ToastProvider } from '@/components/ui/toast';
 import './globals.css';
 
 // The stand-ins shown while these load are in globals.css. The automatic ones have one weight and no Android font, and moved the page.
-const heading = Newsreader({ subsets: ['latin', 'latin-ext'], variable: '--font-heading', display: 'swap', adjustFontFallback: false, fallback: ['Heading stand-in'] });
+const heading = Schibsted_Grotesk({ subsets: ['latin', 'latin-ext'], variable: '--font-heading', display: 'swap', adjustFontFallback: false, fallback: ['Heading stand-in'] });
 // latin-ext carries the rupee sign.
 const body = Source_Sans_3({ subsets: ['latin', 'latin-ext'], variable: '--font-body', display: 'swap', adjustFontFallback: false, fallback: ['Body stand-in'] });
 
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = {
   width: 'device-width', initialScale: 1, viewportFit: 'cover',
-  themeColor: [{ media: '(prefers-color-scheme: light)', color: '#f9fafb' }, { media: '(prefers-color-scheme: dark)', color: '#0e1219' }],
+  themeColor: [{ media: '(prefers-color-scheme: light)', color: '#ffffff' }, { media: '(prefers-color-scheme: dark)', color: '#0e1215' }],
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
