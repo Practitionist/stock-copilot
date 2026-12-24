@@ -37,6 +37,8 @@ export const messageContentSchema = z.discriminatedUnion('type', [
     outcome: z.enum(['VERIFIED', 'TRIMMED', 'DECLINED', 'FACTS_ONLY', 'BOARD_EDIT']), charged: z.boolean(), modelLabel: z.string().nullable(), disclosure: z.string(),
     /** Set when this answer changed the board. */
     board: boardChangeSchema.optional(),
+    /** Companies the question is about that we hold no accounts of. Their annual report can be added. */
+    uncovered: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   }),
   /** What a full report will look at. Nothing is read and nothing is charged until it is approved. */
   planMessageSchema,

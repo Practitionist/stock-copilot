@@ -56,9 +56,14 @@ describe('a question with a model', () => {
   it('keeps what was drawn when the answer is stopped, and says so', async () => {
     const p = await investor();
     let runId = '';
+    let stop: Promise<unknown> | null = null;
+    const deps = withModel(drawRoce, drawRoce, goodAnswer);
+    const { getMetrics } = deps.market;
+    // The model looks something up again after drawing. That waits until the stop is through: left to chance, the made-up
+    // model could finish first, and then the whole answer is rightly kept.
+    deps.market = { ...deps.market, getMetrics: async (...a) => { await stop; return getMetrics(...a); } };
     const r = await ask(p.id, question(), {
-      deps: withModel(drawRoce, drawRoce, goodAnswer),
-      onEvent: (e) => { if (e.type === 'started') runId = e.runId; if (e.type === 'board') void cancelOwnRun(p.id, runId); },
+      deps, onEvent: (e) => { if (e.type === 'started') runId = e.runId; if (e.type === 'board') stop ??= cancelOwnRun(p.id, runId); },
     });
     const stopped = (await getOwnRun(p.id, r.runId)).message;
     assert.ok(stopped?.type === 'error');
@@ -109,6 +114,20 @@ describe('a question without a model', () => {
     const p = await investor();
     const r = await plain(p, 'Compare it with Example Bank', { instrumentIds: ['NSE:EXAMPLE'] });
     assert.deepEqual((await boardOf(p, r.conversationId)).board.companyIds, ['NSE:EXAMPLE', 'NSE:EXBANK']);
+  });
+  it('takes five companies and says who is left out, and names those without accounts', async () => {
+    const p = await investor();
+    for (const n of ['Una', 'Dua', 'Tria', 'Quadra']) await db.instrument.upsert({ where: { id: `NSE:${n.toUpperCase()}Z` }, create: { id: `NSE:${n.toUpperCase()}Z`, exchange: 'NSE', symbol: `${n.toUpperCase()}Z`, name: `${n}zed Works Limited`, country: 'IN', currency: 'INR', entityType: 'GENERAL', coverage: false }, update: {} });
+    const base = fakeDeps(), made = (await db.instrument.findMany({ where: { symbol: { in: ['UNAZ', 'DUAZ', 'TRIAZ', 'QUADRAZ'] } } })).map((i) => ({ id: i.id, exchange: i.exchange, symbol: i.symbol, name: i.name, country: 'IN' as const, currency: 'INR' as const, entityType: i.entityType, sector: null, coverage: false }));
+    const deps = fakeDeps({ market: { ...base.market, searchInstruments: async (q, o) => [...await base.market.searchInstruments(q, o), ...made.filter((i) => i.name.toLowerCase().startsWith(q.toLowerCase()))] } });
+    const say = (text: string) => ask(p.id, question({ question: text, instrumentIds: [] }), { configured: false, deps });
+    const r = await say('Compare Example Industries, Example Bank, Unazed Works, Duazed Works, Triazed Works and Quadrazed Works');
+    const message = r.message as Answered;
+    assert.deepEqual((await boardOf(p, r.conversationId)).board.companyIds, ['NSE:EXAMPLE', 'NSE:EXBANK', 'NSE:UNAZ', 'NSE:DUAZ', 'NSE:TRIAZ']);
+    assert.ok(message.answer.gaps.includes('You named 6 companies. A board holds up to 5, so Quadrazed Works is left out.'), JSON.stringify(message.answer.gaps));
+    assert.deepEqual(message.uncovered?.map((c) => c.name), ['Unazed Works', 'Duazed Works', 'Triazed Works']);
+    const one = (await say('What are the margins of Unazed Works?')).message as Answered;
+    assert.deepEqual(one.uncovered, [{ id: 'NSE:UNAZ', name: 'Unazed Works' }]);
   });
   it('follows plain orders without a model and without using the allowance, also when there is a key', async () => {
     const p = await investor();

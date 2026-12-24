@@ -56,8 +56,10 @@ function apply(board: Board, op: BoardOperation, companies: Companies): Step {
       const ids = unique(op.companyIds);
       const stranger = ids.find((id) => !companies.has(id));
       if (stranger) return { problem: `We do not know a company with the id "${stranger}".` };
-      // A title that only lists the companies keeps doing so.
-      const title = ids.length && board.title === autoTitle(board.companyIds, companies) ? autoTitle(ids, companies) : board.title;
+      // A title that lists the companies, alone or before what is asked about them, keeps doing so.
+      const [was, now] = [autoTitle(board.companyIds, companies), autoTitle(ids, companies)];
+      const renamed = was && ids.length && (board.title === was || board.title.startsWith(`${was}: `)) ? now + board.title.slice(was.length) : board.title;
+      const title = renamed.length <= BOARD_LIMITS.title ? renamed : now;
       const next = { ...board, title, companyIds: ids };
       const settled = blocks.map((b) => settle(b, board, next, companies));
       return { board: { ...next, blocks: settled.flatMap((s) => s.block ?? []) }, operation: { ...op, companyIds: ids }, notes: unique(settled.flatMap((s) => s.note ?? [])) };

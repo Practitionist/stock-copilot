@@ -142,4 +142,12 @@ describe('words for changes', () => {
     assert.equal(headingOf(board.blocks[0], board, COMPANIES), 'Operating margin (EBIT): Alpha and Beta');
     assert.deepEqual(describeChanges(board, [{ op: 'removeBlock', blockId: 'b1' }], COMPANIES), ['Removed a chart of operating margin (EBIT)']);
   });
+  it('keeps the companies in a title up to date, and what was asked about them', () => {
+    const start = { ...newBoard('Alpha: margins', [ALPHA.id]) };
+    const title = (t: string, ids: string[]) => { const r = applyOperations({ ...start, title: t }, [{ op: 'setCompanies', companyIds: ids }], COMPANIES); assert.ok(r.ok); return r.board.title; };
+    assert.equal(title('Alpha: margins', [ALPHA.id, BETA.id]), 'Alpha and Beta: margins');
+    assert.equal(title('Alpha', [ALPHA.id, BETA.id]), 'Alpha and Beta');
+    assert.equal(title('Alphabet soup', [ALPHA.id, BETA.id]), 'Alphabet soup');
+    assert.equal(title('Mine', [BETA.id]), 'Mine');
+  });
 });

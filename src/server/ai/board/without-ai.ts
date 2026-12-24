@@ -22,7 +22,8 @@ async function companyCalled(text: string, market: AiDeps['market']): Promise<In
   if (!typed.length || typed.length > 5) return null;
   const found = await companiesInQuestion(text, market);
   if (found.length !== 1) return null;
-  const own = new Set(words(`${found[0].name} ${found[0].symbol}`));
+  // "Dr Reddys" without the apostrophe is the same name.
+  const own = new Set([...words(`${found[0].name} ${found[0].symbol}`), ...words(found[0].name.replace(/['’]/g, ''))]);
   // A single word can be a nickname that is not part of the name.
   return typed.length === 1 || typed.every((w) => own.has(w)) ? found[0] : null;
 }

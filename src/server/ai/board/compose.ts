@@ -2,8 +2,9 @@ import type { BlockContent, Board, BoardCompany, BoardOperation, BoardPassage, B
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { applyOperations } from '../../../lib/board/reduce.ts';
-import { applies, autoTitle, metricNames, newBoard, type Companies } from '../../../lib/board/rules.ts';
+import { applies, autoTitle, newBoard, type Companies } from '../../../lib/board/rules.ts';
 import { isRiskQuestion, overviewMetrics, topicMetrics } from '../evidence/topics.ts';
+import { boardTitle } from './title.ts';
 import { parseScreenByRules } from '../screen/rules.ts';
 
 /** Measures we hold a yearly figure for, by company. A chart we know to be empty is not worth its place. */
@@ -110,8 +111,8 @@ export function composeBoard(input: { question: string; /** Named in the questio
       blocks.push(...named, ...(general || risk ? [{ type: 'redFlags' as const }] : []));
     }
     const names = autoTitle(ids, known);
-    const title = asked.length && asked.length <= 2 ? `${names}: ${metricNames(asked)}` : names;
-    return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title: title.length <= BOARD_LIMITS.title ? title : names }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...blocks, ...quotes].map(add)], known);
+    const title = boardTitle(question, names, { asked, named, risk, several: about.length > 1 });
+    return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...blocks, ...quotes].map(add)], known);
   }
 
   const onCharts = new Set(board.blocks.flatMap((b) => (b.type === 'chart' ? b.metricKeys : [])));

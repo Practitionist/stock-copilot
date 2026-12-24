@@ -1,5 +1,5 @@
 import 'server-only';
-import { answerSchema, messageContentSchema, type AiService, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
+import { answerSchema, BOARD_LIMITS, messageContentSchema, type AiService, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
 import type { AiRun, Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
@@ -7,6 +7,8 @@ import { log, requestContext } from '@/server/lib/log';
 import { boardCompanies } from '@/server/boards/companies';
 import { viewerMarket } from '@/server/reports/viewer-market';
 import { changesOfRun } from '@/server/boards/store';
+import { shortName } from '@/features/company/name';
+import { list } from '@/lib/board/rules';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
 import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents/copilot';
@@ -66,11 +68,17 @@ const declineMessage = (g: Extract<GateDecision, { action: 'DECLINE' }>): Messag
   type: 'answer', outcome: 'DECLINED', charged: false, modelLabel: null, disclosure: FACTS_DISCLOSURE, citations: [],
   answer: answerSchema.parse({ headline: g.headline, headlineCitationIds: [], sections: [], gaps: g.help, followUps: g.followUps }),
 });
+interface Asked { companies: InstrumentRef[]; /** Said with the answer when more were named than fit. */ note: string | null }
 /** Picked, and named in the words: "@Infosys compared with Wipro" is about both. */
-async function companiesAsked(picked: InstrumentRef[], question: string, deps: Pick<AiDeps, 'market'>): Promise<InstrumentRef[]> {
+async function companiesAsked(picked: InstrumentRef[], question: string, deps: Pick<AiDeps, 'market'>): Promise<Asked> {
   const named = await companiesInQuestion(question, deps.market);
-  return [...picked, ...named.filter((n) => !picked.some((p) => p.id === n.id))].slice(0, 5);
+  const all = [...picked, ...named.filter((n) => !picked.some((p) => p.id === n.id))];
+  const companies = all.slice(0, BOARD_LIMITS.companies), left = all.slice(BOARD_LIMITS.companies).map((c) => shortName(c));
+  return { companies, note: left.length ? `You named ${all.length} companies. A board holds up to ${BOARD_LIMITS.companies}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.` : null };
 }
+/** What the question named, added to an answer: who did not fit, and whose accounts we lack. */
+const withAsked = (o: CopilotOutcome, { note }: Asked): CopilotOutcome => (note ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, note] } } : o);
+const lacking = ({ companies }: Asked) => { const none = companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return none.length ? { uncovered: none } : {}; };
 const toMessage = (o: CopilotOutcome, charged: boolean, desk: BoardDesk): MessageContent => ({
   ...(desk.change ? { board: desk.change } : {}),
   type: 'answer', answer: o.answer, citations: o.citations, outcome: o.outcome, charged,
@@ -229,8 +237,8 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       };
       if (!blocked && request.depth === 'deep' && !approved) {
         await assertDeepLeft(userId);
-        const named = instruments.length ? instruments : await companiesInQuestion(request.question, deps.market);
-        const companies = (named.length ? named : board.onBoard).slice(0, 5);
+        const { companies: named } = await companiesAsked(instruments, request.question, deps);
+        const companies = named.length ? named : board.onBoard;
         const { plan, modelId, prompts, usage } = await runPlanner({ ...copilot, instruments: companies }, deps);
         await steps.flush();
         const record = { modelId, promptRefs: asJson(prompts), ...usage, latencyMs: Date.now() - started };
@@ -248,17 +256,19 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       let outcome: CopilotOutcome;
+      let scope: Asked;
       if (blocked) {
         send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });
-        const named = await companiesAsked(instruments, request.question, deps);
+        scope = await companiesAsked(instruments, request.question, deps);
+        const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
         outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
         outcome = await drawWithoutAi(named, outcome, board, request.question);
       } else {
-        await billingService.debitForRun({ userId, runId, depth: request.depth });
+        [scope] = await Promise.all([companiesAsked(instruments, request.question, deps), billingService.debitForRun({ userId, runId, depth: request.depth })]);
         outcome = await runCopilot(copilot, deps);
         // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(await companiesAsked(instruments, request.question, deps), outcome, board, request.question);
+        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question);
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };
@@ -271,7 +281,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       const charged = !blocked && outcome.chargeable;
-      const message = toMessage(outcome, charged, board);
+      const message = { ...toMessage(withAsked(outcome, scope), charged, board), ...lacking(scope) };
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),
