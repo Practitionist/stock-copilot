@@ -4,15 +4,22 @@ import type { AiRun, Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log, requestContext } from '@/server/lib/log';
+import { boardCompanies } from '@/server/boards/companies';
+import { changesOfRun } from '@/server/boards/store';
+import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
 import { factsOnly, runCopilot, type CopilotOutcome } from './agents/copilot';
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
 import { evaluateGate, type GateDecision } from './policy/gate';
+import { BoardDesk } from './board/desk';
+import { boardPort } from './board/port';
+import { layOut, runCommand } from './board/without-ai';
+import { companiesInQuestion } from './evidence/facts-only';
 import { activeLens } from './lens-context';
 import { isOpenStatus, watchRun, writeRun, type RunRef } from './ownership';
-import { closeRun, INTERRUPTED, refund, settleStopped, STOPPED, toRunView } from './runs';
+import { closeRun, INTERRUPTED, refund, settleStopped, STOPPED, toRunView, withBoardNote } from './runs';
 import { StepRecorder } from './steps';
 import type { AiDeps } from './types';
 
@@ -57,7 +64,8 @@ const declineMessage = (g: Extract<GateDecision, { action: 'DECLINE' }>): Messag
   type: 'answer', outcome: 'DECLINED', charged: false, modelLabel: null, disclosure: FACTS_DISCLOSURE, citations: [],
   answer: answerSchema.parse({ headline: g.headline, headlineCitationIds: [], sections: [], gaps: g.help, followUps: g.followUps }),
 });
-const toMessage = (o: CopilotOutcome, charged: boolean): MessageContent => ({
+const toMessage = (o: CopilotOutcome, charged: boolean, desk: BoardDesk): MessageContent => ({
+  ...(desk.change ? { board: desk.change } : {}),
   type: 'answer', answer: o.answer, citations: o.citations, outcome: o.outcome, charged,
   modelLabel: o.outcome === 'FACTS_ONLY' ? null : o.modelId, disclosure: o.outcome === 'FACTS_ONLY' ? FACTS_DISCLOSURE : AI_ANSWER_DISCLOSURE,
 });
@@ -78,12 +86,22 @@ async function replay(run: AiRun, { userId, emit, signal }: AskInput): Promise<v
   if (run.userId !== userId) throw new AppError('CONFLICT', 'This request was already used.');
   emit({ type: 'started', runId: run.id, conversationId: run.conversationId ?? '' });
   let current = run;
+  const sent = new Set<number>();
+  // Changes to the board are part of the answer, so someone who reconnects gets those too. They are read, never made again.
+  const sendChanges = async () => {
+    const fresh = (await changesOfRun(userId, run.id)).filter((c) => !sent.has(c.version));
+    if (!fresh.length) return;
+    const names = await boardCompanies(fresh.flatMap((c) => [...c.before.companyIds, ...c.operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))]));
+    for (const { before, ...c } of fresh) { sent.add(c.version); emit({ type: 'board', ...c, changes: describeChanges(before, c.operations, names) }); }
+  };
   while (isOpenStatus(current.status)) {
     if (signal.aborted) return;
+    await sendChanges();
     if (Date.now() - current.createdAt.getTime() > STALE_AFTER_MS) await closeRun(run, 'FAILED', 'stale', INTERRUPTED);
     else { emit({ type: 'progress', stage: 'reading', label: 'Still working on this answer' }); await sleep(1500); }
     current = await db.aiRun.findUniqueOrThrow({ where: { id: run.id } });
   }
+  await sendChanges();
   emit({ type: 'done', runId: run.id, message: toRunView(current).message ?? INTERRUPTED });
 }
 
@@ -104,6 +122,14 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     if (p.ok) return null;
     if (p.reason === 'not_configured') return { code: p.code, text: `${p.text} Here are the figures and passages we found for your question. It did not use your allowance.` };
     return { code: p.code, text: p.reason === 'no_consent' ? `${NO_CONSENT} Until then we show figures and passages only.` : p.text };
+  }
+
+  /** The board is a help beside the answer. If it cannot be drawn, the answer still counts. */
+  async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string): Promise<CopilotOutcome> {
+    try { await layOut({ question, companies, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+    const { answer } = outcome;
+    // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
+    return desk.change && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
   }
 
   async function ask(input: AskInput): Promise<void> {
@@ -136,6 +162,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     input.signal.addEventListener('abort', onAbort, { once: true });
     if (input.signal.aborted) controller.abort();
     const stopWatching = watchRun(ref, controller);
+    let desk: BoardDesk | null = null;
     const send = (e: CopilotEvent) => { if (!input.signal.aborted) emit(e); };
 
     try {
@@ -155,19 +182,33 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
 
-      const [blocked, earlier] = await Promise.all([blockedReason(userId, runId, request.depth), history(conversationId, runId)]);
+      const [blocked, earlier, board] = await Promise.all([
+        blockedReason(userId, runId, request.depth), history(conversationId, runId), BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send),
+      ]);
+      desk = board;
+      const edited = gate.action === 'ALLOW' ? await runCommand(request.question, board, deps) : null;
+      if (edited) {
+        await complete(ref, conversationId, edited, { status: 'SUCCEEDED', output: asJson({ message: edited }), validation: { outcome: 'BOARD_EDIT' }, latencyMs: Date.now() - started });
+        send({ type: 'done', runId, message: edited });
+        return;
+      }
       const copilot: CopilotInput = {
         allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME',
-        history: earlier, lens, signal: controller.signal, onStep: steps.add,
+        history: earlier, lens, board, signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
       let outcome: CopilotOutcome;
       if (blocked) {
         send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });
-        outcome = await factsOnly(copilot, deps, blocked);
+        const named = instruments.length ? instruments : await companiesInQuestion(request.question, deps.market);
+        // A follow-up that names no company is about the ones on the board.
+        outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
+        outcome = await drawWithoutAi(named, outcome, board, request.question);
       } else {
         await billingService.debitForRun({ userId, runId, depth: request.depth });
         outcome = await runCopilot(copilot, deps);
+        // The model could not answer. The figures shown instead get a board as well.
+        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(instruments.length ? instruments : await companiesInQuestion(request.question, deps.market), outcome, board, request.question);
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };
@@ -180,7 +221,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       const charged = !blocked && outcome.chargeable;
-      const message = toMessage(outcome, charged);
+      const message = toMessage(outcome, charged, board);
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),
@@ -193,12 +234,12 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     } catch (error) {
       await steps.flush().catch(() => undefined);
       const known = error instanceof AppError ? error : null;
-      const text = known?.message ?? 'Something went wrong on our side. It did not use your allowance. Please try again.';
-      await closeRun(ref, 'FAILED', known?.code ?? (error instanceof Error ? error.name : 'unknown'), { type: 'error', message: text, charged: false });
+      const failed = withBoardNote({ type: 'error' as const, message: known?.message ?? 'Something went wrong on our side. It did not use your allowance. Please try again.', charged: false }, Boolean(desk?.change));
+      await closeRun(ref, 'FAILED', known?.code ?? (error instanceof Error ? error.name : 'unknown'), failed);
       // Money already spent on models still counts towards the budget.
       if (steps.costMicroUsd) await writeRun(ref, { costMicroUsd: steps.costMicroUsd }).catch(() => undefined);
       log.error('ai.run_failed', { runId, code: known?.code ?? 'INTERNAL', error: error instanceof Error ? error.name : 'unknown' });
-      send({ type: 'error', code: known?.code ?? 'INTERNAL', message: text });
+      send({ type: 'error', code: known?.code ?? 'INTERNAL', message: failed.message });
     } finally {
       stopWatching();
       input.signal.removeEventListener('abort', onAbort);

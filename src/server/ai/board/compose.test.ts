@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { Board, BoardCompany } from '../../../contracts/board.ts';
+import { METRICS } from '../../../contracts/metrics.ts';
+import { applyOperations } from '../../../lib/board/reduce.ts';
+import { newBoard } from '../../../lib/board/rules.ts';
+import { ALPHA, BANK, BETA, COMPANIES, DOLLAR } from '../../../lib/board/testing.ts';
+import { composeBoard, spanIn } from './compose.ts';
+
+const everything = new Map([...COMPANIES.keys()].map((id) => [id, new Set(METRICS.map((m) => m.key as string))]));
+function draw(question: string, companies: BoardCompany[], board: Board | null = null, held = everything): Board {
+  const operations = composeBoard({ question, companies, board, known: COMPANIES, held });
+  const r = applyOperations(board ?? newBoard(''), operations, COMPANIES);
+  assert.ok(r.ok, JSON.stringify(r)); // never proposes what the board would refuse
+  return r.board;
+}
+const shape = (b: Board) => b.blocks.map((x) => `${x.type}${'metricKeys' in x ? `:${x.metricKeys.join('+')}` : ''}`);
+
+describe('a board without a model', () => {
+  it('gives an overview of one company', () => {
+    const b = draw('How is Alpha doing?', [ALPHA]);
+    assert.deepEqual([b.title, b.companyIds], ['Alpha', [ALPHA.id]]);
+    assert.deepEqual(shape(b), ['tiles:revenue+net_income+roce+operating_margin+ocf+debt_to_equity', 'chart:revenue+net_income', 'chart:gross_margin+operating_margin+net_margin', 'moneyFlow', 'redFlags']);
+  });
+  it('is about what was asked, over the years that were asked', () => {
+    const b = draw('How has the operating margin of Alpha moved over the last ten years?', [ALPHA]);
+    assert.deepEqual([b.title, b.span.count], ['Alpha: operating margin (EBIT)', 10]);
+    assert.ok(shape(b).includes('chart:operating_margin'));
+    assert.ok(shape(draw('What are the risks for Alpha?', [ALPHA])).includes('redFlags'));
+    assert.ok(shape(draw('Show me the balance sheet of Alpha', [ALPHA])).includes('statements'));
+  });
+  it('compares side by side, with growth instead of amounts when the currencies differ', () => {
+    const b = draw('Compare Alpha and Beta', [ALPHA, BETA]);
+    assert.deepEqual(shape(b).map((s) => s.split(':')[0]), ['chart', 'chart', 'compare', 'redFlags']);
+    const mixed = draw('Compare the revenue of Alpha and Dollar Tech', [ALPHA, DOLLAR]);
+    assert.equal(shape(mixed)[0], 'chart:revenue_growth_yoy');
+  });
+  it('uses the measures of a bank for a bank', () => {
+    const b = draw('How is Example Bank doing?', [BANK]);
+    assert.ok(shape(b)[0].includes('nim'));
+    assert.ok(!JSON.stringify(b).includes('operating_margin'));
+  });
+  it('leaves out charts it knows to be empty', () => {
+    const b = draw('How is Alpha doing?', [ALPHA], null, new Map([[ALPHA.id, new Set(['revenue'])]]));
+    assert.deepEqual(shape(b).filter((s) => /tiles|chart/.test(s)), ['tiles:revenue', 'chart:revenue']);
+  });
+  it('adds to the board it finds instead of starting again', () => {
+    const start = draw('How is Alpha doing?', [ALPHA]);
+    const b = draw('What about ROCE?', [], start);
+    assert.deepEqual(b.blocks.slice(0, start.blocks.length), start.blocks);
+    assert.deepEqual(shape(b).slice(start.blocks.length), ['chart:roce']);
+    assert.deepEqual(draw('What about ROCE?', [], b), b, 'asking again changes nothing');
+    assert.deepEqual(draw('How is Beta doing?', [BETA], start).companyIds, [ALPHA.id, BETA.id]);
+  });
+  it('lists companies when the question is about none', () => {
+    const [s] = draw('Which companies have ROCE above 20%?', []).blocks;
+    assert.ok(s?.type === 'screen');
+    assert.deepEqual(s.query.filters, [{ metricKey: 'roce', operator: 'GT', value: 20 }]);
+    assert.deepEqual(draw('Hello there', []).blocks, []);
+  });
+  it('reads a span from words', () => {
+    assert.deepEqual([spanIn('over five years'), spanIn('the last 8 quarters'), spanIn('this year')], [{ count: 5, periodType: 'ANNUAL' }, { count: 8, periodType: 'QUARTER' }, null]);
+  });
+});

@@ -182,11 +182,11 @@ export async function getLatestAnnual(instruments: readonly { id: string; entity
 }
 
 /** Every period of a few measures for many companies at once, newest first. Two queries side by side. */
-export async function getHistory(ids: readonly string[], keys: readonly string[]) {
+export async function getHistory(ids: readonly string[], keys: readonly string[], periodTypes?: readonly ('ANNUAL' | 'QUARTER')[]) {
   if (ids.length === 0) return [];
   const [instruments, rows] = await Promise.all([
     db.instrument.findMany({ where: { id: { in: [...ids] } } }),
-    db.metricValue.findMany({ where: { instrumentId: { in: [...ids] }, key: { in: [...keys] } }, orderBy: { periodEnd: 'desc' } }),
+    db.metricValue.findMany({ where: { instrumentId: { in: [...ids] }, key: { in: [...keys] }, ...(periodTypes ? { periodType: { in: [...periodTypes] } } : {}) }, orderBy: { periodEnd: 'desc' } }),
   ]);
   return instruments.map((instrument) => ({ instrument, points: rows.filter((r) => r.instrumentId === instrument.id).flatMap((r) => toPoint(r, instrument) ?? []) }));
 }

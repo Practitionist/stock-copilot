@@ -54,6 +54,7 @@ data: {"type":"done","runId":"...","message":{"type":"answer","outcome":"VERIFIE
 | --- | --- | --- |
 | `started` | Once, first | Save `conversationId` for the next question |
 | `progress` | Many | Stages: `planning`, `reading`, `calculating`, `writing`, `checking`, `repairing` |
+| `board` | When the board changed, before the words are written | Holds the new `version`. Load the board again. Can repeat after a reconnect: ignore a version you have |
 | `done` | Once, last, on success | Holds the whole checked message |
 | `error` | Once, last, on failure | Holds `code` and `message`. Nothing is charged |
 
@@ -63,7 +64,8 @@ data: {"type":"done","runId":"...","message":{"type":"answer","outcome":"VERIFIE
 - Errors found before the stream starts (sign-in, input, rate limit) use the normal JSON error and status.
 - Closing the connection does not stop the run. `DELETE /api/runs/[id]` does.
 - Sending the same `idempotencyKey` again must not start or charge a second run.
-- `outcome` is `VERIFIED`, `TRIMMED` (some parts removed), `DECLINED` or `FACTS_ONLY`.
+- `outcome` is `VERIFIED`, `TRIMMED` (some parts removed), `DECLINED`, `FACTS_ONLY` or `BOARD_EDIT` (a plain order such as "add Wipro", carried out by code and never charged).
+- Stopping an answer keeps what was already put on the board, and the message says so.
 
 If the connection drops, the work carries on. Sending the same `idempotencyKey` again follows the same run or returns its stored answer.
 
@@ -145,6 +147,18 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | `POST /api/theses/draft` | Session, 15 an hour | A draft from the person's words. Saves nothing |
 | `POST /api/theses/[id]/recheck` | Session, own, 20 an hour | Check now |
 | `GET`, `PATCH /api/notifications`, `PATCH .../[id]` | Session, own | Alerts, mark all or one as read |
+
+### Boards: in code
+
+Shapes and limits are in `src/contracts/board.ts`. Every reply that holds a board holds it filled in (`ResolvedBoard`).
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `GET /api/boards` | Session, own | Summaries. `?conversation=<id>` gives that conversation's board, or null |
+| `POST /api/boards` | Session, 30 an hour | An empty board. `CONFLICT` when the conversation has one, with its id in `details` |
+| `GET`, `PATCH`, `DELETE /api/boards/[id]` | Session, own | Read, rename, delete. The conversation stays |
+| `POST /api/boards/[id]/operations` | Session, own, 120 per minute | Change it. Needs the version on screen. `CONFLICT` when it is not the newest |
+| `POST /api/boards/[id]/undo`, `.../redo` | Session, own, 120 per minute | One version back or forward |
 
 ### Admin lenses: in code
 

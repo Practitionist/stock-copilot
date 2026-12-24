@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Privacy notice' };
 
 const DATA = [
   ['Account', 'Name, email, password (stored only as a hash), sign-in sessions', 'To sign you in and keep the account safe'],
-  ['Research', 'Questions, answers, theses, watchlists, saved screens, preferences', 'To provide the features you use'],
+  ['Research', 'Questions, answers, boards, theses, watchlists, saved screens, preferences', 'To provide the features you use'],
   ['Portfolio', 'Holdings you type or import', 'To show totals and link holdings to theses'],
   ['Documents', 'Files you upload and the text read from them', 'To answer questions about them'],
   ['Payments', 'Plan, amount, payment reference. Card and bank details stay with the payment provider', 'To give access and keep financial records'],

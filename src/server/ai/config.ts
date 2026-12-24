@@ -7,7 +7,8 @@ export const LIMITS = {
   quick: { maxSteps: 8, maxOutputTokens: 4000, timeoutMs: 30_000, maxTotalTokens: 120_000, maxCostMicroUsd: 40_000 },
   planner: { maxSteps: 1, maxOutputTokens: 1500, timeoutMs: 30_000, maxTotalTokens: 30_000, maxCostMicroUsd: 60_000 },
   worker: { maxSteps: 6, maxOutputTokens: 3000, timeoutMs: 110_000, maxTotalTokens: 90_000, maxCostMicroUsd: 120_000 },
-  writer: { maxSteps: 1, maxOutputTokens: 7000, timeoutMs: 80_000, maxTotalTokens: 90_000, maxCostMicroUsd: 200_000 },
+  // Lays out the board, may correct it once, then writes.
+  writer: { maxSteps: 4, maxOutputTokens: 7000, timeoutMs: 80_000, maxTotalTokens: 90_000, maxCostMicroUsd: 200_000 },
   repair: { maxSteps: 1, maxOutputTokens: 6000, timeoutMs: 40_000, maxTotalTokens: 90_000, maxCostMicroUsd: 150_000 },
   adviceCheck: { maxSteps: 1, maxOutputTokens: 300, timeoutMs: 15_000, maxTotalTokens: 20_000, maxCostMicroUsd: 20_000 },
   task: { maxSteps: 1, maxOutputTokens: 3000, timeoutMs: 45_000, maxTotalTokens: 60_000, maxCostMicroUsd: 60_000 },

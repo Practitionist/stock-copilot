@@ -27,5 +27,11 @@ export async function removeSourceQuotes(tx: Tx, userId: string, filing: { id: s
     const clean = redactSource(k, source);
     await tx.thesisCheck.update({ where: { id }, data: { evidence: json(clean.evidence), explanation: clean.explanation } });
   }
-  return messages.length + runs.length + checks.length;
+  // Quotes on a board are positions in the document, so they go with it. Notes hold words, in every saved version.
+  const versions = await tx.$queryRaw<{ boardId: string; version: number; operations: unknown; state: unknown }[]>`SELECT v.board_id AS "boardId", v.version, v.operations, v.state FROM board_versions v JOIN boards b ON b.id = v.board_id WHERE b.user_id = ${userId} AND position(${filing.id} IN concat(v.operations::text, v.state::text)) > 0`;
+  for (const { boardId, version, ...v } of versions) {
+    const clean = redactSource(v, source);
+    await tx.boardVersion.update({ where: { boardId_version: { boardId, version } }, data: { operations: json(clean.operations), state: json(clean.state) } });
+  }
+  return messages.length + runs.length + checks.length + versions.length;
 }
