@@ -26,6 +26,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /admin/system': 'staff', 'POST /admin/webhooks/[id]/retry': 'staff', 'POST /admin/webhooks/[id]/close': 'staff',
   'GET /health': 'public', 'GET /search': 'public', 'GET /companies/[id]': 'public', 'GET /cron/[job]': 'secret',
   'POST /copilot': 'session', 'POST /copilot/diff': 'session', 'GET /copilot/conversations': 'session', 'GET /copilot/conversations/[id]': 'session', 'DELETE /copilot/conversations/[id]': 'session', 'POST /copilot/runs/[id]/cancel': 'session',
+  'GET /boards': 'session', 'POST /boards': 'session', 'GET /boards/[id]': 'session', 'PATCH /boards/[id]': 'session', 'DELETE /boards/[id]': 'session', 'POST /boards/[id]/operations': 'session', 'POST /boards/[id]/undo': 'session', 'POST /boards/[id]/redo': 'session',
   'GET /runs/[id]': 'session', 'DELETE /runs/[id]': 'session',
   'GET /theses': 'session', 'POST /theses': 'session', 'POST /theses/draft': 'session', 'GET /theses/[id]': 'session', 'PATCH /theses/[id]': 'session', 'DELETE /theses/[id]': 'session', 'POST /theses/[id]/recheck': 'session',
   'GET /notifications': 'session', 'PATCH /notifications': 'session', 'PATCH /notifications/[id]': 'session',

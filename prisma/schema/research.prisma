@@ -28,9 +28,47 @@ model Conversation {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages     Message[]
+  board        Board?
 
   @@index([userId, updatedAt(sort: Desc)])
   @@map("conversations")
+}
+
+// What the person and the copilot look at together. A conversation has at most one.
+model Board {
+  id             String         @id @default(cuid())
+  userId         String         @map("user_id")
+  conversationId String         @unique @map("conversation_id")
+  title          String // copied from the version on screen, for lists
+  version        Int            @default(1) // the version on screen; undo moves it back
+  lastVersion    Int            @default(1) @map("last_version") // numbers are never used twice
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  versions       BoardVersion[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("boards")
+}
+
+// One accepted set of changes, and the board it led to. Never holds figures, only requests for them.
+model BoardVersion {
+  boardId    String   @map("board_id")
+  version    Int
+  parent     Int? // the version it was made from; undo goes there
+  by         String // PERSON | COPILOT
+  runId      String?  @map("run_id")
+  requestKey String?  @map("request_key") // makes a repeated request a no-op
+  operations Json // contracts/board.ts BoardOperation[]
+  state      Json // contracts/board.ts Board
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  board      Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, version])
+  @@unique([boardId, requestKey])
+  @@index([runId])
+  @@map("board_versions")
 }
 
 model Message {

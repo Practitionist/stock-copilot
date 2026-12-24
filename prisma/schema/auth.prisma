@@ -27,6 +27,7 @@ model User {
   privacyRequests       PrivacyRequest[]
   nominees              Nominee[]
   conversations         Conversation[]
+  boards                Board[]
   aiRuns                AiRun[]
   theses                Thesis[]
   watchlists            Watchlist[]

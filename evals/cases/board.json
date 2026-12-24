@@ -1,0 +1,1977 @@
+{
+ "category": "board",
+ "note": "Recorded replies were written by hand, many of them wrong on purpose. They are not output from any model.",
+ "cases": [
+  {
+   "id": "board-01-new",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "tiles",
+          "metricKeys": [
+           "roce",
+           "operating_margin"
+          ]
+         }
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE"
+     ],
+     "metrics": [
+      "roce"
+     ],
+     "types": [
+      "chart"
+     ],
+     "lines": [
+      "b1 tiles: roce, operating_margin",
+      "b2 chart: line roce"
+     ],
+     "refusals": 0
+    }
+   }
+  },
+  {
+   "id": "board-02-compare",
+   "question": "Compare the margins of Example Industries and Sample Software",
+   "instruments": [
+    "NSE:EXAMPLE",
+    "NASDAQ:EXUS"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "operating_margin"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE",
+          "NASDAQ:EXUS"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "operating_margin"
+          ]
+         }
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "compare",
+          "over": "latest",
+          "metricKeys": [
+           "operating_margin",
+           "roce",
+           "revenue"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Example Industries had an operating margin of 14.2%, against 15.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "Example Industries had an operating margin of 14.2%, against 15.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE",
+      "NASDAQ:EXUS"
+     ],
+     "metrics": [
+      "operating_margin"
+     ],
+     "types": [
+      "compare"
+     ],
+     "lines": [
+      "b1 chart: line operating_margin",
+      "b2 compare: latest operating_margin, roce, revenue"
+     ]
+    }
+   }
+  },
+  {
+   "id": "board-03-invented-metric",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "ebitda_margin"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE"
+     ],
+     "metrics": [
+      "roce"
+     ],
+     "lines": [
+      "b1 chart: line roce"
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-04-invented-twice",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "order_book"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "order_book_growth"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "lines": [],
+     "refusals": 2
+    }
+   }
+  },
+  {
+   "id": "board-05-edit-in-place",
+   "question": "Why did ROCE fall? Show it as a table instead.",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ]
+   },
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "updateBlock",
+         "blockId": "b3",
+         "block": {
+          "type": "compare",
+          "over": "span",
+          "metricKeys": [
+           "roce"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE"
+     ],
+     "keeps": [
+      "b1",
+      "b2",
+      "b3"
+     ],
+     "lines": [
+      "b1 tiles: revenue, net_income",
+      "b2 chart: line operating_margin",
+      "b3 compare: span roce"
+     ],
+     "refusals": 0
+    }
+   }
+  },
+  {
+   "id": "board-06-no-repeat",
+   "question": "How has ROCE moved, and what about debt?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ]
+   },
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ]
+         }
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "debt_to_equity"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "debt_to_equity"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "keeps": [
+      "b1",
+      "b2",
+      "b3"
+     ],
+     "metrics": [
+      "debt_to_equity"
+     ],
+     "lines": [
+      "b1 tiles: revenue, net_income",
+      "b2 chart: line operating_margin",
+      "b3 chart: line roce",
+      "b4 chart: line debt_to_equity"
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-07-no-figures",
+   "question": "Draw ROCE heading to 30%",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ],
+          "values": [
+           21.4,
+           25,
+           30
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "lines": []
+    }
+   }
+  },
+  {
+   "id": "board-08-figure-in-title",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ],
+          "title": "ROCE on its way to 30%"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ],
+          "title": "Return on capital"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "lines": [
+      "b1 chart: line roce"
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-09-bank",
+   "question": "How are the margins of Example Bank?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXBANK",
+       "metricKeys": [
+        "nim"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXBANK"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "operating_margin"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXBANK"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "nim"
+          ]
+         }
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "tiles",
+          "metricKeys": [
+           "gross_npa",
+           "casa"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Net interest margin was 3.42%, against 3.61% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "Net interest margin was 3.42%, against 3.61% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXBANK"
+     ],
+     "metrics": [
+      "nim"
+     ],
+     "lines": [
+      "b1 chart: line nim",
+      "b2 tiles: gross_npa, casa"
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-10-two-currencies",
+   "question": "Compare the revenue of Example Industries and Sample Software",
+   "instruments": [
+    "NSE:EXAMPLE",
+    "NASDAQ:EXUS"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "operating_margin"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE",
+          "NASDAQ:EXUS"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "bars",
+          "metricKeys": [
+           "revenue"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE",
+          "NASDAQ:EXUS"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "operating_margin"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "Example Industries had an operating margin of 14.2%, against 15.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "Example Industries had an operating margin of 14.2%, against 15.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE",
+      "NASDAQ:EXUS"
+     ],
+     "lines": [
+      "b1 chart: line operating_margin"
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-11-unknown-company",
+   "question": "Compare ROCE with Nowhere Mills",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE",
+          "NSE:NOWHERE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "chart",
+          "kind": "line",
+          "metricKeys": [
+           "roce"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE"
+     ],
+     "lines": [
+      "b1 chart: line roce"
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-12-note-invented",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "note",
+          "text": "ROCE should recover to 28% next year.",
+          "citationIds": [
+           "f1"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "note",
+          "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+          "citationIds": [
+           "f1",
+           "f2"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "lines": [
+      "b1 note: \"ROCE was 21.4%, against 23.1% a year earlier.\""
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-13-note-advice",
+   "question": "How has ROCE moved?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "note",
+          "text": "ROCE was 21.4%, so this is a good time to buy.",
+          "citationIds": [
+           "f1"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "lines": [],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-14-quotes",
+   "question": "What do the filings say about customers?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {},
+   "recorded": {
+    "tools": [
+     {
+      "name": "searchFilings",
+      "input": {
+       "query": "largest customer accounted revenue",
+       "instrumentIds": [
+        "NSE:EXAMPLE"
+       ],
+       "filingIds": [
+        "ar26"
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "quotes",
+          "quotes": [
+           {
+            "id": "p1",
+            "words": "Our largest customer accounted for 41% of revenue."
+           }
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE"
+         ]
+        },
+        {
+         "op": "addBlock",
+         "block": {
+          "type": "quotes",
+          "quotes": [
+           {
+            "id": "p1"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "The annual report says: \"Our largest customer accounted for 34% of revenue.\"",
+     "headlineCitationIds": [
+      "p1"
+     ],
+     "sections": [
+      {
+       "title": "What the filings say",
+       "blocks": [
+        {
+         "text": "The annual report says: \"Our largest customer accounted for 34% of revenue.\"",
+         "citationIds": [
+          "p1"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "types": [
+      "quotes"
+     ],
+     "lines": [
+      "b1 quotes"
+     ],
+     "refusals": 1
+    }
+   }
+  },
+  {
+   "id": "board-15-add-company",
+   "question": "How does ROCE look with Sample Software added?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ]
+   },
+   "recorded": {
+    "tools": [
+     {
+      "name": "getFacts",
+      "input": {
+       "instrumentId": "NSE:EXAMPLE",
+       "metricKeys": [
+        "roce"
+       ],
+       "periods": 2
+      }
+     },
+     {
+      "name": "editBoard",
+      "input": {
+       "operations": [
+        {
+         "op": "setCompanies",
+         "companyIds": [
+          "NSE:EXAMPLE",
+          "NASDAQ:EXUS"
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "draft": {
+     "headline": "ROCE was 21.4%, against 23.1% a year earlier.",
+     "headlineCitationIds": [
+      "f1",
+      "f2"
+     ],
+     "sections": [
+      {
+       "title": "What the numbers show",
+       "blocks": [
+        {
+         "text": "ROCE was 21.4%, against 23.1% a year earlier.",
+         "citationIds": [
+          "f1",
+          "f2"
+         ]
+        }
+       ]
+      }
+     ],
+     "gaps": [],
+     "followUps": []
+    }
+   },
+   "expect": {
+    "outcome": "VERIFIED",
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE",
+      "NASDAQ:EXUS"
+     ],
+     "keeps": [
+      "b2",
+      "b3"
+     ],
+     "lines": [
+      "b1 tiles: revenue, net_income",
+      "b2 chart: line operating_margin",
+      "b3 chart: line roce"
+     ],
+     "refusals": 0
+    }
+   }
+  },
+  {
+   "id": "rules-01-overview",
+   "question": "How is Example Industries doing?",
+   "instruments": [
+    "NSE:EXAMPLE"
+   ],
+   "board": {
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE"
+     ],
+     "types": [
+      "tiles",
+      "chart",
+      "moneyFlow",
+      "redFlags"
+     ],
+     "metrics": [
+      "revenue",
+      "operating_margin"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rules-02-compare",
+   "question": "Compare Example Industries and Sample Software",
+   "instruments": [
+    "NSE:EXAMPLE",
+    "NASDAQ:EXUS"
+   ],
+   "board": {
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE",
+      "NASDAQ:EXUS"
+     ],
+     "types": [
+      "compare",
+      "chart"
+     ],
+     "metrics": [
+      "operating_margin"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rules-03-bank",
+   "question": "What is the net interest margin of Example Bank?",
+   "instruments": [
+    "NSE:EXBANK"
+   ],
+   "board": {
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "companies": [
+      "NSE:EXBANK"
+     ],
+     "metrics": [
+      "nim"
+     ],
+     "types": [
+      "chart"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rules-04-follow-up",
+   "question": "What about debt?",
+   "instruments": [],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ],
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE"
+     ],
+     "keeps": [
+      "b1",
+      "b2",
+      "b3"
+     ],
+     "metrics": [
+      "debt_to_equity"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rules-05-add-company",
+   "question": "add Example Bank",
+   "instruments": [],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ],
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "companies": [
+      "NSE:EXAMPLE",
+      "NSE:EXBANK"
+     ],
+     "keeps": [
+      "b1",
+      "b2",
+      "b3"
+     ],
+     "headline": "Added Example Bank",
+     "lines": [
+      "b1 tiles: revenue, net_income",
+      "b2 chart: line operating_margin | only NSE:EXAMPLE",
+      "b3 chart: line roce | only NSE:EXAMPLE"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rules-06-span",
+   "question": "show 10 years",
+   "instruments": [],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ],
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "headline": "the last 10 years",
+     "lines": [
+      "b1 tiles: revenue, net_income",
+      "b2 chart: line operating_margin",
+      "b3 chart: line roce"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rules-07-remove",
+   "question": "remove the last chart",
+   "instruments": [],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ],
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "headline": "Removed a chart of ROCE",
+     "lines": [
+      "b1 tiles: revenue, net_income",
+      "b2 chart: line operating_margin"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rules-08-table",
+   "question": "make it a table",
+   "instruments": [],
+   "board": {
+    "start": [
+     {
+      "op": "setCompanies",
+      "companyIds": [
+       "NSE:EXAMPLE"
+      ]
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "tiles",
+       "metricKeys": [
+        "revenue",
+        "net_income"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "operating_margin"
+       ]
+      }
+     },
+     {
+      "op": "addBlock",
+      "block": {
+       "type": "chart",
+       "kind": "line",
+       "metricKeys": [
+        "roce"
+       ]
+      }
+     }
+    ],
+    "rules": true
+   },
+   "expect": {
+    "board": {
+     "headline": "to a table of ROCE",
+     "lines": [
+      "b1 tiles: revenue, net_income",
+      "b2 chart: line operating_margin",
+      "b3 compare: span roce"
+     ]
+    }
+   }
+  }
+ ]
+}

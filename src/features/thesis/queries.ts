@@ -21,5 +21,5 @@ export async function startFromRun(userId: string, runId: string): Promise<{ tit
   if (run?.message?.type !== 'answer') return null;
   const { answer, outcome } = run.message;
   if (run.thesisDraft) return { title: run.thesisDraft.title, summary: run.thesisDraft.summary, claims: run.thesisDraft.claims };
-  return { title: '', summary: outcome === 'FACTS_ONLY' || outcome === 'DECLINED' ? '' : answer.headline, claims: [] };
+  return { title: '', summary: outcome === 'FACTS_ONLY' || outcome === 'DECLINED' || outcome === 'BOARD_EDIT' ? '' : answer.headline, claims: [] };
 }

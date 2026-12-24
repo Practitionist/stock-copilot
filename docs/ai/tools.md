@@ -4,7 +4,7 @@ Tools are how the model reaches our data. They live in `src/server/ai/tools`.
 
 ## Rules for every tool
 
-- **Read-only.** No tool changes anything. `draftThesis` only prepares a draft for the user to confirm.
+- **Read-only, with one exception.** `editBoard` changes the board of this conversation. Every change is a version, and undo takes it back. `draftThesis` only prepares a draft for the user to confirm.
 - **No user id in the input.** The user comes from the session, when the run starts.
 - **Typed input** with zod. Bad input returns a readable error.
 - **A time limit and a size limit.**
@@ -26,8 +26,9 @@ Tools are how the model reaches our data. They live in `src/server/ai/tools`.
 | `getThesis` | The user's saved theses and latest checks | User | 5 s |
 | `getPortfolio` | Companies held and each one's share. No quantities or amounts | User, only when ticked | 8 s |
 | `draftThesis` | Prepares a thesis from the user's own reasons | User | 5 s |
+| `editBoard` | Adds, changes, moves or removes blocks on the board | User | 30 s |
 
-Memo workers do not get `getThesis` or `draftThesis`.
+Memo workers do not get `getThesis`, `draftThesis` or `editBoard`. The writer of a memo gets only `editBoard`.
 
 ## Notes
 
@@ -36,6 +37,8 @@ Memo workers do not get `getThesis` or `draftThesis`.
 **`getThesis` returns no ids.** What the user wrote is context, not evidence. The copilot cannot use the user's own belief as proof of it.
 
 **`getForensics` returns flag names without ids.** The model must cite the numbers behind a flag, not the flag.
+
+**`editBoard` takes requests, not figures.** A block names companies and measures. `src/server/boards/resolve.ts` reads the values from the database when the board is opened. `src/lib/board/reduce.ts` decides what a board may hold and refuses unknown measures, measures that mean nothing for a bank, and two currencies on one axis. Notes pass the same checker as an answer, and the advice check. The model may correct a refusal once.
 
 **`getPortfolio` gives weights only.** The model does not need to know how much money someone has.
 

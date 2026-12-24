@@ -3,6 +3,7 @@ import { messageContentSchema, type MessageContent, type ThesisInput } from '@/c
 import type { AiRun } from '@/generated/prisma/client';
 import { billingService } from '@/server/billing';
 import { db } from '@/server/db';
+import { runChangedBoard } from '@/server/boards/store';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
 import { startOfDay } from './budget';
@@ -24,10 +25,17 @@ export const STOPPED: MessageContent = { type: 'error', message: 'This answer wa
 const STOPPED_CHARGED: MessageContent = { type: 'error', message: 'This answer was stopped. You have stopped several answers today, so this one used your allowance.', charged: true };
 export const INTERRUPTED: MessageContent = { type: 'error', message: 'This answer was interrupted on our side. It did not use your allowance. Please ask again.', charged: false };
 
+const KEPT = ' The changes already made to the board were kept. You can undo them.';
+/** What was put on the board stays there when the words are stopped or fail, and the person is told. Safe to apply twice. */
+export const withBoardNote = <M extends MessageContent>(message: M, kept: boolean): M => (kept && message.type === 'error' && !message.message.endsWith(KEPT) ? { ...message, message: message.message + KEPT } : message);
+
 /** Only one caller can close a run: the update applies only while it is still open. */
-export async function closeRun(ref: RunRef, status: 'FAILED' | 'CANCELLED', error: string, message: MessageContent): Promise<boolean> {
+export async function closeRun(ref: RunRef, status: 'FAILED' | 'CANCELLED', error: string, plain: MessageContent): Promise<boolean> {
   const closed = await db.$transaction(async (tx) => {
-    if (!(await writeRun(ref, { status, error, finishedAt: new Date(), output: { message } }, { onlyOpen: true, tx }))) return false;
+    // The run row first: once it is closed no more changes to the board are saved.
+    if (!(await writeRun(ref, { status, error, finishedAt: new Date(), output: { message: plain } }, { onlyOpen: true, tx }))) return false;
+    const message = withBoardNote(plain, await runChangedBoard(ref.id, tx));
+    if (message !== plain) await writeRun(ref, { output: { message } }, { tx });
     // A run whose server died never reported its cost. Counting the expected cost keeps the budget honest.
     if (error === 'stale') await tx.$executeRaw`UPDATE ai_runs SET cost_micro_usd = GREATEST(cost_micro_usd, CASE kind WHEN 'DEEP_MEMO' THEN ${RESERVE_MICRO_USD.deep}::int WHEN 'QUICK_ANSWER' THEN ${RESERVE_MICRO_USD.quick}::int ELSE ${RESERVE_MICRO_USD.task}::int END) WHERE id = ${ref.id}`;
     // The conversation may have been deleted while the run was going.
@@ -47,8 +55,10 @@ const CHARGED_STOP = 'cancelled_charged';
  * first few stops of a day are free; without that, stopping late would be an unlimited free ride.
  */
 export async function settleStopped(ref: RunRef): Promise<MessageContent> {
+  const [debited, kept] = await Promise.all([db.usageEntry.count({ where: { runId: ref.id, kind: 'DEBIT' } }), runChangedBoard(ref.id)]);
+  const [free, paid] = [withBoardNote(STOPPED, kept), withBoardNote(STOPPED_CHARGED, kept)];
   // Nothing was taken, so there is nothing to give back. If the charge comes after this, the run settles itself when it notices the stop.
-  if (!(await db.usageEntry.count({ where: { runId: ref.id, kind: 'DEBIT' } }))) return STOPPED;
+  if (!debited) return free;
   const charged = await db.$transaction(async (tx) => {
     // Serialises one person's stops, so several at once cannot all count as the third.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ai-stop:${ref.userId}`}, 0))`;
@@ -58,15 +68,15 @@ export async function settleStopped(ref: RunRef): Promise<MessageContent> {
     if (!(await tx.usageEntry.count({ where: { runId: ref.id, kind: 'DEBIT' } })) || await tx.usageEntry.count({ where: { runId: ref.id, kind: 'REFUND' } })) return false;
     const earlier = await tx.usageEntry.findMany({ where: { userId: ref.userId!, kind: 'REFUND', reason: 'stopped', createdAt: { gte: startOfDay() } }, distinct: ['runId'], select: { runId: true } });
     if (earlier.length < FREE_STOPS_PER_DAY) return false;
-    await writeRun(ref, { error: CHARGED_STOP, output: { message: STOPPED_CHARGED } }, { tx });
-    await tx.message.updateMany({ where: { runId: ref.id, role: 'assistant' }, data: { content: STOPPED_CHARGED } });
+    await writeRun(ref, { error: CHARGED_STOP, output: { message: paid } }, { tx });
+    await tx.message.updateMany({ where: { runId: ref.id, role: 'assistant' }, data: { content: paid } });
     return true;
   });
   if (!charged) {
     await refund(ref.id, 'stopped');
-    await db.$transaction(async (tx) => { if (await lockRun(tx, ref)) await tx.message.updateMany({ where: { runId: ref.id, role: 'assistant' }, data: { content: STOPPED } }); });
+    await db.$transaction(async (tx) => { if (await lockRun(tx, ref)) await tx.message.updateMany({ where: { runId: ref.id, role: 'assistant' }, data: { content: free } }); });
   }
-  return charged ? STOPPED_CHARGED : STOPPED;
+  return charged ? paid : free;
 }
 
 /** A failed refund must be seen: the run is already closed, so nothing else would notice. */

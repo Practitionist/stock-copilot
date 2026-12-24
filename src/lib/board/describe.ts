@@ -1,0 +1,65 @@
+import type { BlockContent, Board, BoardOperation } from '../../contracts/board.ts';
+import { companiesOf, list, metricNames, type Companies } from './rules.ts';
+
+const STATEMENT = { income: 'profit and loss', balance: 'balance sheet', cash: 'cash flow' } as const;
+export const spanText = ({ periodType, count }: Board['span']): string => `the last ${count} ${periodType === 'ANNUAL' ? 'years' : 'quarters'}`;
+
+/** What a block shows, to follow "Added" or "Removed": "a chart of operating margin". */
+export function blockText(block: BlockContent, companies: Companies): string {
+  const of = (id: string) => companies.get(id)?.short ?? id;
+  switch (block.type) {
+    case 'tiles': return `headline figures: ${metricNames(block.metricKeys)}`;
+    case 'chart': return `a chart of ${metricNames(block.metricKeys)}`;
+    case 'compare': return `a table of ${metricNames(block.metricKeys)}`;
+    case 'statements': return `the ${STATEMENT[block.statement]} of ${of(block.companyId)}`;
+    case 'screen': return 'a list of companies that meet your conditions';
+    case 'moneyFlow': return `where the money went at ${of(block.companyId)}`;
+    case 'redFlags': return 'the accounting checks';
+    case 'quotes': return 'quotes from the filings';
+    case 'note': return 'a note';
+    case 'price': return `the share price chart of ${of(block.companyId)}`;
+    case 'scenario': return `a scenario for ${of(block.companyId)}`;
+  }
+}
+
+/** A heading written by code, for a block without its own. */
+export function headingOf(block: BlockContent, board: Pick<Board, 'companyIds'>, companies: Companies): string {
+  if (block.title) return block.title;
+  const names = list(companiesOf(block, board).map((id) => companies.get(id)?.short ?? id));
+  const start = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  switch (block.type) {
+    case 'tiles': return `${names}: key figures`;
+    case 'chart': case 'compare': return block.metricKeys.length > 4 ? `${names}, side by side` : `${start(metricNames(block.metricKeys))}: ${names}`;
+    case 'statements': return `${start(STATEMENT[block.statement])}: ${names}`;
+    case 'screen': return 'Companies that meet your conditions';
+    case 'moneyFlow': return `Where the money went: ${names}`;
+    case 'redFlags': return `Accounting checks: ${names}`;
+    case 'quotes': return 'From the filings';
+    case 'note': return block.by === 'PERSON' ? 'Your note' : 'What stands out';
+    case 'price': return `Share price: ${names}`;
+    case 'scenario': return `What if: ${names}`;
+  }
+}
+
+/** One plain line for each change, for the chat and for the undo button. */
+export function describeChanges(before: Board, operations: readonly BoardOperation[], companies: Companies): string[] {
+  const blocks = new Map(before.blocks.map((b) => [b.id, b as BlockContent]));
+  let ids = before.companyIds;
+  return operations.flatMap((op): string[] => {
+    const was = 'blockId' in op && op.blockId ? blocks.get(op.blockId) : undefined;
+    switch (op.op) {
+      case 'setTitle': return [`Named the board "${op.title}"`];
+      case 'setSpan': return [`Set the board to ${spanText(op.span)}`];
+      case 'setCompanies': {
+        const name = (id: string) => companies.get(id)?.short ?? id;
+        const [added, gone] = [op.companyIds.filter((id) => !ids.includes(id)), ids.filter((id) => !op.companyIds.includes(id))];
+        ids = op.companyIds;
+        return [...(added.length ? [`Added ${list(added.map(name))}`] : []), ...(gone.length ? [`Removed ${list(gone.map(name))}`] : []), ...(!added.length && !gone.length ? ['Changed the order of the companies'] : [])];
+      }
+      case 'addBlock': if (op.blockId) blocks.set(op.blockId, op.block); return [`Added ${blockText(op.block, companies)}`];
+      case 'updateBlock': blocks.set(op.blockId, op.block); return [was && was.type !== op.block.type ? `Changed ${blockText(was, companies)} to ${blockText(op.block, companies)}` : `Changed ${blockText(op.block, companies)}`];
+      case 'moveBlock': return [`Moved ${was ? blockText(was, companies) : 'a block'}`];
+      case 'removeBlock': return [`Removed ${was ? blockText(was, companies) : 'a block'}`];
+    }
+  });
+}

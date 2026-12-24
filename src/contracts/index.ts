@@ -1,6 +1,7 @@
 export * from './common.ts';
 export * from './metrics.ts';
 export * from './company.ts';
+export * from './board.ts';
 export * from './copilot.ts';
 export * from './thesis.ts';
 export * from './screener.ts';
