@@ -10,7 +10,7 @@ import { startOfDay } from './budget';
 import { FREE_STOPS_PER_DAY, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { isOpenStatus, lockRun, OPEN, writeRun, type RunRef } from './ownership';
 
-const COPILOT = ['QUICK_ANSWER', 'DEEP_MEMO'] as const;
+const COPILOT = ['QUICK_ANSWER', 'DEEP_MEMO', 'DEEP_PLAN'] as const;
 
 export interface RunView { id: string; status: AiRun['status']; conversationId: string | null; createdAt: string; finishedAt: string | null; message: MessageContent | null; thesisDraft: ThesisInput | null }
 

@@ -81,7 +81,7 @@ const c = fromMetrics({ series: company.metrics, keys: ['revenue', 'net_income']
 
 ### Data
 
-- `types`: `Period {label, short}`, `Series {id, name, values: (number|null)[] oldest first, color?, reasons?, breaks?: number[]}` (`breaks`: positions where the definition changed; the line stops there), `ChartColor = 1..7 | 'up'|'warn'|'down'|'ink'|'mute'`, `ChartSource {name, url?, asOf?}`
+- `types`: `Period {label, short}`, `Series {id, name, values: (number|null)[] oldest first, color?, reasons?, breaks?: number[], dashed?: boolean}` (`dashed`: not reported but worked out from assumptions; `breaks`: positions where the definition changed; the line stops there), `ChartColor = 1..7 | 'up'|'warn'|'down'|'ink'|'mute'`, `ChartSource {name, url?, asOf?}`
 - `from-metrics`: `fromMetrics({series: MetricSeries[], periodType, keys?, colors?, limit?})` returns `{periods, series, source, currency?}`; keeps a place for missing years
 - `tables`: `seriesTable`, `flowTable(caption, flow, currency)`, `partsTable(caption, parts, unit, currency?)`, `gridTable(caption, first, columns, rows, unit)`, `pointsTable(caption, x, y, points)`, `eventsTable(caption, events)`
 

@@ -19,7 +19,7 @@ export function Lines({ series, scale, count, height, area, limit, offset = 0 }:
           return (
             <g key={s.id}>
               {area ? <path d={areaPath(s.values, x, scale.y, base, s.breaks)} fill={seriesColor(s, k + offset)} opacity="0.14" /> : null}
-              <path d={line} fill="none" stroke={seriesColor(s, k + offset)} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <path d={line} fill="none" stroke={seriesColor(s, k + offset)} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" strokeDasharray={s.dashed ? '7 6' : undefined} />
             </g>
           );
         })}

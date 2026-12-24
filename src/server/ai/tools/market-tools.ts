@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
+import type { FigureRef, InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
 import { isMetricKey, METRIC_BY_KEY, METRICS } from '../../../contracts/metrics.ts';
 import { screenQuerySchema } from '../../../contracts/screener.ts';
 import type { Fact, FactUnit } from '../validation/factsheet.ts';
@@ -127,6 +127,7 @@ const calculate = defineTool({
     let asOf = '';
     const units = new Set<FactUnit>();
     const used: Fact[] = [];
+    const inputs: { basis: readonly FigureRef[] }[] = [];
     for (const key of spec.args) {
       const arg = args[key];
       if (!arg) throw new ToolInputError(`"${key}" is missing.`);
@@ -139,6 +140,7 @@ const calculate = defineTool({
         if (!asOf || fact.asOf < asOf) asOf = fact.asOf;
         units.add(fact.unit);
         used.push(fact);
+        inputs.push(fact);
         values[key] = fact.value;
         parts.push(`${key} from ${fact.id}`);
       } else if ('yearsBetween' in arg) {
@@ -161,6 +163,8 @@ const calculate = defineTool({
     const fact = ctx.ledger.addFact({
       dedupe: `calc:${name}:${JSON.stringify(values)}`, label: `${result.label} (calculated: ${parts.join(', ')})`, value: result.value, unit,
       currency: unit === 'currency' ? currency : undefined, formulaVersion: result.formulaVersion,
+      // Only when every input can be looked up again: a sum with one unknown part cannot be checked.
+      ...(inputs.every((f) => f.basis.length) ? { basis: inputs.flatMap((f) => f.basis) } : {}),
       about: { derived: true, metricKeys: [...new Set(used.flatMap((f) => f.metricKeys ?? []))], company: new Set(used.map((f) => f.company?.id)).size === 1 ? used[0].company : undefined },
       provenance: { source: `computed:${result.formulaVersion}`, sourceUrl: null, asOf: asOf || new Date().toISOString(), licence: 'PUBLIC' },
     });

@@ -38,6 +38,8 @@ Memo workers do not get `getThesis`, `draftThesis` or `editBoard`. The writer of
 
 **`getForensics` returns flag names without ids.** The model must cite the numbers behind a flag, not the flag.
 
+**A what-if takes only the reader's numbers.** Each assumption must be in the question, for the same measure, or in a cited fact. `src/server/ai/board/what-if.ts` checks it.
+
 **`editBoard` takes requests, not figures.** A block names companies and measures. `src/server/boards/resolve.ts` reads the values from the database when the board is opened. `src/lib/board/reduce.ts` decides what a board may hold and refuses unknown measures, measures that mean nothing for a bank, and two currencies on one axis. Notes pass the same checker as an answer, and the advice check. The model may correct a refusal once.
 
 **`getPortfolio` gives weights only.** The model does not need to know how much money someone has.

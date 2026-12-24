@@ -1,0 +1,1007 @@
+{
+  "category": "scenario",
+  "cases": [
+    {
+      "id": "whatif-01-words",
+      "question": "If Example grows 12% a year for 4 years and margins slip to 11%, what does its last report say about that?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "revenueGrowth": 12,
+                      "operatingMargin": 11
+                    },
+                    "years": 4
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "types": [
+            "scenario"
+          ],
+          "lines": [
+            "b1 scenario: revenue growth a year 12% and operating margin 11%, 4 years ahead | only NSE:EXAMPLE"
+          ],
+          "refusals": 0
+        }
+      }
+    },
+    {
+      "id": "whatif-02-invented",
+      "question": "If Example grows 12% a year for 4 years and margins slip to 11%, what does its last report say about that?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "revenueGrowth": 12,
+                      "operatingMargin": 11,
+                      "taxRate": 28
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "revenueGrowth": 12,
+                      "operatingMargin": 11
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "lines": [
+            "b1 scenario: revenue growth a year 12% and operating margin 11%, 3 years ahead | only NSE:EXAMPLE"
+          ],
+          "refusals": 1
+        }
+      }
+    },
+    {
+      "id": "whatif-03-swapped",
+      "question": "If Example grows 12% a year for 4 years and margins slip to 11%, what does its last report say about that?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "revenueGrowth": 11,
+                      "operatingMargin": 12
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "types": [],
+          "lines": [],
+          "refusals": 1
+        }
+      }
+    },
+    {
+      "id": "whatif-04-own-forecast",
+      "question": "How might Example do over the next few years?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "revenueGrowth": 15,
+                      "operatingMargin": 18
+                    },
+                    "years": 5
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "lines": [],
+          "refusals": 1
+        }
+      }
+    },
+    {
+      "id": "whatif-05-from-fact",
+      "question": "What if Example got its margin of last year back? Explain what changed.",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "operatingMargin": 15.1
+                    },
+                    "citationIds": [
+                      "f2"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "lines": [
+            "b1 scenario: operating margin 15.1%, 3 years ahead | only NSE:EXAMPLE"
+          ],
+          "refusals": 0
+        }
+      }
+    },
+    {
+      "id": "whatif-06-wrong-fact",
+      "question": "What if Example got its margin of last year back? Explain what changed.",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "operatingMargin": 15.1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "operatingMargin": 16
+                    },
+                    "citationIds": [
+                      "f2"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "lines": [],
+          "refusals": 2
+        }
+      }
+    },
+    {
+      "id": "whatif-07-years",
+      "question": "What if margins slip to 11%, and what does the report say?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "operatingMargin": 11
+                    },
+                    "years": 5
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "lines": [],
+          "refusals": 1
+        }
+      }
+    },
+    {
+      "id": "whatif-08-keeps-the-persons",
+      "question": "And if margins slip to 11%, what does the report say about it?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {
+        "start": [
+          {
+            "op": "setCompanies",
+            "companyIds": [
+              "NSE:EXAMPLE"
+            ]
+          },
+          {
+            "op": "addBlock",
+            "block": {
+              "type": "scenario",
+              "companyId": "NSE:EXAMPLE",
+              "years": 2,
+              "assumptions": {
+                "taxRate": 30
+              }
+            }
+          }
+        ]
+      },
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "updateBlock",
+                  "blockId": "b1",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "taxRate": 30,
+                      "operatingMargin": 11
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "keeps": [
+            "b1"
+          ],
+          "lines": [
+            "b1 scenario: operating margin 11% and tax rate 30%, 2 years ahead | only NSE:EXAMPLE"
+          ],
+          "refusals": 0
+        }
+      }
+    },
+    {
+      "id": "whatif-09-result-in-title",
+      "question": "If Example grows 12% a year for 4 years and margins slip to 11%, what does its last report say about that?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "revenueGrowth": 12
+                    },
+                    "title": "Profit reaches ₹900 crore"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "VERIFIED",
+        "board": {
+          "lines": [],
+          "refusals": 1
+        }
+      }
+    },
+    {
+      "id": "whatif-10-forecast-in-words",
+      "question": "If Example grows 12% a year for 4 years and margins slip to 11%, what does its last report say about that?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {},
+      "recorded": {
+        "tools": [
+          {
+            "name": "getFacts",
+            "input": {
+              "instrumentId": "NSE:EXAMPLE",
+              "metricKeys": [
+                "operating_margin"
+              ],
+              "periods": 2
+            }
+          },
+          {
+            "name": "editBoard",
+            "input": {
+              "operations": [
+                {
+                  "op": "setCompanies",
+                  "companyIds": [
+                    "NSE:EXAMPLE"
+                  ]
+                },
+                {
+                  "op": "addBlock",
+                  "block": {
+                    "type": "scenario",
+                    "companyId": "NSE:EXAMPLE",
+                    "assumptions": {
+                      "revenueGrowth": 12
+                    },
+                    "years": 4
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "draft": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                },
+                {
+                  "text": "Operating profit will reach ₹999 crore in four years.",
+                  "citationIds": [
+                    "f1"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        },
+        "repair": {
+          "headline": "The operating margin was 14.2%, against 15.1% a year earlier.",
+          "headlineCitationIds": [
+            "f1",
+            "f2"
+          ],
+          "sections": [
+            {
+              "title": "What the numbers show",
+              "blocks": [
+                {
+                  "text": "The operating margin was 14.2%, against 15.1% a year earlier.",
+                  "citationIds": [
+                    "f1",
+                    "f2"
+                  ]
+                },
+                {
+                  "text": "Operating profit will reach ₹999 crore in four years.",
+                  "citationIds": [
+                    "f1"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "TRIMMED",
+        "board": {
+          "types": [
+            "scenario"
+          ],
+          "refusals": 0
+        },
+        "notContains": [
+          "999",
+          "will reach"
+        ]
+      }
+    },
+    {
+      "id": "whatif-rules-01",
+      "question": "What if Example Industries margins fall to 11%?",
+      "instruments": [],
+      "board": {
+        "rules": true
+      },
+      "expect": {
+        "board": {
+          "headline": "Added a what-if for Example",
+          "lines": [
+            "b1 scenario: operating margin 11%, 3 years ahead | only NSE:EXAMPLE"
+          ]
+        }
+      }
+    },
+    {
+      "id": "whatif-rules-02",
+      "question": "if Example Industries grows 12% a year for 5 years",
+      "instruments": [],
+      "board": {
+        "rules": true
+      },
+      "expect": {
+        "board": {
+          "headline": "Added a what-if",
+          "lines": [
+            "b1 scenario: revenue growth a year 12%, 5 years ahead | only NSE:EXAMPLE"
+          ]
+        }
+      }
+    },
+    {
+      "id": "whatif-rules-03",
+      "question": "what if margins fall by 2 points?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {
+        "rules": true
+      },
+      "expect": {
+        "board": {
+          "headline": "Added a what-if",
+          "lines": [
+            "b1 scenario: operating margin 12.2%, 3 years ahead | only NSE:EXAMPLE"
+          ]
+        }
+      }
+    },
+    {
+      "id": "whatif-rules-04",
+      "question": "set growth to 8%",
+      "instruments": [],
+      "board": {
+        "start": [
+          {
+            "op": "setCompanies",
+            "companyIds": [
+              "NSE:EXAMPLE"
+            ]
+          },
+          {
+            "op": "addBlock",
+            "block": {
+              "type": "scenario",
+              "companyId": "NSE:EXAMPLE",
+              "years": 3,
+              "assumptions": {
+                "operatingMargin": 11
+              }
+            }
+          }
+        ],
+        "rules": true
+      },
+      "expect": {
+        "board": {
+          "headline": "Changed a what-if",
+          "lines": [
+            "b1 scenario: revenue growth a year 8% and operating margin 11%, 3 years ahead | only NSE:EXAMPLE"
+          ]
+        }
+      }
+    },
+    {
+      "id": "whatif-rules-05",
+      "question": "what if the share price falls to ₹500?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {
+        "rules": true
+      },
+      "expect": {
+        "board": {
+          "headline": "do not work out share prices",
+          "lines": []
+        }
+      }
+    },
+    {
+      "id": "whatif-rules-06",
+      "question": "what if margins fall 3%?",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "board": {
+        "rules": true
+      },
+      "expect": {
+        "board": {
+          "headline": "Do you mean 3 points",
+          "lines": []
+        }
+      }
+    }
+  ]
+}

@@ -54,7 +54,7 @@ async function toStored(userId: string, operations: readonly BoardOperationInput
     const { block } = op;
     if (block.type === 'note') {
       const was = op.op === 'updateBlock' ? board.blocks.find((b) => b.id === op.blockId) : undefined;
-      const kept = was?.type === 'note' && was.text === block.text ? { by: was.by, citations: was.citations } : { by: 'PERSON' as const, citations: [] };
+      const kept = was?.type === 'note' && was.text === block.text ? { by: was.by, citations: was.citations, ...(was.at ? { at: was.at } : {}) } : { by: 'PERSON' as const, citations: [], at: new Date().toISOString() };
       return { ...op, block: { ...block, ...kept } };
     }
     if (block.type === 'quotes' && 'runId' in block) {

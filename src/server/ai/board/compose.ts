@@ -94,7 +94,9 @@ export function composeBoard(input: { question: string; /** Named in the questio
   if (!board || board.blocks.length === 0) {
     const headline = general ? [...new Set([...asked, ...about.flatMap((c) => overviewMetrics(c.entityType)), 'revenue', 'roe', 'net_margin'])] : keys;
     // A measure that was asked for by name stays even without a figure, because its tile says why there is none.
-    const shown = headline.filter((k) => holds(k) || asked.includes(k)).slice(0, 6);
+    // One without a figure says why, after those that have one.
+    const heldFirst = (ks: string[]) => ks.toSorted((x, y) => Number(holds(y)) - Number(holds(x)));
+    const shown = heldFirst(headline.filter((k) => holds(k) || asked.includes(k)).slice(0, 6));
     if (about.length === 1) {
       const [c] = about;
       if (shown.length) blocks.push({ type: 'tiles', metricKeys: shown });
@@ -104,7 +106,7 @@ export function composeBoard(input: { question: string; /** Named in the questio
     } else {
       const table = (general ? [...asked, ...SIDE_BY_SIDE] : [...asked, ...keys, ...forCharts(asked)]).filter((k) => holds(k) || asked.includes(k));
       blocks.push(...chartsFor(general ? ['operating_margin', 'net_margin', 'roe', 'revenue_growth_yoy'].filter((k) => holds(k) && about.every((c) => applies(METRIC_BY_KEY.get(k)!, c))).slice(0, 2) : forCharts(asked.length ? asked : keys), about, next).slice(0, 3));
-      if (table.length) blocks.push({ type: 'compare', over: 'latest', metricKeys: [...new Set(table)].slice(0, BOARD_LIMITS.compareMetrics) });
+      if (table.length) blocks.push({ type: 'compare', over: 'latest', metricKeys: heldFirst([...new Set(table)].slice(0, BOARD_LIMITS.compareMetrics)) });
       blocks.push(...named, ...(general || risk ? [{ type: 'redFlags' as const }] : []));
     }
     const names = autoTitle(ids, known);

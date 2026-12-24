@@ -20,5 +20,5 @@ export default defineConfig({
   ],
   // A production build sells nothing without a registration and payment keys. These placeholders open the test checkout;
   // they are not real, and the billing spec answers every payment request itself.
-  webServer: { command: `npx next start -p ${port}`, url: baseURL, reuseExistingServer: !process.env.CI, timeout: 60_000, env: { NEXT_PUBLIC_APP_URL: baseURL, ...TEST_CHECKOUT } },
+  webServer: { command: `npx next start -p ${port}`, url: baseURL, reuseExistingServer: !process.env.CI, timeout: 60_000, env: { DEV_PAGES: 'on', NEXT_PUBLIC_APP_URL: baseURL, ...TEST_CHECKOUT } },
 });

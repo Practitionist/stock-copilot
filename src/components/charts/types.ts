@@ -20,6 +20,8 @@ export interface Series {
   reasons?: readonly (string | null)[];
   /** Positions where the figure starts to be defined differently. The line stops and starts again there. */
   breaks?: readonly number[];
+  /** Not reported: worked out from assumptions. Drawn with a broken line. */
+  dashed?: boolean;
 }
 export interface ChartSource { name: string | null; url?: string | null; asOf?: string | null }
 

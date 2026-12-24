@@ -271,3 +271,24 @@ describe('quotes and notes', () => {
     assert.equal(data(asBoard(await change(p, renamed, { op: 'updateBlock', blockId: 'b1', block: { type: 'note', text: 'Changed' } })), 'note').by, 'PERSON');
   });
 });
+
+describe('a what-if on a board', () => {
+  it('is worked out from the accounts in the database, and stores only what was asked', async () => {
+    const p = await signUp('board');
+    const b = asBoard(await change(p, await create(p, ['NSE:DOL', 'NSE:BNK', 'NSE:NONE']), add({ type: 'scenario', companyId: 'NSE:DOL', years: 2, assumptions: { revenueGrowth: 10 } })));
+    const found = b.blocks[0];
+    assert.ok(found.type === 'scenario' && found.data);
+    const revenue = found.data.measures.find((m) => m.key === 'revenue')!;
+    assert.deepEqual([found.data.currency, revenue.reported, revenue.yours], ['USD', [1000, 2000, 3000, 4000], [4400, 4840]]);
+    // These accounts hold no operating profit, so there is none ahead either, and it says why.
+    const profit = found.data.measures.find((m) => m.key === 'operatingProfit')!;
+    assert.deepEqual([profit.yours, /do not show its operating profit/.test(profit.why.yours!)], [[null, null], true]);
+    const [stored] = await db.boardVersion.findMany({ where: { boardId: b.id, version: b.version } });
+    assert.deepEqual((stored.state as { blocks: object[] }).blocks, [{ id: 'b1', type: 'scenario', companyId: 'NSE:DOL', years: 2, assumptions: { revenueGrowth: 10 } }]);
+    const next = asBoard(await change(p, b, { op: 'updateBlock', blockId: 'b1', block: { type: 'scenario', companyId: 'NSE:DOL', years: 1, assumptions: {} } } as BoardOperationInput));
+    assert.ok(next.blocks[0].type === 'scenario');
+    assert.equal(next.blocks[0].data?.measures[0].yours.length, 1);
+    for (const bad of [{ years: 6, assumptions: {} }, { years: 3, assumptions: { taxRate: 80 } }, { years: 3, assumptions: { sharePrice: 5 } }, { years: 3, assumptions: { loanGrowth: 5 } }]) assert.equal((await change(p, next, add({ type: 'scenario', companyId: 'NSE:DOL', ...bad }))).status, 400, JSON.stringify(bad));
+    assert.match(JSON.stringify((await change(p, next, add({ type: 'scenario', companyId: 'NSE:NONE', years: 3, assumptions: {} }))).body), /do not have the accounts/);
+  });
+});

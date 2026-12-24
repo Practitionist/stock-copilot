@@ -1,6 +1,6 @@
 import { after } from 'next/server';
 import { askRequestSchema, type CopilotEvent } from '@/contracts';
-import { aiService, throttleFreeDeep } from '@/server/ai';
+import { aiService, throttleFreeDeep, throttlePlans } from '@/server/ai';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
 import { route } from '@/server/lib/route';
@@ -17,7 +17,7 @@ function finishInBackground(work: Promise<void>) { try { after(() => work); } ca
  * idempotency key, or GET /api/runs/[id], returns the result. DELETE /api/runs/[id] stops it.
  */
 export const POST = route({ access: 'session', body: askRequestSchema, limit: { max: 20, windowSec: 60 } }, async ({ body, user, req, requestId }) => {
-  await throttleFreeDeep(user.id, body, req);
+  await throttlePlans(user.id, body, req);
   const encoder = new TextEncoder();
   let open = true;
   const stream = new ReadableStream<Uint8Array>({
@@ -25,7 +25,7 @@ export const POST = route({ access: 'session', body: askRequestSchema, limit: { 
       const write = (text: string) => { if (!open) return; try { controller.enqueue(encoder.encode(text)); } catch { open = false; } };
       const emit = (event: CopilotEvent) => write(`data: ${JSON.stringify(event)}\n\n`);
       const beat = setInterval(() => write(': keep-alive\n\n'), KEEP_ALIVE_MS);
-      const work = aiService.ask({ userId: user.id, request: body, signal: new AbortController().signal, emit })
+      const work = aiService.ask({ userId: user.id, request: body, signal: new AbortController().signal, emit, beforeReport: () => throttleFreeDeep(user.id, req) })
         .catch((error: unknown) => {
           const known = error instanceof AppError ? error : null;
           if (!known) log.error('copilot.unhandled', { error: error instanceof Error ? error.name : 'unknown' });

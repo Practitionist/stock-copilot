@@ -1,7 +1,9 @@
 'use client';
 import type { RefObject } from 'react';
 import { Button, LinkButton } from '@/components/ui/button';
+import { PlanCard } from '@/features/boards/plan/plan-card';
 import type { AskInput, AskState, Problem } from './ask-state';
+import { request } from './http';
 import { AnswerMessageView } from './message';
 import { ProgressSteps } from './progress';
 
@@ -16,10 +18,12 @@ export interface ThreadProps {
   onPick: (question: string) => void;
   onSend: (input: AskInput) => void;
   onShow: ((change: string) => void) | null;
+  /** What starting a planned report uses up. */
+  reportCost: string | null;
 }
 
 /** Questions and answers in order. */
-export function Thread({ state: { items, running, failed }, waiting, plainWords, latest, thesisHref, onPick, onSend, onShow }: ThreadProps) {
+export function Thread({ state: { items, running, failed }, waiting, plainWords, latest, thesisHref, onPick, onSend, onShow, reportCost }: ThreadProps) {
   return (
     <ol className="mx-auto max-w-2xl space-y-5 px-4 py-5 text-[0.9375rem] leading-relaxed">
       {items.map((item, i) => {
@@ -32,6 +36,17 @@ export function Thread({ state: { items, running, failed }, waiting, plainWords,
                 <h2 className="font-sans text-[0.9375rem] leading-relaxed font-normal tracking-normal text-pretty break-words whitespace-pre-wrap"><span className="sr-only">You asked: </span>{c.text}</h2>
                 {c.depth === 'deep' ? <p className="text-[13px] text-ink-faint">Full report</p> : null}
               </div>
+            </li>
+          );
+        }
+        if (c.type === 'plan') {
+          const planned = items.slice(0, i).findLast((x) => x.content.type === 'question')?.content;
+          return (
+            <li key={item.key}>
+              <PlanCard message={c} busy={running !== null} cost={reportCost ? `${reportCost}.` : undefined}
+                // The server takes the question and the companies from the plan itself.
+                onApprove={(steps) => onSend({ question: planned?.type === 'question' ? planned.text : 'Start the report', depth: 'deep', instrumentIds: [], includePortfolio: false, plan: { id: c.planId, steps } })}
+                onDismiss={async () => { await request(`/api/copilot/plans/${encodeURIComponent(c.planId)}`, { method: 'DELETE' }); }} />
             </li>
           );
         }

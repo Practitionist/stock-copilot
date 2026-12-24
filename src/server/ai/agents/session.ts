@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { InstrumentRef } from '../../../contracts/company.ts';
+import type { ResearchPlan } from '../../../contracts/plan.ts';
 import { LIMITS, RUN_CEILING } from '../config.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import { safeLabel } from '../evidence/untrusted.ts';
@@ -20,6 +21,8 @@ export interface CopilotInput {
   lens: { slug: string; version: number; title: string; body: string } | null;
   /** The board beside the chat, when this run may change it. */
   board?: BoardDesk;
+  /** The plan the person approved, for a full report. */
+  plan?: Pick<ResearchPlan, 'steps' | 'sections'>;
   signal: AbortSignal;
   onProgress(stage: ProgressStage, label: string): void;
   onStep(step: StepInfo): void;

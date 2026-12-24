@@ -9,7 +9,7 @@ import { blockOfChange } from '@/features/boards/changes';
 import { useBoard } from '@/features/boards/use-board';
 import { shortName } from '@/features/company/name';
 import type { UploadConfig } from '@/features/documents/send';
-import type { Depth } from './allowance';
+import { costText, type Depth } from './allowance';
 import type { AskInput, ThreadItem } from './ask-state';
 import { Composer } from './composer';
 import { EXAMPLES } from './examples';
@@ -65,8 +65,8 @@ export function AskScreen(props: AskScreenProps) {
   const { board, follow } = control;
 
   const { state, ask, stop } = useAsk({ items: props.conversation?.items ?? [], conversationId: props.conversation?.id ?? null }, (event) => {
-    setAnnouncement(event.message.type === 'answer' ? `Answer ready. ${event.message.answer.headline}` : event.message.type === 'error' ? event.message.message : '');
-    if (event.message.type !== 'question' && event.message.charged) request<AllowanceView>('/api/billing/allowance').then(setAllowance).catch(() => undefined);
+    setAnnouncement(event.message.type === 'answer' ? `Answer ready. ${event.message.answer.headline}` : event.message.type === 'plan' ? 'A plan for your report is ready. Look at it and start it when you like.' : event.message.type === 'error' ? event.message.message : '');
+    if ('charged' in event.message && event.message.charged) request<AllowanceView>('/api/billing/allowance').then(setAllowance).catch(() => undefined);
   });
   const { items, running, conversationId } = state;
   const started = items.length > 0;
@@ -141,7 +141,7 @@ export function AskScreen(props: AskScreenProps) {
         {status}
         <Workspace
           title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
-          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} thesisHref={thesisHref} onPick={pick} onSend={send} onShow={board ? showChange : null} /></>}
+          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} thesisHref={thesisHref} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} /></>}
           board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} corner={corner} />}
         />
       </>

@@ -234,6 +234,7 @@ erDiagram
   Conversation ||--o| Board : "conversationId"
   User ||--o{ Board : "userId"
   Board ||--o{ BoardVersion : "boardId"
+  Board ||--o| BoardShare : "boardId"
   Lens ||--o{ LensVersion : "lensId"
   Conversation {
     String id PK
@@ -255,6 +256,15 @@ erDiagram
     String title
     Int version "the one on screen"
     Int lastVersion
+  }
+  BoardShare {
+    String boardId PK
+    String tokenHash UK
+    String title
+    Int version
+    Json state
+    DateTime expiresAt
+    DateTime createdAt
   }
   BoardVersion {
     String boardId PK

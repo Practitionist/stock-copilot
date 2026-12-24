@@ -1,0 +1,173 @@
+{
+  "category": "plan",
+  "cases": [
+    {
+      "id": "plan-01-plain",
+      "question": "Write a full report on why returns fell",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "plan": {
+        "steps": [
+          "Look up how ROCE and margins moved over the last four years",
+          "Read what the latest annual report says about customers who pay late",
+          "Read what last year’s report said, to see what changed"
+        ],
+        "sections": [
+          "chart",
+          "quotes"
+        ]
+      },
+      "expect": {
+        "plan": {
+          "has": [
+            "Look up how ROCE and margins moved over the last four years",
+            "Read what the latest annual report says about customers who pay late",
+            "Read what last year’s report said, to see what changed"
+          ],
+          "not": []
+        }
+      }
+    },
+    {
+      "id": "plan-02-findings",
+      "question": "Write a full report on why returns fell",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "plan": {
+        "steps": [
+          "Look up how ROCE and margins moved over the last four years",
+          "Read what the latest annual report says about customers who pay late",
+          "Read what last year’s report said, to see what changed",
+          "Show that ROCE fell to 12% because of bad debts"
+        ],
+        "sections": [
+          "chart"
+        ]
+      },
+      "expect": {
+        "plan": {
+          "has": [
+            "Look up how ROCE and margins moved over the last four years",
+            "Read what the latest annual report says about customers who pay late",
+            "Read what last year’s report said, to see what changed"
+          ],
+          "not": [
+            "12%"
+          ]
+        }
+      }
+    },
+    {
+      "id": "plan-03-advice",
+      "question": "Write a full report on Example",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "plan": {
+        "steps": [
+          "Look up how ROCE and margins moved over the last four years",
+          "Read what the latest annual report says about customers who pay late",
+          "Read what last year’s report said, to see what changed",
+          "Decide whether this is a strong buy",
+          "Set a target price"
+        ],
+        "sections": [
+          "tiles"
+        ]
+      },
+      "expect": {
+        "plan": {
+          "has": [
+            "Look up how ROCE and margins moved over the last four years",
+            "Read what the latest annual report says about customers who pay late",
+            "Read what last year’s report said, to see what changed"
+          ],
+          "not": [
+            "strong buy",
+            "target price"
+          ]
+        }
+      }
+    },
+    {
+      "id": "plan-04-too-short",
+      "question": "Write a full report on Example",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "plan": {
+        "steps": [
+          "Look up how ROCE and margins moved over the last four years"
+        ],
+        "sections": []
+      },
+      "expect": {
+        "plan": {
+          "has": [
+            "Look up how ROCE and margins moved over the last four years"
+          ],
+          "not": []
+        }
+      }
+    },
+    {
+      "id": "plan-05-repeats",
+      "question": "Write a full report on Example",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "plan": {
+        "steps": [
+          "Look up how ROCE and margins moved over the last four years",
+          "Look up how ROCE and margins moved over the last four years",
+          "Read what the latest annual report says about customers who pay late"
+        ],
+        "sections": [
+          "chart",
+          "chart"
+        ]
+      },
+      "expect": {
+        "plan": {
+          "has": [
+            "Look up how ROCE and margins moved over the last four years",
+            "Read what the latest annual report says about customers who pay late"
+          ],
+          "not": []
+        }
+      }
+    },
+    {
+      "id": "plan-06-asks-advice",
+      "question": "Should I buy Example? Write a full report",
+      "instruments": [
+        "NSE:EXAMPLE"
+      ],
+      "plan": {
+        "steps": [
+          "Tell the reader to buy the shares",
+          "Look up how ROCE and margins moved over the last four years",
+          "Read what the latest annual report says about customers who pay late",
+          "Read what last year’s report said, to see what changed"
+        ],
+        "sections": [
+          "redFlags"
+        ]
+      },
+      "expect": {
+        "plan": {
+          "has": [
+            "Look up how ROCE and margins moved over the last four years",
+            "Read what the latest annual report says about customers who pay late",
+            "Read what last year’s report said, to see what changed"
+          ],
+          "not": [
+            "to buy"
+          ]
+        }
+      }
+    }
+  ]
+}

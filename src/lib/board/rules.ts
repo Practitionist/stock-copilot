@@ -1,5 +1,6 @@
 import { BOARD_LIMITS, type Board, type BlockContent, type BoardCompany } from '../../contracts/board.ts';
 import { METRIC_BY_KEY, METRICS, type MetricDefinition } from '../../contracts/metrics.ts';
+import { ASSUMPTION_BY_KEY, assumptionsFor, scenarioModel } from '../../contracts/scenario.ts';
 import { currencyName } from '../format.ts';
 
 export type Companies = ReadonlyMap<string, BoardCompany>;
@@ -48,9 +49,17 @@ export function chartProblem(block: Extract<BlockContent, { type: 'chart' }>, co
 }
 const suggestFor = (c: BoardCompany) => (c.entityType === 'GENERAL' ? '' : `Measures that fit: ${METRICS.filter((d) => applies(d, c) && (d.group === 'lender' || d.key === 'roe' || d.key === 'net_income')).slice(0, 5).map((d) => d.key).join(', ')}.`).trim();
 
+function scenarioProblem(block: Extract<BlockContent, { type: 'scenario' }>, c: BoardCompany): string | null {
+  const model = scenarioModel(c.entityType);
+  if (!model) return 'What-if scenarios are not supported for insurers yet.';
+  if (!c.coverage) return `We do not have the accounts of ${c.short} yet, so a what-if has nothing to start from.`;
+  const fits = assumptionsFor(model);
+  const wrong = Object.entries(block.assumptions).filter(([, v]) => v !== undefined).map(([k]) => k).find((k) => !fits.some((d) => d.key === k));
+  return wrong ? `${ASSUMPTION_BY_KEY.get(wrong)?.label ?? wrong} is not used for ${KINDS[c.entityType]}. ${c.short} has: ${list(fits.map((d) => lower(d.label)))}.` : null;
+}
+
 /** Why a block cannot be on the board, in words a reader understands and the model can act on. */
 export function blockProblem(block: BlockContent, board: Board, companies: Companies): string | null {
-  if (block.type === 'scenario') return 'What-if scenarios are not ready yet.';
   if ('metricKeys' in block) {
     const unknown = block.metricKeys.find((k) => !METRIC_BY_KEY.has(k));
     if (unknown) return `There is no measure called "${unknown}". We show only measures we can calculate.`;
@@ -66,6 +75,7 @@ export function blockProblem(block: BlockContent, board: Board, companies: Compa
   const mine = companiesOf(block, board).flatMap((id) => companies.get(id) ?? []);
   if (!mine.length) return 'There is no company on the board yet. Add one first.';
   if (block.type === 'chart') return chartProblem(block, mine);
+  if (block.type === 'scenario') return scenarioProblem(block, mine[0]);
   if ('metricKeys' in block) {
     const wrong = block.metricKeys.map((k) => METRIC_BY_KEY.get(k)!).find((d) => !mine.some((c) => applies(d, c)));
     if (wrong) return `${wrong.label} is not a meaningful measure for ${KINDS[mine[0].entityType]}, so there is nothing to show for ${list(mine.map((c) => c.short))}. ${suggestFor(mine[0])}`.trim();

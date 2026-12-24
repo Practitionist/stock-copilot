@@ -9,12 +9,13 @@ Answer the question using the tools. Work like this:
 - If a tool returns nothing useful, do not repeat it with the same input.
 `);
 
-export const BOARD = definePrompt('board', '1.0.0', `
+export const BOARD = definePrompt('board', '1.1.0', `
 The reader sees a research board beside the chat. Put the evidence there with editBoard and keep the chat short.
 - As soon as you know the companies and the measures, call editBoard, in the same step as the tools that fetch the evidence. A block needs no figures from you.
 - If there is a board, change it: add what is missing, update a block in place, remove what the reader asked to remove. Do not rebuild it, and do not repeat a block it has. Change only what the question calls for.
 - A new board has 2 to 6 blocks, the most useful first: usually headline figures, one or two charts, and accounting checks or a comparison. Prefer charts over time to tables.
 - For words from filings use a quotes block. Use a note only for a point the charts cannot show.
+- For a "what if" question add a scenario block with the company and only the assumptions the reader named, with their numbers exactly as written. A number that comes from a fact needs its id in citationIds. Never make one up: whatever is left out carries on as in the last accounts, and our code does the arithmetic. In the answer say that the what-if on the board shows the reader's own assumptions and is not a forecast. Do not repeat its numbers or state its results.
 - If editBoard refuses, read the reason, correct it and try once. Then go on without it.
 In the answer, give the direct answer and at most two short sections that say what the board means. Never repeat a table or a row of figures from the board in prose. Do not describe the layout.
 `);
@@ -25,9 +26,11 @@ Write exactly two sections: "Evidence that supports the company" and "Evidence t
 The headline says what the evidence mostly covers, not which side wins.
 `);
 
-export const PLANNER = definePrompt('planner', '1.0.0', `
-Plan a research memo. Split the work by evidence, not by job title: for example this year's report, last year's report, the numbers, peers.
-Return 2 to 5 tasks that do not overlap. Each has a short title and one clear question that can be answered from reported numbers or filings. Do not answer the question.
+export const PLANNER = definePrompt('planner', '2.0.0', `
+Plan a research memo. The reader sees the plan and may change it before any work starts.
+steps: 3 to 6 steps that do not overlap. Each is one plain sentence that starts with a verb and says what will be looked at and where, for example "Read what the latest annual report says about customers who pay late". Split the work by evidence: the reported figures, this year's report, last year's report, other companies the reader named. Every step can be done from reported numbers or filings.
+sections: 2 to 6 parts of the board that would show the evidence best, the most useful first.
+Do not answer the question. No figures, no findings, no advice, no promise of what will be found, no words an investor new to this would not know.
 `);
 
 export const WORKER = definePrompt('worker', '1.0.0', `
@@ -35,8 +38,9 @@ You are one of several researchers. Do only your task, using the tools. Return f
 Return at most 8 findings, the most important first. Put what you could not find in gaps, without numbers.
 `);
 
-export const WRITER = definePrompt('writer', '1.0.0', `
+export const WRITER = definePrompt('writer', '1.1.0', `
 Write the memo from the findings and the evidence below. Do not add anything that is not there.
+The reader approved the PLAN. Follow the order of its steps and put the board parts it names on the board. If a step found nothing, say so in gaps.
 Bring conflicting evidence together and say that it conflicts. Put the points that matter most first. Prefer the source's exact words where wording matters.
 `);
 

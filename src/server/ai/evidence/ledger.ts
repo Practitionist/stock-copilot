@@ -1,4 +1,4 @@
-import type { Citation, InstrumentRef, MetricPoint, Passage, Provenance } from '../../../contracts/index.ts';
+import type { Citation, FigureRef, InstrumentRef, MetricPoint, Passage, Provenance } from '../../../contracts/index.ts';
 import { METRIC_BY_KEY, type MetricUnit } from '../../../contracts/metrics.ts';
 import type { EvidenceIndex, EvidencePassage } from '../validation/answer.ts';
 import { quotationsIn } from '../validation/answer.ts';
@@ -13,8 +13,8 @@ const PASSAGE_CHARS = 1600;
 
 export const companyOf = (i: InstrumentRef): NonNullable<Fact['company']> => ({ id: i.id, name: safeLabel(i.name, 60), country: i.country });
 
-export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; about?: Pick<Fact, 'metricKeys' | 'derived' | 'periodType' | 'company'> }
-interface StoredFact extends Fact { formulaVersion: string | null; provenance: Provenance; reason: string | null; periodEnd: string | null }
+export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; basis?: readonly FigureRef[]; about?: Pick<Fact, 'metricKeys' | 'derived' | 'periodType' | 'company'> }
+interface StoredFact extends Fact { formulaVersion: string | null; provenance: Provenance; reason: string | null; periodEnd: string | null; basis: readonly FigureRef[] }
 interface StoredPassage extends EvidencePassage { passage: Passage; provenance: Provenance }
 
 /**
@@ -53,7 +53,7 @@ export class EvidenceLedger implements EvidenceIndex {
     const id = `f${this.facts.size + 1}`;
     const fact: StoredFact = {
       id, label: input.label, value: input.value !== null && Number.isFinite(input.value) ? input.value : null, unit: input.unit, currency: input.currency,
-      source: input.provenance.source, asOf: input.provenance.asOf, formulaVersion: input.formulaVersion, provenance: input.provenance, reason: input.reason ?? null, periodEnd: input.periodEnd ?? null, ...input.about,
+      source: input.provenance.source, asOf: input.provenance.asOf, formulaVersion: input.formulaVersion, provenance: input.provenance, reason: input.reason ?? null, periodEnd: input.periodEnd ?? null, basis: input.basis ?? [], ...input.about,
     };
     this.facts.set(id, fact);
     this.seen.set(`f:${input.dedupe}`, id);
@@ -71,6 +71,7 @@ export class EvidenceLedger implements EvidenceIndex {
       label: `${safeLabel(instrument.name, 60)}: ${definition.label}, ${periodLabel(point.periodType, point.periodEnd)}`,
       value: point.status === 'OK' && currency !== null ? point.value : null, unit: UNIT[definition.unit], currency: currency ?? undefined,
       about: { metricKeys: [point.key], periodType: point.periodType, company: companyOf(instrument) },
+      ...(point.value === null ? {} : { basis: [{ instrumentId: instrument.id, metricKey: point.key, periodType: point.periodType, periodEnd: point.periodEnd.slice(0, 10), value: point.value }] }),
       periodEnd: point.periodEnd, formulaVersion: point.formulaVersion, reason: point.reason ?? (currency === null ? 'The currency of this amount is not known' : point.status === 'OK' ? null : 'Not reported'),
       provenance: point.provenance ?? { source: 'computed', sourceUrl: null, asOf: point.periodEnd, licence: 'PUBLIC' },
     });
@@ -117,7 +118,7 @@ export class EvidenceLedger implements EvidenceIndex {
     for (const use of uses) for (const id of use.citationIds) texts.set(id, [...(texts.get(id) ?? []), use.text]);
     return [...texts].flatMap(([id, claims]): Citation[] => {
       const f = this.facts.get(id);
-      if (f) return [{ type: 'fact', id, label: f.label, display: displayValue(f.value, f.unit, f.currency), formulaVersion: f.formulaVersion, provenance: f.provenance }];
+      if (f) return [{ type: 'fact', id, label: f.label, display: displayValue(f.value, f.unit, f.currency), formulaVersion: f.formulaVersion, provenance: f.provenance, ...(f.basis.length ? { basis: [...f.basis] } : {}) }];
       const p = this.passages.get(id);
       if (!p) return [];
       const quotes = this.shown.has(id) ? [this.shown.get(id)!] : passagesUsed(p.text, claims);
