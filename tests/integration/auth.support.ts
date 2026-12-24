@@ -92,7 +92,7 @@ export async function seedCatalogue() {
   for (const p of plans) await db.plan.upsert({ where: { id: p.id }, update: p, create: p });
   const prices = [{ id: 't_plus_y', planId: 'plus', interval: 'YEAR', amountMinor: 120_000, razorpayPlanId: null }, { id: 't_plus_m', planId: 'plus', interval: 'MONTH', amountMinor: 12_000, razorpayPlanId: 'plan_fixture_plus' }, { id: 't_pro_y', planId: 'pro', interval: 'YEAR', amountMinor: 360_000, razorpayPlanId: null }, { id: 't_pro_m', planId: 'pro', interval: 'MONTH', amountMinor: 36_000, razorpayPlanId: null }];
   for (const p of prices) await db.planPrice.upsert({ where: { planId_interval_currency: { planId: p.planId, interval: p.interval, currency: 'INR' } }, update: { ...p, active: true }, create: { ...p, currency: 'INR' } });
-  const packs = [{ id: 't_quick_5', name: '5 quick answers', unit: 'QUICK' as const, quantity: 5, currency: 'INR', amountMinor: 5_000 }, { id: 't_deep_2', name: '2 deep memos', unit: 'DEEP' as const, quantity: 2, currency: 'INR', amountMinor: 9_000 }];
+  const packs = [{ id: 't_quick_5', name: '5 quick answers', unit: 'QUICK' as const, quantity: 5, currency: 'INR', amountMinor: 5_000 }, { id: 't_deep_2', name: '2 full reports', unit: 'DEEP' as const, quantity: 2, currency: 'INR', amountMinor: 9_000 }];
   for (const p of packs) await db.topupPack.upsert({ where: { id: p.id }, update: { ...p, active: true }, create: p });
 }
 export async function closeDb() { const { db } = await import('@/server/db'); await db.$disconnect(); }

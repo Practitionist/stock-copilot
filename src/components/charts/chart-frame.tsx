@@ -60,10 +60,10 @@ export function ChartFrame({ title, subtitle, table, source, example, note, empt
   const reason = empty ?? (cells.length === 0 || gaps.length === cells.length ? gaps.find((c) => c.reason)?.reason ?? 'No source we can use reports these figures yet.' : null);
   const sourceLine = source.name == null && source.asOf == null ? null : <AsOf date={source.asOf} label="Figures to" source={source.name} sourceUrl={source.url} />;
   return (
-    <figure className={cn('min-w-0 border-t-2 border-ink pt-3', className)}>
+    <figure className={cn('panel min-w-0 p-4 sm:p-5', className)}>
       <figcaption className={hideTitle ? 'sr-only' : 'mb-4'}>
         {example ? <p className="mb-1 text-[13px] font-semibold text-pen">Example with made-up figures</p> : null}
-        <Heading className="text-[1.375rem] leading-tight">{title}</Heading>
+        <Heading className="text-lg leading-snug">{title}</Heading>
         {subtitle ? <p className="mt-1 text-sm text-ink-soft">{subtitle}</p> : null}
       </figcaption>
       {reason ? (
@@ -86,7 +86,7 @@ export function ChartFrame({ title, subtitle, table, source, example, note, empt
 /** Same height as the chart it stands in for, so nothing jumps when the figures arrive. */
 export function ChartFrameSkeleton({ height = 260, label = 'Loading chart' }: { height?: number; label?: string }) {
   return (
-    <div role="status" className="border-t-2 border-rule-strong pt-3">
+    <div role="status" className="panel p-4 sm:p-5">
       <span className="sr-only">{label}</span>
       <div aria-hidden className="animate-pulse motion-reduce:animate-none">
         <div className="h-6 w-2/3 rounded-sm bg-sunken" /><div className="mt-2 h-4 w-1/3 rounded-sm bg-sunken" />

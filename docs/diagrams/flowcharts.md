@@ -18,7 +18,7 @@ flowchart TD
   H -->|no| J["Company pages, screener, theses<br/>AI stays off, can be turned on later"]
   I --> K["Offer to save a thesis"]
   J --> K
-  K --> L["Home"]
+  K --> L["Ask"]
 ```
 
 Email updates are a separate choice, off to begin with.

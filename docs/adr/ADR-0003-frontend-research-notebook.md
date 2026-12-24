@@ -29,6 +29,17 @@ The first version was calm but bland. The frame stays as above. These rules are 
 - Marketing pages never name a real company beside a red flag.
 - Candlesticks use TradingView's widget until we hold a price licence. It loads only after a click.
 
+## Update: the workspace
+
+The product is now a copilot beside a live board, so the notebook look gave way to a workspace. What stays: yellow only for sources, plain English, no raw colours in components, one chart kit. What changed:
+
+- White, soft panels with quiet borders. Headings in Schibsted Grotesk, text still in Source Sans 3.
+- One accent, a deep petrol. No chart line, gain, loss or source uses it, so a petrol thing can always be pressed.
+- A slim menu with names under the icons. `/home` leads to `/ask`.
+- Chat and board share the window. The divider is remembered in a cookie, so the server draws it right the first time.
+- A board is drawn in the browser from `ResolvedBoard`, so a change needs one request and no page load. `src/features/boards/use-board.ts` sends changes one after another and shows at once what needs no new figures.
+- More than four lines become small charts on one scale.
+
 ## Alternatives considered
 
 - **A full component kit:** quick, generic, and hard to make calm.

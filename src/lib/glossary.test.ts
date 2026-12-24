@@ -23,6 +23,6 @@ test('a term is explained once, where it first appears', () => {
   assert.deepEqual(parts.flat().flatMap((p) => (p.meaning ? [p.text.trim().split(' ').at(-1)] : [])), ['ROCE', 'EBIT', '10-K']);
 });
 test('one and many', () => {
-  assert.deepEqual([plural(1, 'deep memo'), plural(0, 'deep memo'), plural(2, 'company', 'companies')], ['1 deep memo', '0 deep memos', '2 companies']);
+  assert.deepEqual([plural(1, 'full report'), plural(0, 'full report'), plural(2, 'company', 'companies')], ['1 full report', '0 full reports', '2 companies']);
   assert.deepEqual([partOf(1, 14, 'holding'), partOf(3, 14, 'holding'), partOf(1, 1, 'holding')], ['1 of 14 holdings has', '3 of 14 holdings have', '1 of 1 holding has']);
 });

@@ -35,7 +35,7 @@ const Bar = ({ share }: { share: number }) => (
   <span className="block h-3 rounded-[2px] bg-sunken"><span className="viz-grow-x block h-full rounded-[2px] bg-viz-1" style={{ width: share > 0 ? `max(3px, ${share * 100}%)` : 0 }} /></span>
 );
 
-/** A little page for each deep memo. Empty outlines show what the largest plan holds. */
+/** A little page for each full report. Empty outlines show what the largest plan holds. */
 function Pages({ count, max }: { count: number; max: number }) {
   return (
     <span className="grid w-fit grid-cols-6 gap-1.5">
@@ -64,22 +64,22 @@ export function PlanCompare({ plans, canBuy, signedIn }: { plans: PlanView[]; ca
   const each = squares(Math.max(0, ...plans.map((p) => p.thesisLimit))).each;
   return (
     <>
-      <div className="mt-8 grid gap-x-8 md:grid-cols-3">
+      <div className="mt-8 grid gap-x-5 md:grid-cols-3">
         {plans.map((plan) => {
-          const deep = planLimits(plan).find((l) => l.label === 'Deep memos')!.value;
+          const deep = planLimits(plan).find((l) => l.label === 'Full reports')!.value;
           return (
-            <section key={plan.id} aria-labelledby={`plan-${plan.id}`} className="mb-10 grid content-start border-t-2 border-ink pt-3 md:row-span-6 md:grid-rows-subgrid">
+            <section key={plan.id} aria-labelledby={`plan-${plan.id}`} className="mb-10 grid content-start panel p-5 md:row-span-6 md:grid-rows-subgrid">
               <h2 id={`plan-${plan.id}`} className="text-2xl">{plan.name}</h2>
               <div className="min-h-20 py-1"><Price plan={plan} /></div>
               <div className="pb-4">
-                {!paid(plan) ? <LinkButton href={signedIn ? '/home' : '/signup'} className="w-full">{signedIn ? 'Open app' : 'Start free'}</LinkButton>
+                {!paid(plan) ? <LinkButton href={signedIn ? '/ask' : '/signup'} className="w-full">{signedIn ? 'Open app' : 'Start free'}</LinkButton>
                   : canBuy ? <LinkButton href={signedIn ? '/billing' : '/signup?callbackUrl=%2Fbilling'} variant="secondary" className="w-full">Choose {plan.name}</LinkButton>
                   : <p className="flex min-h-11 items-center justify-center border border-dashed border-rule-strong text-sm text-ink-faint">Not on sale yet</p>}
               </div>
               <Measure label="Quick answers a month" value={formatNumber(plan.quickPerMonth)} note={inPractice(plan.quickPerMonth)}>
                 <Bar share={plan.quickPerMonth / maxQuick} />
               </Measure>
-              <Measure label="Deep memos" value={deep} note="">
+              <Measure label="Full reports" value={deep} note="">
                 {maxDeep > 0 ? <Pages count={plan.deepPerMonth} max={maxDeep} /> : null}
               </Measure>
               <Measure label="Companies you can track a thesis on" value={formatNumber(plan.thesisLimit)} note={plan.thesisLimit === 1 ? 'thesis' : 'theses'}>

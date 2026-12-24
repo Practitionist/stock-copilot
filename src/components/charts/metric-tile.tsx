@@ -37,10 +37,10 @@ function Change({ change }: { change: TileChange }) {
     </p>
   );
 }
-/** One headline figure with its direction and its history. The colour bar matches the same measure in the charts below. */
+/** One headline figure with its direction and its history. Its colour matches the same measure in the charts below. */
 export function MetricTile({ label, value, unit, currency, reason, change, history, color = 1, asOf, source, sourceUrl, className }: MetricTileProps) {
   return (
-    <section aria-label={label} className={cn('flex min-w-0 flex-col rounded-b-md border-t-4 px-3 pt-2.5 pb-3 sm:px-4', className)} style={{ borderColor: colorVar(color), background: `color-mix(in oklab, ${colorVar(color)} 7%, var(--paper))`, '--viz-paper': `color-mix(in oklab, ${colorVar(color)} 7%, var(--paper))` } as CSSProperties}>
+    <section aria-label={label} className={cn('flex min-w-0 flex-col rounded-lg px-3 pt-3 pb-3 sm:px-4', className)} style={{ background: `color-mix(in oklab, ${colorVar(color)} 7%, var(--paper))`, '--viz-paper': `color-mix(in oklab, ${colorVar(color)} 7%, var(--paper))` } as CSSProperties}>
       <h3 className="font-sans text-base font-semibold">{label}</h3>
       {isNum(value) ? <p className="mt-1 text-[1.5rem] leading-tight sm:text-[1.875rem] font-semibold tracking-tight">{amount(value, unit, currency)}</p> : <p className="my-2"><NotAvailable reason={reason} className="text-base" /></p>}
       {change && isNum(value) ? <Change change={change} /> : null}

@@ -49,7 +49,7 @@ export default function PrivacyPage() {
       <h2>Children</h2>
       <p>The service is not for anyone under 18.</p>
       <h2>Cookies</h2>
-      <p>We use only cookies needed to sign you in and protect the account. Your theme choice is stored in your browser.</p>
+      <p>We use only cookies needed to sign you in and protect the account. One more remembers how you divided the screen between chat and board. Your theme choice is stored in your browser.</p>
       <p>Price charts come from TradingView. Nothing is sent to it until you press &ldquo;Show price chart&rdquo;. Then your browser connects to TradingView directly, so it sees your IP address and may set its own cookies.</p>
     </LegalPage>
   );

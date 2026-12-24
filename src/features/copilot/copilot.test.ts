@@ -4,7 +4,7 @@ import type { AllowanceView, Citation, CompanyView, MetricPoint, MetricSeries } 
 import { METRIC_BY_KEY } from '../../contracts/metrics.ts';
 import { canAfford, costText, exhaustedText } from './allowance.ts';
 import { answerToText, sourceNumbers, type AnswerMessage } from './answer-text.ts';
-import { alignQuotes, arrangeFacts } from './facts-table.ts';
+import { alignQuotes, arrangeFacts, splitFacts } from './facts-table.ts';
 import { createEventParser, readEvents } from './stream.ts';
 import { inSentence, lastTwoYears, suggestQuestions } from './suggestions.ts';
 import { reduceAsk, STOPPED_NOTE, type AskState } from './ask-state.ts';
@@ -80,9 +80,9 @@ test('the cost is stated before sending', () => {
   assert.equal(costText(allowance(14, 1), 'quick'), 'Uses 1 of your 14 left');
   assert.equal(costText(allowance(4, 0), 'deep'), 'None left');
   assert.equal(canAfford(allowance(4, 0), 'deep'), false);
-  assert.equal(exhaustedText(allowance(0, 1), 'quick'), 'You have no quick answers left. Your allowance resets on 1 Jan 2027. You can still ask for a deep memo.');
+  assert.equal(exhaustedText(allowance(0, 1), 'quick'), 'You have no quick answers left. Your allowance resets on 1 Jan 2027. You can still ask for a full report.');
   // A trial memo is not renewed each month, so no reset date is promised.
-  assert.equal(exhaustedText(allowance(0, 0), 'deep'), 'You have no deep memos left.');
+  assert.equal(exhaustedText(allowance(0, 0), 'deep'), 'You have no full reports left.');
 });
 
 const idle: AskState = { items: [], running: null, failed: null, conversationId: null };
@@ -130,4 +130,12 @@ test('a saved answer opens the words it shows, whatever part was stored with it'
   const stored: Citation = { type: 'passage', id: 'p1', filingId: 'f', filingTitle: 'Report', page: null, section: null, quote: 'Following any interruption to its business.', provenance };
   const [c] = alignQuotes({ sections: [{ title: 'From the filings', blocks: [{ text: 'Report: "An industrial accident could occur."', citationIds: ['p1'] }] }] }, [stored]);
   assert.ok(c.type === 'passage' && c.quote === 'An industrial accident could occur.');
+});
+
+test('figures wait behind one line when the board shows them, words from filings do not', () => {
+  const fact = { type: 'fact', id: 'f1' } as unknown as Citation, passage = { type: 'passage', id: 'p1' } as unknown as Citation;
+  const block = (text: string, ...citationIds: string[]) => ({ text, citationIds });
+  const { figures, words } = splitFacts({ sections: [{ title: 'A', blocks: [block('sales', 'f1'), block('quote', 'p1')] }, { title: 'B', blocks: [block('plain')] }] }, [fact, passage]);
+  assert.deepEqual(figures, [{ title: 'A', blocks: [block('sales', 'f1')] }]);
+  assert.deepEqual(words, [{ title: 'A', blocks: [block('quote', 'p1')] }, { title: 'B', blocks: [block('plain')] }]);
 });

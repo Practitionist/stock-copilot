@@ -7,32 +7,33 @@
 
 /*
  * Stand-ins while the web fonts load, scaled so a line takes the same room before and after: otherwise the page jumps.
- * Measured against Arial and Times New Roman. The Android ones (Roboto, Noto Serif) come from published font metrics.
+ * Measured against Arial. The Android ones (Roboto) come from published font metrics.
  */
 @font-face { font-family: 'Body stand-in'; font-weight: 400; src: local('Arial'), local('Liberation Sans'); size-adjust: 92.44%; ascent-override: 110.77%; descent-override: 43.27%; line-gap-override: 0%; }
 @font-face { font-family: 'Body stand-in'; font-weight: 500 700; src: local('Arial Bold'), local('Liberation Sans Bold'); size-adjust: 88.78%; ascent-override: 115.34%; descent-override: 45.06%; line-gap-override: 0%; }
 @font-face { font-family: 'Body stand-in Android'; font-weight: 400; src: local('Roboto'), local('Roboto Regular'); size-adjust: 92.65%; ascent-override: 110.52%; descent-override: 43.17%; line-gap-override: 0%; }
 @font-face { font-family: 'Body stand-in Android'; font-weight: 500 700; src: local('Roboto Bold'); size-adjust: 91.00%; ascent-override: 112.53%; descent-override: 43.96%; line-gap-override: 0%; }
-@font-face { font-family: 'Heading stand-in'; font-weight: 400 500; src: local('Times New Roman'), local('Liberation Serif'); size-adjust: 104.34%; ascent-override: 70.44%; descent-override: 25.40%; line-gap-override: 0%; }
-@font-face { font-family: 'Heading stand-in'; font-weight: 600 700; src: local('Times New Roman Bold'), local('Liberation Serif Bold'); size-adjust: 103.28%; ascent-override: 71.17%; descent-override: 25.66%; line-gap-override: 0%; }
-@font-face { font-family: 'Heading stand-in Android'; font-weight: 400 700; src: local('Noto Serif Bold'), local('Noto Serif'); size-adjust: 87.20%; ascent-override: 84.29%; descent-override: 30.39%; line-gap-override: 0%; }
+@font-face { font-family: 'Heading stand-in'; font-weight: 400 700; src: local('Arial Bold'), local('Liberation Sans Bold'); size-adjust: 99.57%; ascent-override: 98.42%; descent-override: 26.11%; line-gap-override: 0%; }
+@font-face { font-family: 'Heading stand-in Android'; font-weight: 400 700; src: local('Roboto Bold'); size-adjust: 102.06%; ascent-override: 96.02%; descent-override: 25.48%; line-gap-override: 0%; }
 
 /*
- * "Research notebook": cool white paper, fountain-pen ink-blue for actions, highlighter yellow ONLY for sources.
+ * A modern workspace: white, soft panels with quiet borders, and our charts as the colour. `pen` is the accent, a deep
+ * petrol. It is for actions and "you are here" only. No chart line, gain, loss or source mark uses it, so a petrol
+ * thing can always be pressed. Highlighter yellow (`marker`) is ONLY for sources.
  * Semantic names only in components (bg-paper, text-ink-soft...). No raw colours outside this file.
  */
 :root {
-  --paper: oklch(0.985 0.003 250);
+  --paper: oklch(1 0 0);
   --surface: oklch(1 0 0);
-  --sunken: oklch(0.962 0.006 250);
-  --rule: oklch(0.898 0.01 250);
-  --rule-strong: oklch(0.62 0.02 255);
-  --ink: oklch(0.235 0.025 262);
-  --ink-soft: oklch(0.43 0.025 260);
-  --ink-faint: oklch(0.51 0.022 258);
-  --pen: oklch(0.42 0.135 264);
-  --pen-hover: oklch(0.35 0.13 264);
-  --pen-wash: oklch(0.95 0.022 262);
+  --sunken: oklch(0.97 0.004 215);
+  --rule: oklch(0.915 0.006 220);
+  --rule-strong: oklch(0.63 0.014 225);
+  --ink: oklch(0.225 0.016 235);
+  --ink-soft: oklch(0.43 0.018 230);
+  --ink-faint: oklch(0.51 0.016 228);
+  --pen: oklch(0.42 0.073 215);
+  --pen-hover: oklch(0.35 0.06 216);
+  --pen-wash: oklch(0.95 0.02 208);
   --on-pen: oklch(0.99 0 0);
   --marker: oklch(0.93 0.13 98);
   --on-marker: oklch(0.27 0.045 80);
@@ -47,23 +48,23 @@
   --viz-seq-1: #e0ecfe; --viz-seq-2: #bfd5fd; --viz-seq-3: #94b8f8; --viz-seq-4: #6796ee; --viz-seq-5: #3269d6; --viz-seq-6: #2057c4; --viz-seq-7: #123d93;
   --viz-neg-3: #bc4d1a; --viz-neg-2: #ffb38b; --viz-neg-1: #ffe0ce; --viz-mid: #ebedef; --viz-pos-1: #d9eafe; --viz-pos-2: #9dc7fe; --viz-pos-3: #285cc2;
   --viz-on: #ffffff; --viz-tint: 24%; --viz-paper: var(--paper);
-  --viz-grid: oklch(0.915 0.008 250); --viz-axis: oklch(0.55 0.02 258); --viz-focus: oklch(0.945 0.012 255); --viz-mute: oklch(0.72 0.02 255);
-  --radius: 0.5rem;
+  --viz-grid: oklch(0.925 0.005 220); --viz-axis: oklch(0.55 0.015 228); --viz-focus: oklch(0.955 0.008 215); --viz-mute: oklch(0.72 0.014 225);
+  --radius: 0.625rem;
   color-scheme: light;
 }
 .dark {
-  --paper: oklch(0.185 0.018 262);
-  --surface: oklch(0.225 0.02 262);
-  --sunken: oklch(0.16 0.016 262);
-  --rule: oklch(0.32 0.02 262);
-  --rule-strong: oklch(0.6 0.02 258);
-  --ink: oklch(0.95 0.006 250);
-  --ink-soft: oklch(0.79 0.014 252);
-  --ink-faint: oklch(0.69 0.016 254);
-  --pen: oklch(0.76 0.105 262);
-  --pen-hover: oklch(0.83 0.08 262);
-  --pen-wash: oklch(0.29 0.05 264);
-  --on-pen: oklch(0.19 0.03 264);
+  --paper: oklch(0.18 0.008 235);
+  --surface: oklch(0.22 0.01 235);
+  --sunken: oklch(0.155 0.007 235);
+  --rule: oklch(0.31 0.012 232);
+  --rule-strong: oklch(0.6 0.014 228);
+  --ink: oklch(0.95 0.004 220);
+  --ink-soft: oklch(0.79 0.01 225);
+  --ink-faint: oklch(0.69 0.012 226);
+  --pen: oklch(0.77 0.082 206);
+  --pen-hover: oklch(0.83 0.07 204);
+  --pen-wash: oklch(0.29 0.038 212);
+  --on-pen: oklch(0.19 0.03 215);
   --marker: oklch(0.82 0.125 95);
   --on-marker: oklch(0.21 0.035 85);
   --up: oklch(0.79 0.13 158);
@@ -76,7 +77,7 @@
   --viz-seq-1: #1d2b44; --viz-seq-2: #253c67; --viz-seq-3: #2e5091; --viz-seq-4: #3a65b8; --viz-seq-5: #4f80dc; --viz-seq-6: #78a1ec; --viz-seq-7: #a8c5f9;
   --viz-neg-3: #f08e54; --viz-neg-2: #7e381b; --viz-neg-1: #472619; --viz-mid: #272a30; --viz-pos-1: #1f304f; --viz-pos-2: #294c91; --viz-pos-3: #7aaeef;
   --viz-on: #0a0d13; --viz-tint: 36%;
-  --viz-grid: oklch(0.3 0.018 262); --viz-axis: oklch(0.6 0.02 258); --viz-focus: oklch(0.265 0.025 262); --viz-mute: oklch(0.52 0.02 258);
+  --viz-grid: oklch(0.31 0.01 235); --viz-axis: oklch(0.6 0.014 228); --viz-focus: oklch(0.27 0.014 225); --viz-mute: oklch(0.52 0.014 228);
   color-scheme: dark;
 }
 @theme inline {
@@ -90,13 +91,13 @@
   --color-down: var(--down); --color-down-wash: var(--down-wash);
   --color-viz-1: var(--viz-1); --color-viz-2: var(--viz-2); --color-viz-3: var(--viz-3); --color-viz-4: var(--viz-4);
   --color-viz-5: var(--viz-5); --color-viz-6: var(--viz-6); --color-viz-7: var(--viz-7); --color-viz-grid: var(--viz-grid); --color-viz-mute: var(--viz-mute);
-  --font-sans: var(--font-body), 'Body stand-in Android', system-ui, sans-serif; --font-display: var(--font-heading), 'Heading stand-in Android', Georgia, serif;
-  --radius-sm: calc(var(--radius) - 3px); --radius-md: var(--radius); --radius-lg: calc(var(--radius) + 4px);
+  --font-sans: var(--font-body), 'Body stand-in Android', system-ui, sans-serif; --font-display: var(--font-heading), 'Heading stand-in Android', system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 3px); --radius-md: var(--radius); --radius-lg: calc(var(--radius) + 4px); --radius-xl: calc(var(--radius) + 8px);
 }
 @layer base {
   * { @apply border-rule; }
   body { @apply bg-paper text-ink font-sans antialiased; line-height: 1.5; }
-  h1, h2, h3, h4 { font-family: var(--font-heading), 'Heading stand-in Android', Georgia, serif; font-weight: 600; line-height: 1.2; text-wrap: balance; }
+  h1, h2, h3, h4 { font-family: var(--font-heading), 'Heading stand-in Android', system-ui, sans-serif; font-weight: 600; line-height: 1.25; letter-spacing: -0.012em; text-wrap: balance; }
   input, select, textarea { font: inherit; }
   :focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
   .tabular { font-variant-numeric: tabular-nums; }
@@ -113,6 +114,17 @@
   @media print { *, ::before, ::after { print-color-adjust: exact; } }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 }
+
+/* A soft panel. Whatever is inside, sticky table cells and the rings around chart marks included, takes its colour. */
+@layer components {
+  .panel { --paper: var(--surface); --viz-paper: var(--surface); background: var(--surface); border: 1px solid var(--rule); border-radius: calc(var(--radius) + 4px); }
+  /* A block the copilot just added or changed: it comes in softly, and its edge stays in the accent for a moment. */
+  .mark-first { animation: block-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .mark-new { animation: block-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both, block-edge 5s ease-out both; }
+  .mark-changed { animation: block-edge 5s ease-out both; }
+}
+@keyframes block-in { from { opacity: 0; translate: 0 10px; } }
+@keyframes block-edge { from, 60% { border-color: var(--pen); box-shadow: 0 0 0 1px var(--pen); } }
 
 /* Long-form reading: legal pages and methodology. */
 @layer components {

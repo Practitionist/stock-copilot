@@ -19,7 +19,7 @@ export function AllowanceForm({ customerId }: { customerId: string }) {
   }, 'Allowance changed');
   return (
     <form method="post" onSubmit={submit} onChange={() => setKey(crypto.randomUUID())} className="flex max-w-md flex-col gap-3">
-      <Field label="What"><Select name="unit" options={[{ value: 'QUICK', label: 'Quick answers' }, { value: 'DEEP', label: 'Deep memos' }]} /></Field>
+      <Field label="What"><Select name="unit" options={[{ value: 'QUICK', label: 'Quick answers' }, { value: 'DEEP', label: 'Full reports' }]} /></Field>
       <Field label="Change" hint="A number to add, or a minus number to take away." required><Input name="delta" type="number" step="1" min={-10000} max={10000} className="tabular" /></Field>
       <Field label="Reason" hint="Recorded in the audit log. At least 5 characters." required><Input name="reason" minLength={5} maxLength={500} /></Field>
       <ErrorText>{admin.error}</ErrorText>

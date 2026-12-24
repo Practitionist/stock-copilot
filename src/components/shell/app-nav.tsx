@@ -1,21 +1,22 @@
 'use client';
-import { ChevronDown, Menu as MenuIcon } from 'lucide-react';
+import { Popover } from '@base-ui/react/popover';
+import { Ellipsis } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { Sheet } from '@/components/ui/sheet';
+import { popupBase, popupMotion } from '@/components/ui/styles';
 import { cn } from '@/lib/utils';
 import { NavLink } from './nav-link';
 import { MORE_NAV, PHONE_NAV, PRIMARY_NAV, type NavItem } from './nav-items';
 
-const ROW = 'flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-soft hover:bg-sunken hover:text-ink';
-const ON = '!bg-pen-wash font-semibold !text-ink';
+const inside = (path: string, items: readonly NavItem[]) => items.some((i) => path === i.href || path.startsWith(`${i.href}/`));
 
 /** `unread` is the inbox count, drawn by AppShell once it is known. The links do not wait for it. */
-function Row({ item, unread, onClick }: { item: NavItem; unread?: ReactNode; onClick?: () => void }) {
+function Row({ item, unread, onClick }: { item: NavItem; unread: ReactNode; onClick: () => void }) {
   const Icon = item.icon;
   return (
     <li>
-      <NavLink href={item.href} exact={item.href === '/settings'} className={ROW} activeClassName={ON} onClick={onClick}>
+      <NavLink href={item.href} exact={item.href === '/settings'} onClick={onClick} className="flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-soft hover:bg-sunken hover:text-ink sm:min-h-10" activeClassName="!bg-pen-wash font-semibold !text-ink">
         <Icon aria-hidden className="size-4.5 shrink-0" />{item.label}
         {item.href === '/inbox' ? unread : null}
       </NavLink>
@@ -23,33 +24,41 @@ function Row({ item, unread, onClick }: { item: NavItem; unread?: ReactNode; onC
   );
 }
 
-export function SideNav({ unread }: { unread: ReactNode }) {
+const RAIL = 'relative flex min-h-15 w-full flex-col items-center justify-center gap-1 rounded-lg text-[13px] leading-4 text-ink-soft hover:bg-sunken hover:text-ink';
+const RAIL_ON = '!bg-pen-wash font-semibold !text-pen';
+
+/** A slim column of icons, each with its name: an icon alone has to be learned. */
+export function SideNav({ unread, unreadDot }: { unread: ReactNode; unreadDot: ReactNode }) {
   const path = usePathname();
-  const inMore = MORE_NAV.some((i) => path === i.href || path.startsWith(`${i.href}/`));
-  const [open, setOpen] = useState(inMore);
+  const [open, setOpen] = useState(false);
   return (
-    <nav aria-label="Main" className="px-2 py-3 text-[15px]">
-      <ul className="space-y-0.5">
-        {PRIMARY_NAV.map((i) => <Row key={i.href} item={i} unread={unread} />)}
+    <nav aria-label="Main">
+      <ul className="space-y-1">
+        {PRIMARY_NAV.map(({ href, label, icon: Icon }) => <li key={href}><NavLink href={href} className={RAIL} activeClassName={RAIL_ON}><Icon aria-hidden className="size-5" />{label}</NavLink></li>)}
         <li>
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn(ROW, 'w-full')}>
-            <ChevronDown aria-hidden className={cn('size-4.5 transition-transform', open && 'rotate-180')} />More
-          </button>
-          {open ? <ul className="space-y-0.5">{MORE_NAV.map((i) => <Row key={i.href} item={i} />)}</ul> : null}
+          <Popover.Root open={open} onOpenChange={setOpen}>
+            <Popover.Trigger className={cn(RAIL, inside(path, MORE_NAV) && RAIL_ON, open && 'bg-sunken')}><Ellipsis aria-hidden className="size-5" />More{unreadDot}</Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner side="right" align="start" sideOffset={8} collisionPadding={12} className="z-50">
+                <Popover.Popup className={cn(popupBase, popupMotion, 'w-60 p-1.5')} aria-label="More">
+                  <ul>{MORE_NAV.map((i) => <Row key={i.href} item={i} unread={unread} onClick={() => setOpen(false)} />)}</ul>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
         </li>
       </ul>
     </nav>
   );
 }
 
-const TAB = 'relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 border-t-2 border-transparent text-[13px] text-ink-soft';
-const TAB_ON = '!border-pen font-semibold !text-ink';
+const TAB = 'relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-[13px] text-ink-soft';
+const TAB_ON = 'font-semibold !text-pen';
 
 export function BottomNav({ unread, unreadDot }: { unread: ReactNode; unreadDot: ReactNode }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const rest = [...PRIMARY_NAV.slice(PHONE_NAV.length), ...MORE_NAV];
-  const inMore = rest.some((i) => path === i.href || path.startsWith(`${i.href}/`));
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden short:static">
       <ul className="grid grid-cols-5">
@@ -61,14 +70,9 @@ export function BottomNav({ unread, unreadDot }: { unread: ReactNode; unreadDot:
         <li>
           <Sheet
             side="bottom" title="More" open={open} onOpenChange={setOpen}
-            trigger={
-              <button type="button" className={cn(TAB, inMore && TAB_ON)}>
-                <MenuIcon aria-hidden className="size-5" />More
-                {unreadDot}
-              </button>
-            }
+            trigger={<button type="button" className={cn(TAB, inside(path, rest) && TAB_ON)}><Ellipsis aria-hidden className="size-5" />More{unreadDot}</button>}
           >
-            <ul className="space-y-0.5">{rest.map((i) => <Row key={i.href} item={i} unread={unread} onClick={() => setOpen(false)} />)}</ul>
+            <nav aria-label="More"><ul>{rest.map((i) => <Row key={i.href} item={i} unread={unread} onClick={() => setOpen(false)} />)}</ul></nav>
           </Sheet>
         </li>
       </ul>

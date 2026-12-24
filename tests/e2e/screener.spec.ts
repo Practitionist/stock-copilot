@@ -69,7 +69,7 @@ test('an amount keeps its size through every market change, and the explanation 
 test('Enter opens the first match, even before the list has arrived', async ({ page }) => {
   test.slow();
   await signUp(page);
-  await page.goto('/home', { waitUntil: 'networkidle' });
+  await page.goto('/boards', { waitUntil: 'networkidle' });
   await page.route('**/api/search*', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
   await page.getByRole('combobox', { name: 'Search companies' }).fill('jp morgan');
   await page.keyboard.press('Enter');

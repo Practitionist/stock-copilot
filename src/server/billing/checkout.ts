@@ -64,7 +64,7 @@ async function remoteSubscription(userId: string, payment: Payment, quote: Quote
 async function quoteTopup(tx: Tx, packId: string): Promise<Quote> {
   const pack = await tx.topupPack.findFirst({ where: { id: packId, active: true } });
   if (!pack) throw new AppError('NOT_FOUND', 'That top-up is no longer available.');
-  if (pack.unit === 'DEEP' && !policy().canChargeForDeepMemo) throw new AppError('REGULATORY_GATE', 'Deep memo top-ups are not on sale yet.');
+  if (pack.unit === 'DEEP' && !policy().canChargeForDeepMemo) throw new AppError('REGULATORY_GATE', 'Full report top-ups are not on sale yet.');
   return { refId: pack.id, amountMinor: pack.amountMinor, currency: pack.currency, razorpayPlanId: null, planId: null };
 }
 

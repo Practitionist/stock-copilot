@@ -68,6 +68,7 @@ Drawn by the server in percentages and pixels, so they are right on first paint 
 - Pass gaps as `null` with a reason. Never drop a missing period, and never pass zero for it.
 - Format amounts with the accounts' currency. `fromMetrics` returns it; it can differ from the share's.
 - Made-up figures need `example`.
+- Panels: `className="panel"` gives the surface, border and corners, and tells sticky cells and chart rings their background.
 - A chart on a background other than paper: set `--viz-paper` on a parent to that colour, so rings and gaps match.
 - `periods`, `series`, `unit`, `currency` are shared by `seriesTable`, `BarSeries` and `LineArea`, so spread one object into both.
 
@@ -89,7 +90,7 @@ const c = fromMetrics({ series: company.metrics, keys: ['revenue', 'net_income']
 ### Components
 
 - `chart-frame`: `ChartFrame {title, subtitle?, table, source, example?, note?, empty?: reason, headingLevel?=3, hideTitle?, children}` (Chart/Table switch, CSV of the table, empty state), `ChartFrameSkeleton {height?, label?}`, `DataTable {table}`
-- `bar-series`: `BarSeries {label, periods, series, unit, currency?, mode?: grouped|stacked, height?}`
+- `bar-series`: `BarSeries {label, periods, series, unit, currency?, mode?: grouped|stacked, height?, include?}`
 - `line-area`: `LineArea {label, periods, series (1 to 4), unit, currency?, height?, area?, limit?: {value, holds: 'above'|'below', strict?, label?}}` (`strict`: exactly on the limit breaks it)
 - `limit-chart` **client**: `LimitChart {label, periods, series (one), unit, initial: limit, min, max, step?, onLimitChange?, value?, statusOf?, words?, summary?=true, currency?, height?}` (drag or arrow keys; says Intact or Broken for the latest period and lists the periods that broke). From a client component: `value` keeps the limit in the parent, `statusOf` applies the parent's own rule, `words` replaces "above"
 - `combo`: `Combo {label, periods, bars, line, unit, lineUnit?, currency?, height?}` (a different `lineUnit` gives the line its own strip)
@@ -117,6 +118,7 @@ const c = fromMetrics({ series: company.metrics, keys: ['revenue', 'net_income']
 - `public-shell`: `PublicShell {user?, registrationNumber?, children}`. A page that contains an element with `data-wide` gets a wider frame, header and footer included
 - `page-header`: `PageHeader {title, description?, actions?}`
 - `company-search` **client**: `CompanySearch {onSelect?(instrument), name?, label?, hideLabel?, placeholder?, defaultValue?}`; `companyHref({exchange,symbol})` (client module). Calls `GET /api/search?q=`, accepting `InstrumentRef[]` or `{results|items|instruments}`.
+- A screen that holds an element with `data-workspace` gets the room of the top bar: `start` (question box) or `conversation` (whole window)
 - `nav-link` **client**: `NavLink {href, exact?, activeClassName?}`
 - `theme-toggle`, `skip-link`, `theme-provider`, `use-hydrated` (`useHydrated()`)
 - `use-early-input` **client**: `useEarlyInput()` returns a ref for a form whose fields keep their value in state, so what was typed, chosen or ticked before the script arrived is not lost. Uncontrolled forms read with `FormData` do not need it.

@@ -2,7 +2,7 @@ import { getSessionCookie } from 'better-auth/cookies';
 import { NextResponse, type NextRequest } from 'next/server';
 import { contentSecurityPolicy } from './server/csp';
 
-const PRIVATE = /^\/(?:welcome|home|ask|theses|screener|compare|watchlists|portfolio|inbox|documents|billing|settings|admin)(?:\/|$)/;
+const PRIVATE = /^\/(?:welcome|home|ask|boards|theses|screener|compare|watchlists|portfolio|inbox|documents|billing|settings|admin)(?:\/|$)/;
 
 /**
  * Two things for every page: the content security policy with a fresh nonce, which Next puts on its own scripts, and

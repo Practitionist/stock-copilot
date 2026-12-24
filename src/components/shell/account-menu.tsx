@@ -6,7 +6,7 @@ import { useToast } from '@/components/ui/toast';
 import type { SessionUser } from '@/contracts';
 import { authClient } from '@/lib/auth-client';
 
-export function AccountMenu({ user }: { user: SessionUser }) {
+export function AccountMenu({ user, side }: { user: SessionUser; side?: 'bottom' | 'right' }) {
   const router = useRouter();
   const toast = useToast();
   const { theme, setTheme } = useTheme();
@@ -31,7 +31,7 @@ export function AccountMenu({ user }: { user: SessionUser }) {
   ];
   return (
     <DropdownMenu
-      items={items} triggerLabel={`Account menu for ${user.name || user.email}`}
+      items={items} side={side} triggerLabel={`Account menu for ${user.name || user.email}`}
       triggerClassName="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-rule-strong font-semibold uppercase hover:bg-sunken sm:size-9"
       trigger={(user.name || user.email).trim().charAt(0)}
     />

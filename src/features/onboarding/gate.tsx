@@ -8,7 +8,7 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   const query = useSearchParams().toString();
   if (path !== '/welcome') {
     const wanted = path + (query ? `?${query}` : '');
-    redirect(path === '/home' ? '/welcome' : `/welcome?next=${encodeURIComponent(wanted)}`);
+    redirect(path === '/ask' && !query ? '/welcome' : `/welcome?next=${encodeURIComponent(wanted)}`);
   }
   return children;
 }

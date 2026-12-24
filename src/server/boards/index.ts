@@ -11,6 +11,7 @@ import { quotesOfRun } from './quotes';
 import { resolveBoard } from './resolve';
 import { commitChange, deleteBoard, insertBoard, loadBoard, moveTo, requestDone, type BoardRecord } from './store';
 
+export { boardPreviews, type BoardPreview } from './previews';
 export { listBoards } from './store';
 const missing = () => new AppError('NOT_FOUND', 'We could not find that board.');
 const conflict = (version: number) => new AppError('CONFLICT', 'The board changed in the meantime. Load it again and repeat your change.', { version });

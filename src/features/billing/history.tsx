@@ -5,7 +5,7 @@ import type { UsageRow } from '@/contracts';
 import { formatDate, formatDateTime, formatMinor, formatNumber } from '@/lib/format';
 import type { PaymentView } from '@/server/billing/catalogue';
 
-const UNIT = { QUICK: 'quick', DEEP: 'deep memo' } as const;
+const UNIT = { QUICK: 'quick', DEEP: 'full report' } as const;
 
 export function UsageHistory({ rows }: { rows: UsageRow[] }) {
   if (rows.length === 0) return <EmptyState title="Nothing used yet" headingLevel={3}>Each answer you ask for is listed here.</EmptyState>;

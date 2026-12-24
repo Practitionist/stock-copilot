@@ -149,7 +149,7 @@ describe('spend that the provider never reported', () => {
   });
 });
 
-describe('deep memos', () => {
+describe('full reports', () => {
   const plan: Reply = { json: { tasks: [{ title: 'Numbers', question: 'What happened to ROCE?' }, { title: 'Filings', question: 'What does the report say?' }] } };
   const route = (worker: (prompt: string) => Reply, writer: Reply) => (_: number, prompt: string): Reply => {
     if (/Plan a research memo/.test(prompt)) return plan;

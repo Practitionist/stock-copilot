@@ -1,5 +1,5 @@
 /** Only same-origin paths survive, so a crafted link cannot send someone to another site after sign-in. Pure: safe in the browser. */
-export function safeCallbackUrl(value: string | null | undefined, fallback = '/home'): string {
+export function safeCallbackUrl(value: string | null | undefined, fallback = '/ask'): string {
   if (!value || !value.startsWith('/') || /[\\\u0000-\u001f]/.test(value)) return fallback;
   const base = 'http://internal.invalid';
   try {

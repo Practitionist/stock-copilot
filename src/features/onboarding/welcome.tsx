@@ -25,6 +25,8 @@ export interface WelcomeProps {
   company: InstrumentRef | null;
   canUpload: boolean;
 }
+/** A full load on purpose: the frame around the page changes once setting up is over. */
+const START = '/ask';
 const TITLES = { 1: 'Before you start', 2: 'Make it fit you', 3: 'Add a company you own or follow' } as const;
 
 export function Welcome(props: WelcomeProps) {
@@ -200,7 +202,7 @@ function FirstCompany({ starters, market, onChoose }: { starters: InstrumentRef[
       <p className="text-ink-soft">One is enough to start. You can add more later.</p>
       <CompanySearch hideLabel={false} label="Company name or symbol" placeholder={market === 'IN' ? 'For example, Titan' : 'For example, Apple'} onSelect={onChoose} />
       {starters.length > 0 ? <Starters title="Or start with one we hold figures for" starters={starters} onChoose={onChoose} /> : null}
-      <a href="/home" className={buttonClasses('quiet')}>Skip for now</a>
+      <a href={START} className={buttonClasses('quiet')}>Skip for now</a>
     </div>
   );
 }

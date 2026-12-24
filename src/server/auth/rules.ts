@@ -7,7 +7,7 @@ export const parseRole = (value: unknown): Role => (roles as readonly unknown[])
 /** Staff powers exist only while two-factor is on. Until then the account acts as an investor everywhere. */
 export const effectiveRole = (role: Role, twoFactorEnabled: boolean): Role => (isStaff(role) && !twoFactorEnabled ? 'investor' : role);
 
-export const homeFor = (role: Role) => ({ investor: '/home', business_admin: '/admin', staff_engineer: '/admin/system' })[role];
+export const homeFor = (role: Role) => ({ investor: '/ask', business_admin: '/admin', staff_engineer: '/admin/system' })[role];
 
 /** Paths where a second factor has been, or is about to be, checked. */
 const TWO_FACTOR_SAFE = ['/sign-in/email', '/sign-up/email', '/change-password'];

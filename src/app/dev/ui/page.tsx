@@ -56,7 +56,7 @@ export default function ComponentsPage() {
           <Field label="Why did you buy?" optional><Textarea name="why" rows={3} /></Field>
         </div>
         <Checkbox name="c" label="Include my portfolio" description="Holdings are sent to the AI only for this question." />
-        <RadioGroup name="depth" legend="Answer depth" defaultValue="quick" options={[{ value: 'quick', label: 'Quick answer' }, { value: 'deep', label: 'Deep memo', description: 'Takes a few minutes.' }]} />
+        <RadioGroup name="depth" legend="Answer depth" defaultValue="quick" options={[{ value: 'quick', label: 'Quick answer' }, { value: 'deep', label: 'Full report', description: 'Takes a few minutes.' }]} />
         <Switch name="digest" label="Weekly digest" description="Email is not switched on yet." />
       </Block>
       <Block title="Overlays, tabs, search"><ClientDemos /></Block>

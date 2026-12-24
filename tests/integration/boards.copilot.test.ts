@@ -105,6 +105,11 @@ describe('a question without a model', () => {
     assert.equal((r.message as Answered).board?.version, board.version);
     assert.deepEqual(await debits(r.runId), {});
   });
+  it('is about the company that was picked and the one that was typed', async () => {
+    const p = await investor();
+    const r = await plain(p, 'Compare it with Example Bank', { instrumentIds: ['NSE:EXAMPLE'] });
+    assert.deepEqual((await boardOf(p, r.conversationId)).board.companyIds, ['NSE:EXAMPLE', 'NSE:EXBANK']);
+  });
   it('follows plain orders without a model and without using the allowance, also when there is a key', async () => {
     const p = await investor();
     const { conversationId } = await plain(p, 'Why did ROCE fall?');

@@ -4,6 +4,7 @@ import { instrumentSelect, toInstrument } from '@/features/company/queries';
 import { aiService, getConversation, listConversations } from '@/server/ai';
 import { billingService } from '@/server/billing';
 import { db } from '@/server/db';
+import { incomingFolder, uploadMode } from '@/server/filings/upload-mode';
 import { hasConsent } from '@/server/privacy';
 import type { AskScreenProps } from './ask-screen';
 
@@ -15,9 +16,10 @@ export async function instrumentsById(ids: readonly string[]): Promise<Instrumen
 }
 
 /** Everything the question box needs that does not depend on the conversation. */
-export async function askContext(userId: string): Promise<Pick<AskScreenProps, 'allowance' | 'ai' | 'aiConsent' | 'hasPortfolio' | 'uploadedFor' | 'plainWords'>> {
+export async function askContext(userId: string): Promise<Pick<AskScreenProps, 'allowance' | 'ai' | 'aiConsent' | 'hasPortfolio' | 'uploadedFor' | 'uploads' | 'plainWords'>> {
   const [allowance, aiConsent, holdings, uploads, preference] = await Promise.all([billingService.getAllowance(userId), hasConsent(userId, 'AI_PROCESSING'), db.holding.count({ where: { portfolio: { userId } }, take: 1 }), db.filing.findMany({ where: { ownerUserId: userId, status: 'INDEXED', instrumentId: { not: null } }, select: { instrumentId: true }, distinct: ['instrumentId'] }), db.userPreference.findUnique({ where: { userId }, select: { explainLevel: true } })]);
-  return { allowance, ai: aiService.status(), aiConsent, hasPortfolio: holdings > 0, uploadedFor: uploads.flatMap((u) => u.instrumentId ?? []), plainWords: preference?.explainLevel !== 'DETAILED' };
+  const { mode, available, maxBytes } = uploadMode();
+  return { uploads: available ? { mode, available, maxBytes, pathPrefix: incomingFolder(userId) } : null, allowance, ai: aiService.status(), aiConsent, hasPortfolio: holdings > 0, uploadedFor: uploads.flatMap((u) => u.instrumentId ?? []), plainWords: preference?.explainLevel !== 'DETAILED' };
 }
 
 /** As long as a run may take before it counts as lost, with a little room. */

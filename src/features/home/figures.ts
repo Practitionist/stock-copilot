@@ -54,7 +54,3 @@ export function reasonFigures(claim: CheckedReason, metrics: readonly MetricSeri
   const above = claim.operator === 'GTE' || claim.operator === 'GT';
   return { periods: c.periods, series: { ...series, color: 1 }, unit: definition.unit, currency: c.currency, source: c.source, label: definition.label, limit: { value: claim.threshold, holds: above ? 'above' : 'below', strict: claim.operator === 'GT' || claim.operator === 'LT', label: 'Your limit' } };
 }
-
-/** The reason that changed a thesis and can be drawn: a broken one first, then a weakening one. */
-export const chartableCause = <T extends CheckedReason & { status: ClaimView['status'] }>(claims: readonly T[]): T | null =>
-  claims.find((c) => c.status === 'BROKEN' && c.kind === 'METRIC') ?? claims.find((c) => c.status === 'WEAKENING' && c.kind === 'METRIC') ?? null;

@@ -10,7 +10,7 @@ import { NAME_MAX, NAME_TOO_LONG } from '@/server/auth/rules';
 import { AuthForm, authErrorText, leaveFor, useAuthSubmit } from './form-parts';
 
 /** Everyone new sets up first. Where they were heading is carried along and opened afterwards. */
-const welcomeFor = (callbackURL: string) => (callbackURL === '/home' || callbackURL.startsWith('/welcome') ? '/welcome' : `/welcome?next=${encodeURIComponent(callbackURL)}`);
+const welcomeFor = (callbackURL: string) => (callbackURL === '/ask' || callbackURL.startsWith('/welcome') ? '/welcome' : `/welcome?next=${encodeURIComponent(callbackURL)}`);
 
 export function SignupForm({ callbackURL, emailVerification }: { callbackURL: string; emailVerification: boolean }) {
   const [sentTo, setSentTo] = useState<string | null>(null);

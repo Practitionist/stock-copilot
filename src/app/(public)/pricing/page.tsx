@@ -25,7 +25,7 @@ export default async function PricingPage() {
   return (
     <>
       <h1 className="text-4xl">Plans and pricing</h1>
-      <p className="mt-3 max-w-2xl text-ink-soft">Start free. A quick answer looks up facts and filings for one question. A deep memo is a longer report that reads several documents. A thesis is your written reason for following a company, which we check against new filings.</p>
+      <p className="mt-3 max-w-2xl text-ink-soft">Start free. A quick answer looks up facts and filings for one question. A full report is a longer report that reads several documents. A thesis is your written reason for following a company, which we check against new filings.</p>
       {trial ? (
         <div role="note" className="mt-5 max-w-2xl border-l-4 border-warn bg-warn-wash py-2 pr-3 pl-3">
           <p className="font-semibold">These are test prices</p>
@@ -54,7 +54,7 @@ export default async function PricingPage() {
               {topups.map((p) => (
                 <Tr key={p.id}>
                   <Th scope="row">{p.name}</Th>
-                  <Td numeric label="Adds">{formatNumber(p.quantity)} {p.unit === 'DEEP' ? 'deep memos' : 'quick answers'}</Td>
+                  <Td numeric label="Adds">{formatNumber(p.quantity)} {p.unit === 'DEEP' ? 'full reports' : 'quick answers'}</Td>
                   <Td numeric label="Valid for">{formatNumber(p.validDays)} days</Td>
                   <Td numeric label="Price">{formatMinor(p.amountMinor, p.currency)}</Td>
                 </Tr>

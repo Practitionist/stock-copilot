@@ -64,6 +64,11 @@ const declineMessage = (g: Extract<GateDecision, { action: 'DECLINE' }>): Messag
   type: 'answer', outcome: 'DECLINED', charged: false, modelLabel: null, disclosure: FACTS_DISCLOSURE, citations: [],
   answer: answerSchema.parse({ headline: g.headline, headlineCitationIds: [], sections: [], gaps: g.help, followUps: g.followUps }),
 });
+/** Picked, and named in the words: "@Infosys compared with Wipro" is about both. */
+async function companiesAsked(picked: InstrumentRef[], question: string, deps: Pick<AiDeps, 'market'>): Promise<InstrumentRef[]> {
+  const named = await companiesInQuestion(question, deps.market);
+  return [...picked, ...named.filter((n) => !picked.some((p) => p.id === n.id))].slice(0, 5);
+}
 const toMessage = (o: CopilotOutcome, charged: boolean, desk: BoardDesk): MessageContent => ({
   ...(desk.change ? { board: desk.change } : {}),
   type: 'answer', answer: o.answer, citations: o.citations, outcome: o.outcome, charged,
@@ -200,7 +205,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       let outcome: CopilotOutcome;
       if (blocked) {
         send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });
-        const named = instruments.length ? instruments : await companiesInQuestion(request.question, deps.market);
+        const named = await companiesAsked(instruments, request.question, deps);
         // A follow-up that names no company is about the ones on the board.
         outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
         outcome = await drawWithoutAi(named, outcome, board, request.question);
@@ -208,7 +213,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         await billingService.debitForRun({ userId, runId, depth: request.depth });
         outcome = await runCopilot(copilot, deps);
         // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(instruments.length ? instruments : await companiesInQuestion(request.question, deps.market), outcome, board, request.question);
+        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(await companiesAsked(instruments, request.question, deps), outcome, board, request.question);
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };

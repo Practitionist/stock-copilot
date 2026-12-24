@@ -6,6 +6,7 @@ import { clearMarket, makeFiling, makeInstrument, makeMetric, statementItems } f
 import { BOARD_LIMITS, type BoardOperationInput, type ResolvedBlock, type ResolvedBoard } from '@/contracts';
 import { db } from '@/server/db';
 import { filingService } from '@/server/filings';
+import { boardPreviews } from '@/server/boards';
 import { resolveBoard } from '@/server/boards/resolve';
 import { commitChange, insertBoard, loadBoard } from '@/server/boards/store';
 import { contentOf } from '@/lib/board/reduce';
@@ -108,6 +109,16 @@ describe('filling a board', () => {
     for (const block of b.blocks) assert.match(block.reason ?? JSON.stringify((block.data as Data<'tiles'>).tiles.map((t) => t.reason)), /do not have the accounts/);
     const q = asBoard(await change(p, await create(p, ['NSE:DOL']), { op: 'setSpan', span: { periodType: 'QUARTER', count: 8 } }, line(['operating_margin'])));
     assert.match(q.blocks[0].reason ?? '', /We hold no quarterly figures/);
+  });
+  it('draws the first chart of a board in small, from the same figures, for its owner only', async () => {
+    const owner = await signUp('preview');
+    const b = asBoard(await change(owner, await create(owner), line(['operating_margin'])));
+    const [mine, ...rest] = await boardPreviews(owner.id, 5);
+    assert.equal(rest.length, 0);
+    assert.deepEqual([mine.id, mine.conversationId, mine.blockCount], [b.id, b.conversationId, 1]);
+    assert.equal(mine.picture?.label, 'Operating margin (EBIT)');
+    assert.deepEqual(mine.picture?.lines.map((l) => [l.name, l.color, l.values]), [['Dollar Tech', 1, [23, 22, 21, 20]], ['Rupee Mills', 2, [10.75, null, 10.25, 10]]]);
+    assert.deepEqual(await boardPreviews((await signUp('stranger')).id, 5), []);
   });
   it('runs a screen through the screener', async () => {
     const b = asBoard(await change(p, await create(p, []), add({ type: 'screen', limit: 5, view: 'list', query: { country: 'ALL', sectors: [], filters: [{ metricKey: 'operating_margin', operator: 'GTE', value: 20 }] } })));

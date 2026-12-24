@@ -23,7 +23,7 @@ const generalOnly = METRICS.filter((m) => !(m.appliesTo as readonly string[]).in
 const lenderOnly = METRICS.filter((m) => m.group === 'lender');
 
 const SECTIONS = [['worked', 'Formulas worked through'], ['lenders', 'Banks and lenders'], ['checked', 'How answers are checked'], ['limits', 'Known limits'], ['every', 'Every figure']] as const;
-const H2 = 'mt-14 scroll-mt-24 border-t-2 border-ink pt-3 text-2xl';
+const H2 = 'mt-14 scroll-mt-24 border-t border-rule pt-8 text-2xl';
 
 export default async function MethodologyPage() {
   const { general, lender, covered } = await loadExamples();

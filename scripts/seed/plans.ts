@@ -28,7 +28,7 @@ const TEST_CATALOGUE: Catalogue = {
   ],
   packs: [
     { id: 'quick-100', name: '100 quick answers', unit: 'QUICK', quantity: 100, ...inr(33), validDays: 365 },
-    { id: 'deep-5', name: '5 deep memos', unit: 'DEEP', quantity: 5, ...inr(44), validDays: 365 },
+    { id: 'deep-5', name: '5 full reports', unit: 'DEEP', quantity: 5, ...inr(44), validDays: 365 },
   ],
 };
 

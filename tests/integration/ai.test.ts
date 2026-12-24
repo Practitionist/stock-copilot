@@ -271,7 +271,7 @@ describe('budgets that hold', () => {
       assert.deepEqual(await checkBudget(payer.id, undefined, RESERVE_MICRO_USD.deep), { ok: true });
     } finally { await db.aiRun.updateMany({ where: { id: { in: open.map((o) => o.id) } }, data: { status: 'FAILED' } }); }
   });
-  it('limits free deep memos per network address, but not reconnects or paying users', async () => {
+  it('limits free full reports per network address, but not reconnects or paying users', async () => {
     const from = (p: Person, body: unknown) => p.browser.request('/api/copilot', 'POST', body, { 'x-forwarded-for': address });
     const address = `203.0.113.${Math.floor(Math.random() * 250)}-${Date.now()}`;
     const people = await Promise.all(Array.from({ length: 4 }, () => investor()));

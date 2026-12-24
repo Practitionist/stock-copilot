@@ -61,3 +61,6 @@ export async function signUpStaff(page: Page, role: 'business_admin' | 'staff_en
   await post(page, '/api/auth/two-factor/verify-totp', { code: totp(totpURI) });
   return person;
 }
+
+/** Waits until nothing moves. Text that is still fading in has too little contrast for a moment. */
+export const still = (page: Page) => page.evaluate(async () => { await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))); });

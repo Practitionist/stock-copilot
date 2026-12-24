@@ -21,7 +21,7 @@ export function AllowancePanel({ allowance, planName }: { allowance: AllowanceVi
       </p>
       <dl className="mt-2">
         <Meter label="Quick answers" {...allowance.quick} />
-        <Meter label="Deep memos" {...allowance.deep} />
+        <Meter label="Full reports" {...allowance.deep} />
         <Meter label="Theses you can still add" remaining={Math.max(0, allowance.theses.limit - allowance.theses.used)} total={allowance.theses.limit} />
       </dl>
       <p className="mt-2 text-sm text-ink-soft">

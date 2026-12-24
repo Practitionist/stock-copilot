@@ -108,8 +108,11 @@ export function LineArea(props: LineAreaProps) {
   // The limit's name goes to the end where the line is further away from it.
   const away = (vs: readonly (number | null)[]) => Math.min(999, ...vs.filter(isNum).map((v) => Math.abs(scale.y(v) - limitY)));
   const nameRight = limit != null && away(series[0]?.values.slice(-3) ?? []) > away(series[0]?.values.slice(0, 3) ?? []);
+  // Companies report in different months. Until everyone has, the readout rests on the last period they share.
+  const shared = series.length > 1 ? periods.findLastIndex((_, i) => series.every((s) => isNum(s.values[i]))) : -1;
+  const rest = shared < 0 || shared === count - 1 ? {} : { idle: shared, idleWord: 'latest for all' };
   return (
-    <Explore label={label} height={height} highlight="line" above={caption ? 28 : 8}
+    <Explore label={label} height={height} highlight="line" above={caption ? 28 : 8} {...rest}
       keys={[...series.map((s, i) => ({ name: s.name, color: seriesColor(s, i), shape: 'line' as const })), ...(limit ? [{ name: 'Against the limit' }] : [])]}
       rows={periods.map((p, i) => ({
         label: p.label,

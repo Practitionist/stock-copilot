@@ -1,14 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { ownAddress } from './privacy.support';
+import { ownAddress, still } from './privacy.support';
 
 /** The whole promise in one run: ask, check a source, save the reason, and hear when it stops holding. */
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
 // The axe package resolves its own copy of Playwright's types.
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
+const accessible = async (page: Page) => { await still(page); expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]); };
 
 async function newMember(page: Page): Promise<string> {
   await ownAddress(page);
@@ -67,9 +67,12 @@ test('ask, open a source, save a thesis, check it again, get told', async ({ pag
   const save = page.getByRole('link', { name: 'Save as thesis' });
   await expect(save).toBeVisible({ timeout: 60_000 });
   await expect(page).toHaveURL(/\/ask\/[^?]+$/);
+  await expect(page.locator('[data-block]').first()).toBeAttached(); // the board comes in beside the answer
   await expect(page.getByRole('main')).not.toContainText(/\.\.| \| |sec-edgar/);
   await accessible(page);
 
+  // The board shows the figures, so in the chat they wait behind one line.
+  await page.getByText('The figures with their sources').click();
   await page.getByRole('button', { name: /^Source 1:/ }).first().click();
   await expect(page.getByRole('dialog', { name: 'Source' })).toContainText(/as of/);
   await page.keyboard.press('Escape');
@@ -111,9 +114,6 @@ test('ask, open a source, save a thesis, check it again, get told', async ({ pag
   await expect(page.getByText('At least one reason does not meet your limit.')).toBeVisible();
   await page.getByText(/^Earlier checks/).click();
   await expect(page.getByRole('main').getByText('Intact').first()).toBeVisible();
-  await page.goto('/home');
-  await expect(page.getByRole('heading', { name: 'What needs your attention' })).toBeVisible();
-  await expect(page.getByRole('link', { name: new RegExp(`Why I own.*Broken`) })).toBeVisible();
   // Opening the message marks it as read in the background.
   await expect(async () => { await page.goto('/inbox'); await expect(page.getByText('Everything is read.')).toBeVisible({ timeout: 1000 }); }).toPass({ timeout: 15_000 });
 });
@@ -162,7 +162,8 @@ test('a passage opens the same words, and a refresh keeps a question that is sti
   await page.waitForURL(/\/ask\/[0-9a-f-]{36}$/, { timeout: 2000 });
   await page.reload();
   await expect(page.getByRole('link', { name: 'Save as thesis' })).toBeVisible({ timeout: 60_000 });
-  const quotes = page.locator('figure');
+  // On a phone the board, with quotes of its own, is on the other tab.
+  const quotes = page.getByRole('region', { name: 'Chat' }).locator('figure');
   for (let i = 0; i < await quotes.count(); i += 1) {
     const shown = await quotes.nth(i).locator('blockquote').innerText();
     await quotes.nth(i).getByRole('button', { name: /^Source/ }).click();

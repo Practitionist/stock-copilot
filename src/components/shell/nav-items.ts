@@ -1,19 +1,19 @@
-import { BookOpen, Briefcase, Building2, CreditCard, Eye, FileText, Home, Inbox, type LucideIcon, MessageSquareText, Scale, Settings, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Briefcase, Building2, ChartColumnBig, CreditCard, Eye, FileText, Inbox, type LucideIcon, MessageSquareText, Scale, Settings, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 
 export interface NavItem { href: string; label: string; icon: LucideIcon }
 export const PRIMARY_NAV: readonly NavItem[] = [
   { href: '/ask', label: 'Ask', icon: MessageSquareText },
-  { href: '/home', label: 'Home', icon: Home },
+  { href: '/boards', label: 'Boards', icon: ChartColumnBig },
   { href: '/companies', label: 'Companies', icon: Building2 },
   { href: '/screener', label: 'Screener', icon: SlidersHorizontal },
   { href: '/portfolio', label: 'Portfolio', icon: Briefcase },
-  { href: '/inbox', label: 'Inbox', icon: Inbox },
 ];
 export const MORE_NAV: readonly NavItem[] = [
-  { href: '/compare', label: 'Compare', icon: Scale },
   { href: '/theses', label: 'Theses', icon: BookOpen },
   { href: '/watchlists', label: 'Watchlists', icon: Eye },
+  { href: '/compare', label: 'Compare', icon: Scale },
   { href: '/documents', label: 'My documents', icon: FileText },
+  { href: '/inbox', label: 'Inbox', icon: Inbox },
   { href: '/billing', label: 'Plan and billing', icon: CreditCard },
   { href: '/settings', label: 'Settings', icon: Settings },
   { href: '/settings/privacy', label: 'Privacy centre', icon: ShieldCheck },

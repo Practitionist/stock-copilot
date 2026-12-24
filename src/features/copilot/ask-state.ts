@@ -1,6 +1,6 @@
 import type { AskRequest, CopilotEvent, MessageContent } from '../../contracts/copilot.ts';
 
-export interface ThreadItem { key: string; runId: string | null; content: MessageContent }
+export interface ThreadItem { key: string; runId: string | null; content: MessageContent; /** What was done to get here, for an answer that arrived while the page was open. */ steps?: string[] }
 export type AskInput = Omit<AskRequest, 'idempotencyKey' | 'conversationId'>;
 export interface Problem { code: string; message: string }
 /** Until the server has said whether the stopped answer used the allowance. */
@@ -45,7 +45,7 @@ export function reduceAsk(state: AskState, action: Action): AskState {
       if (event.type === 'error') return { ...state, running: null, failed: { input: running.input, problem: { code: event.code, message: event.message } } };
       if (event.type === 'board') return { ...state, board: { boardId: event.boardId, version: event.version }, running: { ...running, reconnecting: false } };
       const change = event.message.type === 'answer' ? event.message.board : undefined;
-      return { ...state, ...(change ? { board: { boardId: change.boardId, version: change.version } } : {}), running: null, items: [...state.items, { key: `${action.key}:a`, runId: event.runId, content: event.message }] };
+      return { ...state, ...(change ? { board: { boardId: change.boardId, version: change.version } } : {}), running: null, items: [...state.items, { key: `${action.key}:a`, runId: event.runId, content: event.message, steps: running.steps }] };
     }
   }
 }

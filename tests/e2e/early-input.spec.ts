@@ -53,6 +53,15 @@ test('a watchlist name and a company typed before the page is ready are not lost
   await expect(page.getByRole('link', { name: /Apple/ })).toBeVisible();
 });
 
+test('a question typed before the page is ready can be asked', async ({ page }) => {
+  test.slow();
+  await signUp(page);
+  await beforeScripts(page, '/ask', () => page.getByRole('textbox', { name: 'Your question' }).fill('Give me an overview of Infosys'));
+  await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveValue('Give me an overview of Infosys');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+});
+
 test('typing on the privacy page before it is ready counts', async ({ page }) => {
   test.slow();
   const person = await signUp(page);
