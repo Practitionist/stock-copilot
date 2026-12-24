@@ -44,7 +44,7 @@ async function fillEverything(p: Person) {
   const conversation = await db.conversation.create({ data: { userId, title: m, messages: { create: { role: 'user', content: { type: 'question', text: m } } } } });
   await db.aiRun.create({ data: { userId, kind: 'QUICK_ANSWER', status: 'SUCCEEDED', instrumentId, conversationId: conversation.id, idempotencyKey: `${userId}:1`, input: { question: m }, evidence: { facts: [m] }, output: { text: m }, validation: { text: m }, error: m, inputTokens: 5, requestId: randomUUID(), steps: { create: { ordinal: 0, type: 'model', name: 'answer', input: { m }, output: { m }, error: m } } } });
   await db.aiRun.create({ data: { userId, kind: 'QUICK_ANSWER', status: 'RUNNING', input: { question: m } } });
-  await db.board.create({ data: { userId, conversationId: conversation.id, title: m, versions: { create: { version: 1, by: 'PERSON', operations: [{ m }], state: { title: m } } } } });
+  await db.board.create({ data: { userId, conversationId: conversation.id, title: m, versions: { create: { version: 1, by: 'PERSON', operations: [{ m }], state: { title: m } } }, share: { create: { tokenHash: `SECRETVALUE${userId}`, title: m, version: 1, state: { title: m } } } } });
   await db.savedScreen.create({ data: { userId, name: m, query: { m } } });
   await db.thesis.create({ data: { userId, instrumentId, title: m, summary: m, claims: { create: { ordinal: 0, text: m, kind: 'TEXT', checks: { create: { triggerKey: 'x', result: 'HOLDS', explanation: m } } } } } });
   await db.watchlist.create({ data: { userId, name: m, items: { create: { instrumentId } } } });

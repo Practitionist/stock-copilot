@@ -158,6 +158,22 @@ It needs two assumptions, which are **our judgement and not data**:
 
 They are stored in the formula version of every value and must be shown to the user. The method discounts cash flow to shareholders against market value.
 
+## What-if scenarios
+
+`src/server/finance/scenario.ts` (`scenario@1`) starts from the last full year of accounts and applies one set of assumptions to 1 to 5 years ahead. The board shows two cases: "Carry on as now" and the person's own.
+
+| Kind | Assumptions | Results |
+| --- | --- | --- |
+| Company | Revenue growth, operating margin, tax rate, capital spending, working capital, other income, depreciation | Revenue, operating profit, net profit, free cash flow, margins |
+| Bank or lender | Loan growth, margin on loans, credit cost, cost to income, fees, tax rate | Income, profit before bad loans, net profit, net margin |
+| Insurer | Not supported yet | |
+
+- "Carry on as now" uses the ratios of the last year and the average growth of the last three. Growth is never measured across a merger or a change of definition: it starts after it, and the block says so. Mergers are listed by hand in `src/server/market/providers/sec/india.ts`. A ratio outside the limits is left out with a reason, never cut to fit.
+- Ratios are rounded to two decimals before use, so the sums can be repeated from what is on the screen.
+- A missing line leaves out only the results that need it. The person can type a figure in its place.
+- Working capital counts unpaid customer bills and stock. We do not hold what companies owe their suppliers.
+- **No share price, value or upside, and no opinion on which case is likely.** The block stores the assumptions only.
+
 ## Valuation workbench
 
 The user sets growth, discount rate, years and long-run growth. The engine returns a value per share and a grid that shows how much it moves when growth and the discount rate change.

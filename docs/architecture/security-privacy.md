@@ -113,3 +113,12 @@ The periods are defined in one file, `src/server/privacy/retention.ts`, and show
 
 - Uploaded files are not scanned for malware. We never open or run them, but we do store them.
 - Deletion from provider backups follows the provider's cycle.
+
+## Shared boards
+
+- The address holds 256 random bits. Only its SHA-256 is stored, so a leaked database does not open boards, and we cannot show an address twice.
+- The link shows a copy made when the owner shared it. Own notes, quotes from uploads, and anything based on uploads, holdings or saved work are left out. The owner must confirm the list first. Titles a person may have typed are left out too.
+- A copilot note carries its date. It is dropped once a figure it cites has changed, or cannot be looked up again.
+- Figures are read again on every visit with no viewer, and any block with a `USER` source is dropped.
+- Pages are `noindex`, `no-store`, limited to 60 visits a minute per address, and never send their address to other sites. A link that is off, over or wrong gives the same 404 page.
+- Switching off deletes the row. Deleting the board, conversation or account does too.

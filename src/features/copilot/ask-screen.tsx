@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/shell/page-header';
 import { Button, LinkButton } from '@/components/ui/button';
 import type { AllowanceView, CompanyView, InstrumentRef } from '@/contracts';
-import type { Depth } from './allowance';
+import { PlanCard } from '@/features/boards/plan/plan-card';
+import { costText, type Depth } from './allowance';
 import type { AskInput, Problem, ThreadItem } from './ask-state';
 import { Composer } from './composer';
 import { ConversationList, type ConversationRow } from './conversation-list';
@@ -45,8 +46,8 @@ export function AskScreen(props: AskScreenProps) {
   const keyboard = useKeyboardInset();
 
   const { state, ask, stop } = useAsk({ items: props.conversation?.items ?? [], conversationId: props.conversation?.id ?? null }, (event) => {
-    setAnnouncement(event.message.type === 'answer' ? `Answer ready. ${event.message.answer.headline}` : event.message.type === 'error' ? event.message.message : '');
-    if (event.message.type !== 'question' && event.message.charged) request<AllowanceView>('/api/billing/allowance').then(setAllowance).catch(() => undefined);
+    setAnnouncement(event.message.type === 'answer' ? `Answer ready. ${event.message.answer.headline}` : event.message.type === 'plan' ? 'A plan for your report is ready. Look at it and start it when you like.' : event.message.type === 'error' ? event.message.message : '');
+    if ('charged' in event.message && event.message.charged) request<AllowanceView>('/api/billing/allowance').then(setAllowance).catch(() => undefined);
   });
   const { items, running, failed, conversationId } = state;
   const started = items.length > 0;
@@ -104,6 +105,16 @@ export function AskScreen(props: AskScreenProps) {
                   <div ref={last ? latest : undefined} className="scroll-mt-20" />
                   <p className="text-[13px] text-ink-faint">You asked{c.depth === 'deep' ? ' for a deep memo' : ''}</p>
                   <h2 className="font-sans text-lg font-semibold break-words whitespace-pre-wrap">{c.text}</h2>
+                </li>
+              );
+            }
+            if (c.type === 'plan') {
+              const planned = items.slice(0, i).findLast((x) => x.content.type === 'question')?.content;
+              return (
+                <li key={item.key} className="-mt-4">
+                  <PlanCard message={c} busy={running !== null} cost={allowance ? `${costText(allowance, 'deep')}.` : undefined}
+                    onApprove={(steps) => send({ question: planned?.type === 'question' ? planned.text : 'Start the report', depth: 'deep', instrumentIds: [], includePortfolio: false, plan: { id: c.planId, steps } })}
+                    onDismiss={async () => { await request(`/api/copilot/plans/${encodeURIComponent(c.planId)}`, { method: 'DELETE' }); }} />
                 </li>
               );
             }

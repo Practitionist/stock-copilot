@@ -18,7 +18,8 @@ function tidy(block: BlockContent): BlockContent {
   return out;
 }
 const key = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
-const same = (a: BlockContent, b: BlockContent) => key({ ...a, title: undefined }) === key({ ...b, title: undefined });
+/** Apart from its title, and from when a note was written. */
+const same = (a: BlockContent, b: BlockContent) => key({ ...a, title: undefined, at: undefined }) === key({ ...b, title: undefined, at: undefined });
 
 /**
  * Applies a set of changes, or none of them. Pure, and the only place that decides what a board may hold: the server

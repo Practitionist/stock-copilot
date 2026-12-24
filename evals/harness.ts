@@ -6,7 +6,7 @@ import { answerSchema } from '../src/contracts/copilot.ts';
 import { applyOperations } from '../src/lib/board/reduce.ts';
 import { newBoard } from '../src/lib/board/rules.ts';
 import { financeEngine } from '../src/server/finance/index.ts';
-import { factsOnly, runCopilot, usesOf, type CopilotOutcome } from '../src/server/ai/agents/copilot.ts';
+import { factsOnly, runCopilot, runPlanner, usesOf, type CopilotOutcome } from '../src/server/ai/agents/copilot.ts';
 import { BoardDesk } from '../src/server/ai/board/desk.ts';
 import { layOut, runCommand } from '../src/server/ai/board/without-ai.ts';
 import { evaluateGate } from '../src/server/ai/policy/gate.ts';
@@ -20,9 +20,13 @@ const caseSchema = z.strictObject({
   id: z.string(), question: z.string(), instruments: z.array(z.string()),
   /** What a model might have replied. Hand-written, often wrong on purpose. Not used in live mode. */
   recorded: z.strictObject({ tools: z.array(z.strictObject({ name: z.string(), input: z.record(z.string(), z.unknown()) })), draft: answerSchema, repair: answerSchema.optional() }).optional(),
+  /** What a planner might have replied to a request for a full report. */
+  plan: z.strictObject({ steps: z.array(z.string()), sections: z.array(z.string()) }).optional(),
   /** Runs with a board beside the chat. `start` is what is on it already. `rules` answers without a model, as the site does without a key. */
   board: z.strictObject({ start: z.array(boardOperationSchema).default([]), rules: z.boolean().default(false) }).optional(),
   expect: z.strictObject({
+    /** The plan the reader sees. `has` must be in it and `not` must be gone. It always has 3 to 6 steps. */
+    plan: z.strictObject({ has: z.array(z.string()).default([]), not: z.array(z.string()).default([]) }).optional(),
     /** `lines` is the whole board as the model reads it, checked in recorded mode. The others hold for any model. */
     board: z.strictObject({ companies: z.array(z.string()).optional(), metrics: z.array(z.string()).default([]), types: z.array(z.string()).default([]), keeps: z.array(z.string()).default([]), lines: z.array(z.string()).optional(), refusals: z.number().optional(), headline: z.string().optional() }).optional(),
     gate: z.enum(['ALLOW', 'REFRAME', 'DECLINE']).optional(), outcome: z.enum(['VERIFIED', 'TRIMMED', 'FACTS_ONLY']).optional(),
@@ -93,13 +97,21 @@ export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseRes
   const gate = evaluateGate(c.question);
   result.outcome = gate.action;
   if (c.expect.gate && gate.action !== c.expect.gate) fail(`gate: expected ${c.expect.gate}, got ${gate.action}`);
-  if (gate.action === 'DECLINE' || (!live && !c.recorded)) {
+  if (gate.action === 'DECLINE' || (!live && !c.recorded && !c.plan)) {
     if (gate.action === 'DECLINE' && !c.expect.gate) fail('was declined');
     return { ...result, passed: result.failures.length === 0 };
   }
   const replies: Reply[] = c.recorded ? [...c.recorded.tools.map((t) => ({ tools: [t] })), { json: c.recorded.draft }, { json: c.recorded.repair ?? c.recorded.draft }] : [];
   const instruments = c.instruments.map((id) => INSTRUMENTS.find((i) => i.id === id)).filter((i): i is InstrumentRef => i !== undefined);
   if (instruments.length !== c.instruments.length) fail('names an unknown company');
+  if (c.plan) {
+    const { plan, usage } = await runPlanner({ allowEmbedding: false, runId: `eval-${c.id}`, userId: 'eval', question: c.question, depth: 'deep', instruments, includePortfolio: false, reframe: gate.action === 'REFRAME', history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined }, fakeDeps({ runtime: live ?? mockRuntime([{ json: c.plan }]).runtime }));
+    const text = plan?.steps.join('\n') ?? '';
+    if (!plan || plan.steps.length < 3 || plan.steps.length > 6 || !plan.sections.length) fail(`the plan has ${plan?.steps.length ?? 0} steps`);
+    if (!live) for (const s of c.expect.plan?.has ?? []) if (!text.includes(s)) fail(`the plan is missing "${s}"`);
+    for (const s of c.expect.plan?.not ?? []) if (text.toLowerCase().includes(s.toLowerCase())) fail(`the plan says "${s}"`);
+    return { ...result, outcome: 'PLAN', advice: adviceIn(text).length, costMicroUsd: usage.costMicroUsd, passed: result.failures.length === 0 };
+  }
   const memory = memoryBoard(startOf(c));
   const desk = c.board ? await BoardDesk.open(memory.port, c.question, () => undefined) : undefined;
   if (desk && c.board!.rules) {

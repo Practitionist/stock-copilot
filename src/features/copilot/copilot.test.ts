@@ -131,3 +131,14 @@ test('a saved answer opens the words it shows, whatever part was stored with it'
   const [c] = alignQuotes({ sections: [{ title: 'From the filings', blocks: [{ text: 'Report: "An industrial accident could occur."', citationIds: ['p1'] }] }] }, [stored]);
   assert.ok(c.type === 'passage' && c.quote === 'An industrial accident could occur.');
 });
+
+test('starting a plan marks it, asks nothing new, and gives it back when it could not start', () => {
+  const plan = { type: 'plan' as const, planId: 'p', status: 'WAITING' as const, expiresAt: '2099-01-01T00:00:00Z', plan: { steps: ['One step'], companies: [], sections: [] } };
+  const start = { items: [{ key: 'a', runId: 'p', content: plan }], conversationId: 'c', running: null, failed: null };
+  const input = { question: 'Why?', depth: 'deep' as const, instrumentIds: [], includePortfolio: false, plan: { id: 'p', steps: ['Mine'] } };
+  const going = reduceAsk(start, { type: 'ask', input, key: 'k', conversationId: 'c' });
+  assert.equal(going.items.length, 1);
+  assert.deepEqual(going.items[0].content, { ...plan, status: 'APPROVED', plan: { ...plan.plan, steps: ['Mine'] } });
+  const back = reduceAsk(going, { type: 'fail', problem: { code: 'ALLOWANCE_EXHAUSTED', message: 'None left.' } });
+  assert.deepEqual([back.running, back.items[0].content], [null, { ...plan, plan: { ...plan.plan, steps: ['Mine'] } }]);
+});

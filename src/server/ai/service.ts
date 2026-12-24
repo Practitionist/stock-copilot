@@ -8,7 +8,7 @@ import { boardCompanies } from '@/server/boards/companies';
 import { changesOfRun } from '@/server/boards/store';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
-import { factsOnly, runCopilot, type CopilotOutcome } from './agents/copilot';
+import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents/copilot';
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
@@ -18,6 +18,7 @@ import { boardPort } from './board/port';
 import { layOut, runCommand } from './board/without-ai';
 import { companiesInQuestion } from './evidence/facts-only';
 import { activeLens } from './lens-context';
+import { markApproved, newPlanMessage, openPlan, planRunKey, type ApprovedPlan } from './plan';
 import { isOpenStatus, watchRun, writeRun, type RunRef } from './ownership';
 import { closeRun, INTERRUPTED, refund, settleStopped, STOPPED, toRunView, withBoardNote } from './runs';
 import { StepRecorder } from './steps';
@@ -54,7 +55,7 @@ async function history(conversationId: string, exceptRunId: string): Promise<Cop
   const rows = await db.message.findMany({ where: { conversationId, NOT: { runId: exceptRunId } }, orderBy: { createdAt: 'desc' }, take: HISTORY_MESSAGES });
   return rows.reverse().flatMap((m): CopilotInput['history'] => {
     const c = messageContentSchema.safeParse(m.content);
-    if (!c.success || c.data.type === 'error') return [];
+    if (!c.success || c.data.type === 'error' || c.data.type === 'plan') return [];
     // Old answers are reduced to their headline: their citation ids mean nothing in a new run.
     return c.data.type === 'question' ? [{ role: 'user', content: c.data.text }] : c.data.answer.headline ? [{ role: 'assistant', content: `(earlier answer) ${c.data.answer.headline}` }] : [];
   });
@@ -124,6 +125,16 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     return { code: p.code, text: p.reason === 'no_consent' ? `${NO_CONSENT} Until then we show figures and passages only.` : p.text };
   }
 
+  async function assertDeepLeft(userId: string): Promise<void> {
+    if ((await billingService.getAllowance(userId)).deep.remaining <= 0) throw new AppError('ALLOWANCE_EXHAUSTED', 'You have used all your deep memos. You can wait for your next allowance, buy a top-up or change plan.');
+  }
+  /** Asked before the run exists, so a plan that cannot start now stays waiting instead of being used up. */
+  async function assertCanStart(userId: string): Promise<void> {
+    const p = await aiPermission({ userId, reserveMicroUsd: RESERVE_MICRO_USD.deep, configured: available() });
+    if (!p.ok) throw new AppError('UNAVAILABLE', p.reason === 'budget' ? 'AI work has reached today’s limit. Your plan stays here, so you can start it later.' : p.reason === 'no_consent' ? `${NO_CONSENT} Your plan stays here until then.` : 'AI answers are not available just now. Your plan stays here, so you can start it later.');
+    await assertDeepLeft(userId);
+  }
+
   /** The board is a help beside the answer. If it cannot be drawn, the answer still counts. */
   async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string): Promise<CopilotOutcome> {
     try { await layOut({ question, companies, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
@@ -133,17 +144,27 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
   }
 
   async function ask(input: AskInput): Promise<void> {
-    const { userId, request, emit } = input;
-    const idempotencyKey = runKey(userId, request.idempotencyKey);
+    const { userId, emit } = input;
+    const idempotencyKey = input.request.plan ? planRunKey(userId, input.request.plan.id) : runKey(userId, input.request.idempotencyKey);
     const deps = getDeps();
-    const [existing, instruments, lens] = await Promise.all([db.aiRun.findUnique({ where: { idempotencyKey } }), resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug) : null]);
-    if (existing) return replay(existing, input);
+    const existing = db.aiRun.findUnique({ where: { idempotencyKey } });
+    let approved: ApprovedPlan | null = null;
+    if (input.request.plan) {
+      const run = await existing;
+      if (run) return replay(run, input);
+      approved = await openPlan(userId, input.request.plan, input.request.idempotencyKey);
+      await assertCanStart(userId);
+      await input.beforeReport?.();
+    }
+    const request = approved?.request ?? input.request;
+    const [found, instruments, lens] = await Promise.all([existing, resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug) : null]);
+    if (found) return replay(found, input);
     const conversationId = await openConversation(userId, request);
     let run: AiRun;
     try {
       run = await db.aiRun.create({ data: {
-        userId, kind: request.depth === 'deep' ? 'DEEP_MEMO' : 'QUICK_ANSWER', status: 'RUNNING', instrumentId: instruments[0]?.id ?? null, conversationId, idempotencyKey,
-        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null },
+        userId, kind: approved ? 'DEEP_MEMO' : request.depth === 'deep' ? 'DEEP_PLAN' : 'QUICK_ANSWER', status: 'RUNNING', instrumentId: instruments[0]?.id ?? null, conversationId, idempotencyKey,
+        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null, ...(approved ? { plan: { id: approved.id, steps: approved.steps } } : {}) },
         requestId: requestContext.getStore()?.requestId,
       } });
     } catch (e) {
@@ -168,7 +189,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     try {
       // One statement that writes only while the run still belongs to this person.
       const content = JSON.stringify({ type: 'question', text: request.question, depth: request.depth } satisfies MessageContent);
-      const asked = await db.$executeRaw`
+      const asked = approved ? await markApproved(userId, approved) : await db.$executeRaw`
         INSERT INTO messages (id, conversation_id, role, run_id, content)
         SELECT gen_random_uuid()::text, ${conversationId}, 'user', r.id, ${content}::jsonb FROM ai_runs r WHERE r.id = ${runId} AND r.user_id = ${userId} FOR UPDATE`;
       if (!asked) return;
@@ -186,7 +207,8 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         blockedReason(userId, runId, request.depth), history(conversationId, runId), BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send),
       ]);
       desk = board;
-      const edited = gate.action === 'ALLOW' ? await runCommand(request.question, board, deps) : null;
+      // An approved plan has been past here: its question is not an order.
+      const edited = gate.action === 'ALLOW' && !approved ? await runCommand(request.question, board, deps, instruments) : null;
       if (edited) {
         await complete(ref, conversationId, edited, { status: 'SUCCEEDED', output: asJson({ message: edited }), validation: { outcome: 'BOARD_EDIT' }, latencyMs: Date.now() - started });
         send({ type: 'done', runId, message: edited });
@@ -194,9 +216,29 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       }
       const copilot: CopilotInput = {
         allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME',
-        history: earlier, lens, board, signal: controller.signal, onStep: steps.add,
+        history: earlier, lens, board, ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
+      if (!blocked && request.depth === 'deep' && !approved) {
+        await assertDeepLeft(userId);
+        const named = instruments.length ? instruments : await companiesInQuestion(request.question, deps.market);
+        const companies = (named.length ? named : board.onBoard).slice(0, 5);
+        const { plan, modelId, prompts, usage } = await runPlanner({ ...copilot, instruments: companies }, deps);
+        await steps.flush();
+        const record = { modelId, promptRefs: asJson(prompts), ...usage, latencyMs: Date.now() - started };
+        if (!plan) {
+          await writeRun(ref, record);
+          await closeRun(ref, 'CANCELLED', 'cancelled', STOPPED);
+          send({ type: 'done', runId, message: await settleStopped(ref) });
+          return;
+        }
+        const message = newPlanMessage(runId, { ...plan, companies: companies.map((c) => ({ id: c.id, name: c.name })) });
+        const saved = await complete(ref, conversationId, message, { ...record, status: 'SUCCEEDED', output: asJson({ message }), validation: { outcome: 'PLAN' } });
+        log.info('ai.plan', { runId, ms: Date.now() - started, steps: plan.steps.length, costMicroUsd: usage.costMicroUsd });
+        if (saved) send({ type: 'plan', runId, message });
+        send({ type: 'done', runId, message: saved ? message : await settleStopped(ref) });
+        return;
+      }
       let outcome: CopilotOutcome;
       if (blocked) {
         send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });

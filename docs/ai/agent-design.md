@@ -27,7 +27,7 @@ One agent chooses tools, reads results, and writes when it has enough. Most ques
 
 ### Deep memo
 
-1. **Planner** splits the question into 2 to 5 tasks that do not overlap.
+1. **Planner** writes 3 to 6 plain steps that do not overlap. The person can change them. Work and charging start only when they approve. A plan waits 24 hours and starts one run at most. A person can ask for 20 plans a day. Only a started report counts towards the free daily limit of a network. With six steps, one worker takes two.
 2. **Workers** run at the same time. Each does one task with tools and returns findings with citations. Findings that fail the checker are dropped before writing.
 3. **Writer** turns the findings into a memo. It has no tools and cannot add evidence.
 4. **Checker** works as for a quick answer.

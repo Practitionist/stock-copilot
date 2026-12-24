@@ -29,6 +29,8 @@ export default function PrivacyPage() {
         <TBody>{DATA.map(([kind, what, why]) => <Tr key={kind}><Th scope="row">{kind}</Th><Td label="What">{what}</Td><Td label="Why">{why}</Td></Tr>)}</TBody>
       </Table>
       <p>We rely on the consent you give at sign-up and on uses the law permits, such as keeping records it requires. We do not sell personal data or show advertising. We do not build a profile of your habits.</p>
+      <h2>Boards you share</h2>
+      <p>If you switch on a link for a board, anyone who has the link can see a copy of that board until you switch it off or it ends. The copy leaves out your name, your chat, your own notes, your documents and anything based on your holdings. People can copy or print what they see.</p>
       <h2>AI processing</h2>
       <p>To answer a question, the question and the relevant passages and figures are sent to AI model providers. Holdings are included only when you ask about your portfolio.</p>
       <h2>Who processes data for us</h2>

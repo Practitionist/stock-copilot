@@ -1,5 +1,5 @@
-import type { FilingSummary, InstrumentRef, MetricPoint, Passage, Provenance } from '../../../contracts/index.ts';
-import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
+import type { FilingSummary, InstrumentRef, MetricPoint, Passage, Provenance, StatementLines } from '../../../contracts/index.ts';
+import { LINE_ITEMS, METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import type { AgentRuntime } from '../runtime/port.ts';
 import type { AiDeps } from '../types.ts';
 
@@ -47,6 +47,13 @@ export const PASSAGES: Passage[] = [
   passage('bk26', 1, 'Management discussion', 20, 'Net interest margin fell because deposit costs rose faster than loan yields. The share of low-cost deposits declined to 38.5%. Slippages in unsecured loans increased.'),
 ];
 
+/** Four yearly accounts that agree with SERIES: revenue 5.2e10 with an operating margin of 14.2%. */
+const LINES: StatementLines[] = YEARS.map((periodEnd, i) => {
+  const revenue = SERIES[EXAMPLE.id].revenue[i]!, ebit = Math.round(revenue * SERIES[EXAMPLE.id].operating_margin[i]!) / 100;
+  const values = { ...Object.fromEntries([...LINE_ITEMS, 'operatingExpenses'].map((k) => [k, null])), revenue, ebit, pretaxIncome: ebit, taxExpense: ebit / 4, netIncome: ebit * 0.75, capex: revenue / 20, depreciation: revenue / 25, receivables: revenue / 5, operatingCashFlow: ebit } as StatementLines['values'];
+  return { periodType: 'ANNUAL', periodEnd, fiscalLabel: `FY${periodEnd.slice(0, 4)}`, currency: 'INR', values, derived: [], breaks: [], provenance };
+});
+
 /** Offline: any model call is a mistake in the test. */
 export const NO_RUNTIME: AgentRuntime = { run: async () => { throw new Error('a test called the model without setting one up'); } };
 
@@ -68,7 +75,7 @@ export function fakeDeps(over: Partial<AiDeps> = {}): AiDeps {
       async runScreen() { return { rows: [{ instrument: EXAMPLE, values: { roce: 21.4 } }], total: 1, page: 1, missingData: 0 }; },
       async getFxRate() { return { rate: 90, asOf: '2026-05-10' }; },
       async getBars() { return []; },
-      async getStatementLines() { return []; },
+      async getStatementLines(id, opts) { return id === EXAMPLE.id && opts?.periodType !== 'QUARTER' ? LINES : []; },
     },
     filings: {
       async search({ query, instrumentIds, filingIds, limit = 5 }) {

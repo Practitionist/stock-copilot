@@ -12,7 +12,9 @@ import { sanitiseDocument } from '@/server/ai/evidence/untrusted';
 import { db } from '@/server/db';
 import { visibleFiling } from '@/server/filings/list';
 import { AppError } from '@/server/lib/errors';
+import { projectScenario } from '@/server/finance/scenario';
 import { log } from '@/server/lib/log';
+import { indianFiler, mergersOf } from '@/server/market/providers/sec/india';
 import { marketService } from '@/server/market';
 import { getHistory, latestPeriods } from '@/server/market/metrics';
 import { columnsFor, PLAIN_LOOK } from '@/features/screener/look';
@@ -24,13 +26,15 @@ type PassageCitation = Extract<Citation, { type: 'passage' }>;
 type Of<T extends BoardBlock['type']> = Extract<BoardBlock, { type: T }>;
 type Filled = Pick<ResolvedBlock, 'data' | 'reason'> & { notes?: (string | null)[] };
 
+/** Three years back for growth, a year more for lenders, and room for a gap. */
+const SCENARIO_HISTORY = 6;
 const NO_ACCOUNTS = 'We do not have the accounts of this company yet.';
 const KIND = { GENERAL: 'this kind of company', BANK: 'banks', NBFC: 'lenders', INSURER: 'insurers' } as const;
 
 /** The text a quote's positions belong to: the stored chunk after the same cleaning the copilot reads it with. */
 export const passageText = (raw: string): string => sanitiseDocument(raw).text;
 
-async function loadPassages(passages: readonly BoardPassage[], viewerId: string): Promise<Map<string, PassageCitation>> {
+async function loadPassages(passages: readonly BoardPassage[], viewerId: string | null): Promise<Map<string, PassageCitation>> {
   if (passages.length === 0) return new Map();
   const rows = await db.documentChunk.findMany({ where: { id: { in: passages.map((p) => p.chunkId) }, filing: visibleFiling(viewerId) }, include: { filing: true } });
   const day = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
@@ -48,31 +52,34 @@ const passageKey = (p: BoardPassage) => `${p.chunkId}:${p.from}:${p.to}`;
 
 /**
  * Fills every block from the database, all at once. Nothing on a board is trusted to be a figure: values, periods,
- * currencies and sources are read here, and documents only when this person may see them.
+ * currencies and sources are read here, and documents only when this person may see them. Null is a stranger with a link.
  */
-export async function resolveBoard(record: BoardRecord, viewerId: string): Promise<ResolvedBoard> {
+export async function resolveBoard(record: BoardRecord, viewerId: string | null): Promise<ResolvedBoard> {
   const { board } = record;
   const { blocks, span } = board;
   const of = <T extends BoardBlock['type']>(...types: T[]) => blocks.filter((b): b is Of<T> => (types as string[]).includes(b.type));
   const measured = of('tiles', 'chart', 'compare');
   const keys = [...new Set(measured.flatMap((b) => b.metricKeys))];
   const lineIds = [...new Set(of('statements', 'moneyFlow').map((b) => b.companyId))];
+  const whatIfs = of('scenario');
+  const yearIds = [...new Set(whatIfs.map((b) => b.companyId))];
   const flagIds = [...new Set(of('redFlags').flatMap((b) => companiesOf(b, board)))];
   const passages = of('quotes').flatMap((b) => b.passages);
   const cited = [...new Set(of('note').flatMap((b) => b.citations.flatMap((c) => (c.type === 'passage' ? [c.filingId] : []))))];
   const yearly = measured.some((b) => b.type === 'tiles' || (b.type === 'compare' && b.over === 'latest'));
 
-  const [companies, history, lines, flags, screens, quotes, readable] = await Promise.all([
+  const [companies, history, lines, years, flags, screens, quotes, readable] = await Promise.all([
     boardCompanies(board.companyIds),
     keys.length ? getHistory(board.companyIds, keys, [...new Set([span.periodType, ...(yearly ? ['ANNUAL' as const] : [])])]) : [],
     Promise.all(lineIds.map(async (id) => [id, await marketService.getStatementLines(id, { periodType: span.periodType, limit: span.count })] as const)).then((r) => new Map(r)),
+    Promise.all(yearIds.map(async (id) => [id, await marketService.getStatementLines(id, { periodType: 'ANNUAL', limit: SCENARIO_HISTORY })] as const)).then((r) => new Map(r)),
     Promise.all(flagIds.map(async (id) => [id, await marketService.getRedFlags(id)] as const)).then((r) => new Map(r)),
     Promise.all(of('screen').map(async (b) => [b.id, await runScreen(b)] as const)).then((r) => new Map(r)),
     loadPassages(passages, viewerId),
     cited.length ? db.filing.findMany({ where: { AND: [{ id: { in: cited } }, visibleFiling(viewerId)] }, select: { id: true } }).then((r) => new Set(r.map((f) => f.id))) : new Set<string>(),
   ]);
   const points = new Map(history.map((h) => [h.instrument.id, h.points]));
-  const sources: Sources = { board, companies, points, lines, flags, screens, quotes, readable };
+  const sources: Sources = { board, companies, points, lines, years, flags, screens, quotes, readable };
   return {
     id: record.id, conversationId: record.conversationId, title: board.title, version: record.version, canUndo: record.canUndo, canRedo: record.canRedo, updatedAt: record.updatedAt.toISOString(),
     board, companies: board.companyIds.flatMap((id) => companies.get(id) ?? []),
@@ -94,7 +101,7 @@ async function runScreen(b: Of<'screen'>): Promise<ScreenResult> {
 }
 
 interface Sources {
-  board: BoardRecord['board']; companies: Companies; points: ReadonlyMap<string, MetricPoint[]>; lines: ReadonlyMap<string, StatementLines[]>; flags: ReadonlyMap<string, RedFlag[]>;
+  board: BoardRecord['board']; companies: Companies; points: ReadonlyMap<string, MetricPoint[]>; lines: ReadonlyMap<string, StatementLines[]>; /** Full years, whatever the board shows. */ years: ReadonlyMap<string, StatementLines[]>; flags: ReadonlyMap<string, RedFlag[]>;
   screens: ReadonlyMap<string, ScreenResult>; quotes: ReadonlyMap<string, PassageCitation>; readable: ReadonlySet<string>;
 }
 const empty = (reason: string): Filled => ({ data: null, reason });
@@ -163,10 +170,18 @@ function fill(b: BoardBlock, s: Sources): Filled {
     case 'note': {
       // "deleted" is what a citation is changed to when its document is deleted. The words are gone already.
       const hidden = b.citations.some((c) => c.type === 'passage' && c.filingId !== 'deleted' && !s.readable.has(c.filingId));
-      return hidden ? empty('This note rests on a document that is no longer available to you.') : { data: { text: b.text, by: b.by, citations: b.citations }, reason: null };
+      return hidden ? empty('This note rests on a document that is no longer available to you.') : { data: { text: b.text, by: b.by, citations: b.citations, at: b.at ?? null }, reason: null };
     }
     case 'price': return mine[0] ? { data: { instrument: mine[0] }, reason: null } : empty('We do not know this company.');
-    case 'scenario': return empty('What-if scenarios are not ready yet.');
+    case 'scenario': {
+      const [company] = mine, years = s.years.get(b.companyId) ?? [];
+      if (!company || !years.length) return empty(company?.coverage ? `We hold no yearly accounts for ${company.short}.` : NO_ACCOUNTS);
+      const result = projectScenario({ entityType: company.entityType, years, assumptions: b.assumptions, ahead: b.years, mergers: mergersOf(company.id) });
+      if ('error' in result) return empty(result.error);
+      const { currency } = result;
+      if (currency !== 'INR' && currency !== 'USD') return empty('The currency of these accounts is not known.');
+      return { data: { ...result, currency, source: years[0].provenance }, reason: null, notes: [...result.notes, ...(indianFiler(company.id)?.notes ?? [])] };
+    }
   }
 }
 const noLines = (c: BoardCompany | undefined, s: Sources) => (c && !c.coverage ? NO_ACCOUNTS : `We hold no ${s.board.span.periodType === 'ANNUAL' ? 'yearly' : 'quarterly'} accounts for ${c?.short ?? 'this company'}.`);

@@ -2,12 +2,15 @@ import { z } from 'zod';
 import { BOARD_LIMITS, headingField, noteText, operationsWith, requestBlocks, type BlockContent, type BoardOperation } from '../../../contracts/board.ts';
 import { passagesUsed } from '../evidence/ledger.ts';
 import { checkText, isSafeUncited, quoteIsVerbatim } from '../validation/answer.ts';
+import { whatIfProblem } from '../board/what-if.ts';
+import { SCENARIO_YEARS, scenarioFields } from '../../../contracts/scenario.ts';
 import { defineTool, type ToolContext } from './registry.ts';
 
 const citationIds = (max: number) => z.array(z.string().max(8)).min(1).max(max);
 const [tiles, chart, compare, statements, screen, moneyFlow, redFlags, price] = requestBlocks;
+const scenario = z.strictObject({ type: z.literal('scenario'), ...headingField, companyId: z.string().min(1).max(40), years: scenarioFields.years.optional().describe('Only when the reader named it'), assumptions: scenarioFields.assumptions.describe('Percent. Only what the reader named'), citationIds: z.array(z.string().max(8)).max(12).optional() });
 const modelBlock = z.discriminatedUnion('type', [
-  tiles, chart, compare, statements, screen, moneyFlow, redFlags, price,
+  tiles, chart, compare, statements, screen, moneyFlow, redFlags, price, scenario,
   z.strictObject({ type: z.literal('note'), ...headingField, text: noteText.describe('One to three sentences. Same rules as the answer.'), citationIds: citationIds(BOARD_LIMITS.noteCitations) }),
   z.strictObject({ type: z.literal('quotes'), ...headingField, quotes: z.array(z.strictObject({ id: z.string().max(8).describe('Passage id such as p2'), words: z.string().max(700).optional().describe('Exact words to show, copied from the passage') })).min(1).max(BOARD_LIMITS.passages) }),
 ]);
@@ -29,7 +32,14 @@ async function toStored(op: ModelOperation, ctx: ToolContext): Promise<{ op: Boa
     if (issues.length) return { problem: `The note does not match its sources: ${issues.slice(0, 5).map((i) => i.detail).join('; ')}` };
     if (ctx.freeOfAdvice && !(await ctx.freeOfAdvice(`${block.title ?? ''}\n${block.text}`))) return { problem: 'We could not confirm that the note is free of advice. Leave it out.' };
     const { citationIds: ids, ...rest } = block;
-    return put({ ...rest, by: 'COPILOT', citations: ledger.citations([{ text: block.text, citationIds: ids }]) });
+    return put({ ...rest, by: 'COPILOT', citations: ledger.citations([{ text: block.text, citationIds: ids }]), at: new Date().toISOString() });
+  }
+  if (block.type === 'scenario') {
+    const { citationIds: ids = [], years, ...rest } = block;
+    const old = op.op === 'updateBlock' ? ctx.board?.board?.blocks.find((b) => b.id === op.blockId) : undefined;
+    const kept = old?.type === 'scenario' && old.companyId === block.companyId ? old : null;
+    const problem = whatIfProblem({ assumptions: rest.assumptions, years }, { question: ctx.question, facts: ids.flatMap((id) => ledger.facts.get(id) ?? []), kept });
+    return problem ? { problem } : put({ ...rest, years: years ?? kept?.years ?? SCENARIO_YEARS.usual });
   }
   if (block.type === 'quotes') {
     const { quotes, ...rest } = block;
@@ -51,7 +61,7 @@ async function toStored(op: ModelOperation, ctx: ToolContext): Promise<{ op: Boa
 export const editBoard = defineTool({
   name: 'editBoard', scope: 'user', timeoutMs: 30_000, maxChars: 4000,
   description: `Change the research board beside the chat. Blocks name companies and measures; our code draws the figures, so never send numbers. All changes in one call are accepted or refused together. Use the metric keys of getFacts.
-Blocks: tiles (headline figures), chart (line or bars: measures in one unit; combo: one company, bars then a line), compare (over "latest": companies side by side; over "span": every period), statements, moneyFlow (sales to profit), redFlags, screen, quotes, note, price.
+Blocks: tiles (headline figures), chart (line or bars: measures in one unit; combo: one company, bars then a line), compare (over "latest": companies side by side; over "span": every period), statements, moneyFlow (sales to profit), redFlags, screen, quotes, note, price, scenario (a what-if: the reader's own assumptions in percent, such as operatingMargin 18; our code works out the years ahead).
 Leave companyIds out so that a block follows the companies of the board. Set companies before adding blocks. Rupee and dollar amounts cannot share a chart: use margins or growth.`,
   inputSchema: z.object({ operations: z.array(operationsWith(modelBlock)).min(1).max(12) }),
   async execute({ operations }, ctx) {

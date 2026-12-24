@@ -12,7 +12,7 @@ const untilDeleted = 'Until you delete it or your account.';
 const CATEGORIES: Record<CategoryId, Omit<DataCategory, 'id' | 'count' | 'retention'>> = {
   account: { label: 'Account and sign-in', purpose: 'To let you in and keep your account safe', canDelete: false, processors: [...HOST, 'Google (if you sign in with it)', 'Resend (account emails, when switched on)'] },
   preferences: { label: 'Preferences', purpose: 'To show the market and level of detail you chose', canDelete: false, processors: HOST },
-  research: { label: 'Questions, answers, boards and saved screens', purpose: 'To answer your questions and show your history', canDelete: true, processors: [...HOST, 'AI model providers, through Vercel AI Gateway'] },
+  research: { label: 'Questions, answers, boards, shared links and saved screens', purpose: 'To answer your questions, show your history and show a board to people you give its link', canDelete: true, processors: [...HOST, 'AI model providers, through Vercel AI Gateway'] },
   theses: { label: 'Theses', purpose: 'To check your reasons against new filings', canDelete: true, processors: [...HOST, 'AI model providers, through Vercel AI Gateway'] },
   portfolio: { label: 'Watchlists and holdings', purpose: 'To show your companies and totals', canDelete: true, processors: HOST },
   documents: { label: 'Documents you uploaded', purpose: 'To let you ask about them. Only you can see them', canDelete: true, processors: [...HOST, 'AI model providers, through Vercel AI Gateway'] },

@@ -24,16 +24,20 @@ type Action =
   | { type: 'stopped' }
   | { type: 'settled'; key: string; runId: string | null; message: MessageContent };
 
+/** A plan that could not be started goes back to waiting, with the steps as they were changed. The server knows if it cannot. */
+const withPlan = (items: ThreadItem[], { plan }: AskInput, status: 'APPROVED' | 'WAITING'): ThreadItem[] => (plan ? items.map((i) => (i.content.type === 'plan' && i.content.planId === plan.id ? { ...i, content: { ...i.content, status, plan: { ...i.content.plan, steps: plan.steps } } } : i)) : items);
+
 export function reduceAsk(state: AskState, action: Action): AskState {
   const { running } = state;
   switch (action.type) {
     case 'ask':
       return {
         ...state, failed: null, conversationId: action.conversationId, running: { key: action.key, input: action.input, runId: null, steps: [], reconnecting: false },
-        items: [...state.items, { key: `${action.key}:q`, runId: null, content: { type: 'question', text: action.input.question, depth: action.input.depth } }],
+        // Starting a plan asks nothing new: the plan itself changes to approved.
+        items: action.input.plan ? withPlan(state.items, action.input, 'APPROVED') : [...state.items, { key: `${action.key}:q`, runId: null, content: { type: 'question', text: action.input.question, depth: action.input.depth } }],
       };
     case 'reconnecting': return running ? { ...state, running: { ...running, reconnecting: true } } : state;
-    case 'fail': return running ? { ...state, running: null, failed: { input: running.input, problem: action.problem } } : state;
+    case 'fail': return running ? { ...state, running: null, items: withPlan(state.items, running.input, 'WAITING'), failed: { input: running.input, problem: action.problem } } : state;
     case 'stopped': return running ? { ...state, running: null, items: [...state.items, { key: `${running.key}:a`, runId: running.runId, content: STOPPED_NOTE }] } : state;
     case 'settled': return { ...state, items: state.items.map((i) => (i.key === `${action.key}:a` ? { ...i, runId: action.runId, content: action.message } : i)) };
     case 'event': {
@@ -42,7 +46,9 @@ export function reduceAsk(state: AskState, action: Action): AskState {
       if (!running || running.key !== action.key) return state;
       if (event.type === 'started') return { ...state, conversationId: event.conversationId || state.conversationId, running: { ...running, runId: event.runId, reconnecting: false } };
       if (event.type === 'progress') return running.steps.at(-1) === event.label ? state : { ...state, running: { ...running, reconnecting: false, steps: [...running.steps, event.label] } };
-      if (event.type === 'error') return { ...state, running: null, failed: { input: running.input, problem: { code: event.code, message: event.message } } };
+      if (event.type === 'error') return { ...state, running: null, items: withPlan(state.items, running.input, 'WAITING'), failed: { input: running.input, problem: { code: event.code, message: event.message } } };
+      // The same message follows in `done`, which ends the wait.
+      if (event.type === 'plan') return state;
       if (event.type === 'board') return { ...state, board: { boardId: event.boardId, version: event.version }, running: { ...running, reconnecting: false } };
       const change = event.message.type === 'answer' ? event.message.board : undefined;
       return { ...state, ...(change ? { board: { boardId: change.boardId, version: change.version } } : {}), running: null, items: [...state.items, { key: `${action.key}:a`, runId: event.runId, content: event.message }] };

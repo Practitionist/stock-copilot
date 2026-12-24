@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BOARD_LIMITS, boardOperationInputSchema, boardOperationSchema, boardSchema, type BlockContent, type Board, type BoardOperation } from '../../contracts/board.ts';
+import type { Assumptions } from '../../contracts/scenario.ts';
 import { describeChanges, headingOf } from './describe.ts';
 import { applyOperations } from './reduce.ts';
 import { newBoard } from './rules.ts';
@@ -83,7 +84,11 @@ describe('what a board refuses', () => {
     assert.match(refused(board, add({ type: 'statements', companyId: ALPHA.id, statement: 'cash', title: 'Again' })), /b3 already shows exactly this/);
     board = { ...board, blocks: Array.from({ length: BOARD_LIMITS.blocks }, (_, i) => ({ id: `b${i + 1}`, type: 'redFlags' as const })) };
     assert.match(refused(board, add(chart(['roe']))), /up to 16 blocks/);
-    assert.match(refused(one, add({ type: 'scenario', companyId: ALPHA.id })), /not ready/);
+    const whatIf = (assumptions: Assumptions, companyId = ALPHA.id) => add({ type: 'scenario', companyId, years: 3, assumptions });
+    assert.equal(run(one, whatIf({ operatingMargin: 18 })).board.blocks.length, 1);
+    assert.match(refused(one, whatIf({ loanGrowth: 5 })), /Loan growth a year is not used for this kind of company/);
+    assert.match(refused(newBoard('Bank', [BANK.id]), whatIf({ operatingMargin: 18 }, BANK.id)), /is not used for a bank. .* has: loan growth a year/);
+    assert.match(refused(one, whatIf({}, BETA.id)), /not on the board/);
   });
   it('a screen that would rank rupees against dollars', () => {
     const screen = (country: 'ALL' | 'IN'): BlockContent => ({ type: 'screen', limit: 10, view: 'list', query: { country, sectors: [], filters: [{ metricKey: 'revenue', operator: 'GT', value: 1e9 }] } });
