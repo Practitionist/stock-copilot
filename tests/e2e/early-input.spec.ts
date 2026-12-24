@@ -53,13 +53,39 @@ test('a watchlist name and a company typed before the page is ready are not lost
   await expect(page.getByRole('link', { name: /Apple/ })).toBeVisible();
 });
 
-test('a question typed before the page is ready can be asked', async ({ page }) => {
+test('a question typed before the page is ready stays, and Enter pressed early still sends it', async ({ page }) => {
   test.slow();
   await signUp(page);
-  await beforeScripts(page, '/ask', () => page.getByRole('textbox', { name: 'Your question' }).fill('Give me an overview of Infosys'));
-  await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveValue('Give me an overview of Infosys');
-  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  const box = page.getByRole('textbox', { name: 'Your question' });
+  await beforeScripts(page, '/ask?company=NASDAQ:AAPL', () => box.fill('How much debt is there?'));
+  await expect(box).toHaveValue('How much debt is there?');
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
+  await expect(page).toHaveURL(/\/ask\?company=/);
+
+  await beforeScripts(page, '/ask?company=NASDAQ:AAPL', async () => { await box.fill('How much debt is there?'); await box.press('Enter'); });
   await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { name: 'How much debt is there?', level: 2 })).toBeVisible();
+  // Afterwards Enter and Shift with Enter work as always.
+  await expect(page.getByRole('button', { name: 'Copy with sources' })).toBeVisible({ timeout: 30_000 });
+  await box.fill('one');
+  await box.press('Shift+Enter');
+  await expect(box).toHaveValue('one\n');
+});
+
+test('a screen described and a reason written before the page is ready are kept', async ({ page }) => {
+  test.slow();
+  await signUp(page);
+  const words = page.getByLabel('Describe what you are looking for');
+  await beforeScripts(page, '/screener', () => words.fill('net margin above 10%'));
+  await expect(words).toHaveValue('net margin above 10%');
+  await expect(page.getByRole('button', { name: 'Turn into filters' })).toBeEnabled();
+  await beforeScripts(page, '/screener', async () => { await words.fill('net margin above 10%'); await words.press('Enter'); });
+  await expect(page.getByText('Understood. Change any of it below.')).toBeVisible();
+
+  const why = page.getByLabel(/^Why do you own/);
+  await beforeScripts(page, '/theses/new?company=NASDAQ:AAPL', () => why.fill('It keeps most of what it earns. It has little debt.'));
+  await expect(why).toHaveValue('It keeps most of what it earns. It has little debt.');
+  await expect(page.getByRole('button', { name: /reasons/ }).first()).toBeEnabled();
 });
 
 test('typing on the privacy page before it is ready counts', async ({ page }) => {
@@ -113,15 +139,18 @@ test('choices ticked while setting up, before the page is ready, are kept', asyn
   await page.goto('/signup');
   await post(page, '/api/auth/sign-up/email', { name: person.name, email: person.email, password: person.password });
   await beforeScripts(page, '/welcome', async () => {
+    await page.getByRole('radio', { name: /^American/ }).check();
     await page.getByRole('checkbox', { name: /I understand/ }).check();
     await page.getByRole('checkbox', { name: /Use AI/ }).check();
   });
   await expect(page.getByRole('checkbox', { name: /Use AI/ })).toBeChecked();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await beforeScripts(page, '/welcome?step=2', () => page.getByRole('radio', { name: /^United States/ }).check());
-  await expect(page.getByRole('radio', { name: /^United States/ })).toBeChecked();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('combobox', { name: 'Company name or symbol' })).toHaveAttribute('placeholder', 'For example, Apple');
+  await expect(page.getByRole('heading', { name: 'Ask your first question' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Apple and Microsoft/ })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await beforeScripts(page, '/welcome', () => page.getByLabel('Your question').fill('How much debt does Wipro have?'));
+  await expect(page.getByLabel('Your question')).toHaveValue('How much debt does Wipro have?');
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
   await page.goto('/settings/privacy');
   await expect(page.getByRole('switch', { name: 'AI answers' })).toBeChecked();
 });

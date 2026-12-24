@@ -7,9 +7,8 @@ type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
 const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 test.setTimeout(90_000);
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
-async function signUp(page: Page) {
-  await ownAddress(page);
-  await page.goto('/signup', { waitUntil: 'networkidle' });
+async function fillSignUp(page: Page) {
+  await page.waitForLoadState('networkidle');
   await page.getByLabel('Your name').fill('E2E Person');
   await page.getByLabel('Email').fill(`e2e-${crypto.randomUUID()}@example.com`);
   await page.getByLabel('Password').fill('correct-horse-battery');
@@ -20,42 +19,79 @@ async function signUp(page: Page) {
     if (await create.isEnabled({ timeout: 500 }).catch(() => false)) await create.click();
     await expect(page).toHaveURL(/\/welcome/, { timeout: 4000 });
   }).toPass({ timeout: 40_000 });
+  await page.waitForLoadState('networkidle');
 }
-
-test('setting up is required, survives a reload and leads to a first company', async ({ page }) => {
-  await signUp(page);
-  // Nothing else opens until it is done, and the place asked for is remembered.
-  await page.goto('/theses');
-  await expect(page).toHaveURL(/\/welcome\?next=%2Ftheses/);
-  await page.goto('/welcome', { waitUntil: 'networkidle' });
-  await expect(heading(page, 'Before you start')).toBeVisible();
-  await accessible(page);
-
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page).not.toHaveURL(/step=2/);
-  await expect(heading(page, 'Before you start')).toBeVisible(); // the acknowledgement is required
+async function agree(page: Page) {
   await page.getByRole('checkbox', { name: /I understand/ }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(heading(page, 'Make it fit you')).toBeVisible();
-  await page.reload({ waitUntil: 'networkidle' });
-  await expect(heading(page, 'Make it fit you')).toBeVisible();
-  await page.getByRole('button', { name: 'Skip this' }).click();
-  await expect(heading(page, 'Add a company you own or follow')).toBeVisible();
+}
 
-  await page.getByRole('main').getByRole('combobox').fill('TCS');
-  await page.getByRole('option', { name: /Tata Consultancy/ }).click();
-  // The choice is confirmed, the person moves on, and the keyboard is where the new screen starts.
-  const picked = heading(page, 'Tata Consultancy Services Limited is your first company');
-  await expect(picked).toBeFocused();
-  await expect(page.getByText('On your watchlist.')).toBeVisible();
-  await expect(page.getByText('We do not have figures for Tata Consultancy Services Limited yet')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+test('a question typed on the front page waits through sign-up and is asked at the end', async ({ page }) => {
+  const asked = 'How have HDFC Bank’s bad loans changed?';
+  await ownAddress(page);
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.getByLabel('Ask your own question').fill(asked);
+  await page.getByRole('button', { name: 'Ask', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/signup/);
+  await expect(page.getByText(asked)).toBeVisible();
+  await accessible(page);
+  await fillSignUp(page);
+  await expect(heading(page, 'Before you start')).toBeVisible();
+  await expect(page.getByText(asked)).toBeVisible();
+  await agree(page);
+  await expect(heading(page, 'Your question is ready')).toBeFocused();
+  await expect(page.getByLabel('Your question')).toHaveValue(asked);
+  await accessible(page);
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/copilot')) sent.push(r.postData() ?? ''); });
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+  await expect(page.getByText('Added a chart of gross bad loans').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { level: 2, name: `You asked: ${asked}` })).toBeVisible();
+  expect(sent).toHaveLength(1); // asked once
+});
+
+test('setting up is two steps, is required, and survives a reload', async ({ page }) => {
+  await ownAddress(page);
+  await page.goto('/signup');
+  await fillSignUp(page);
+  await expect(page.getByText('Step 1 of 2')).toBeVisible();
+  await accessible(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(heading(page, 'Before you start')).toBeVisible(); // the acknowledgement is required
+  await agree(page);
+  await expect(heading(page, 'Ask your first question')).toBeFocused();
+  await expect(page.getByText(/thes[ei]s/i)).toHaveCount(0);
   await accessible(page);
   await page.reload({ waitUntil: 'networkidle' });
-  await expect(picked).toBeVisible();
-  await page.getByRole('link', { name: 'Write why I own it' }).click();
-  await expect(page).toHaveURL(/\/theses\/new\?company=NSE/);
-  await expect(page.getByText('Tata Consultancy Services Limited').first()).toBeVisible();
-  await page.goto('/watchlists');
-  await expect(page.getByText(/Tata Consultancy/).first()).toBeVisible();
+  await expect(heading(page, 'Ask your first question')).toBeVisible();
+  await page.getByRole('button', { name: /Compare the margins of Infosys and Wipro/ }).click();
+  await expect(page.getByLabel('Your question')).toHaveValue('Compare the margins of Infosys and Wipro');
+  await page.getByRole('link', { name: 'Skip for now' }).click();
+  await expect(page).toHaveURL(/\/ask$/);
+});
+
+test('someone on the way to another page goes there after one step', async ({ page }) => {
+  await ownAddress(page);
+  await page.goto('/signup');
+  await fillSignUp(page);
+  await page.goto('/screener');
+  await expect(page).toHaveURL(/\/welcome\?next=%2Fscreener/);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText(/^Step/)).toHaveCount(0);
+  await agree(page);
+  await expect(page).toHaveURL(/\/screener$/);
+});
+
+test('a question that cannot be sent stays in the box', async ({ page }) => {
+  await ownAddress(page);
+  await page.goto('/signup');
+  await fillSignUp(page);
+  await agree(page);
+  await page.route('**/api/copilot', (route) => route.abort());
+  await page.getByLabel('Your question').fill('How much debt does Wipro have?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('could not reach the site');
+  await expect(page.getByLabel('Your question')).toHaveValue('How much debt does Wipro have?');
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
 });

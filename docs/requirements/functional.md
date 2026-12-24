@@ -182,9 +182,9 @@ From sign-up to a first useful answer.
 
 | ID | Requirement | Priority | Phase | Accepted when |
 | --- | --- | --- | --- | --- |
-| FR-ONB-01 | Onboarding asks for as little as possible: market, explanation level and consent. | Must | R1 | It can be completed in under two minutes. Optional steps can be skipped. |
+| FR-ONB-01 | Onboarding asks for as little as possible: market and consent, then a first question. | Must | R1 | It can be completed in under two minutes. Optional steps can be skipped. |
 | FR-ONB-02 | Consent is asked per purpose and stored with the notice version. | Must | R1 | One `ConsentRecord` per purpose. Optional purposes start unticked. |
-| FR-ONB-03 | Onboarding ends on a useful screen. | Should | R1 | The user lands on `/ask` or a company page with a suggested question. |
+| FR-ONB-03 | Onboarding ends on a useful screen. | Should | R1 | The user lands on the answer to a first question, or on `/ask`. |
 
 ## Plans and billing
 

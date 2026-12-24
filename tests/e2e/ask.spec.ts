@@ -33,7 +33,6 @@ async function newMember(page: Page): Promise<string> {
   }).toPass({ timeout: 40_000 });
   await page.getByRole('checkbox', { name: /I understand/ }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Skip this' }).click();
   await expect(page).toHaveURL(/\/ask\?company=/);
   await page.waitForLoadState('networkidle');
   return name;

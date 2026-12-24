@@ -12,7 +12,7 @@ export default function DataSourcesPage() {
         <li><strong>US company filings and statements:</strong> the Securities and Exchange Commission&rsquo;s EDGAR system, which is public. We are not affiliated with or endorsed by the SEC.</li>
         <li><strong>A few Indian companies:</strong> Infosys, Wipro, HDFC Bank and Dr. Reddy&rsquo;s also file annual reports in the United States (Form 20-F), and we use those. They follow US or international accounting rules, so they can differ from the accounts published in India.</li>
         <li><strong>Price charts:</strong> supplied by TradingView, and loaded only when you ask for one. We do not use those prices in our own figures.</li>
-        <li><strong>Your uploads:</strong> documents you add yourself. They are used only for your account.</li>
+        <li><strong>Your uploads:</strong> documents you add yourself. From an Indian company&rsquo;s annual report we can also take the printed figures, once you have confirmed them. They are used only for your account and are never shown on a shared board.</li>
       </ul>
       <h2>Not yet available</h2>
       <p>We do not yet hold a licence for Indian share prices, or for the accounts of other Indian companies. Until we do, those figures show as &ldquo;Not available&rdquo;. We do not copy data from the NSE, BSE or Yahoo websites.</p>
