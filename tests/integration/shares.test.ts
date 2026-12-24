@@ -181,7 +181,7 @@ describe('what stays private', () => {
     await change(reader, mine!, { op: 'removeBlock', blockId: 'b1' });
     assert.equal((await openShared(token))?.blocks.length, 3);
   });
-  it('hides figures read from an upload, even when they were added after the link was made', async () => {
+  it('never reads a row marked as read from an upload, even one that was added to the shared accounts after the link was made', async () => {
     const p = await signUp('sharer');
     const b = await board(p, add({ type: 'statements', companyId: ID, statement: 'income' }));
     const { token } = await link(p, b);
@@ -189,10 +189,10 @@ describe('what stays private', () => {
     const row = await db.statementPeriod.create({ data: { instrumentId: ID, basis: 'CONSOLIDATED', periodType: 'ANNUAL', periodEnd: new Date('2027-03-31'), fiscalLabel: 'FY2027', currency: 'INR', items: statementItems({ revenue: 987654 }), source: 'upload', licence: 'USER' } });
     try {
       const seen = await openShared(token);
-      assert.deepEqual(seen?.blocks.map((x) => x.type), ['chart']);
+      assert.deepEqual(seen?.blocks.map((x) => x.type), ['chart', 'statements']);
       assert.ok(!JSON.stringify(seen).includes('987654'));
-      const view = (await look(p, b.id)).body as unknown as ShareView;
-      assert.match(view.leftOut[0].why, /figures from a document/);
+      // Nor does the owner get it this way: a person's own figures come only from their confirmed report.
+      assert.ok(!JSON.stringify(await getBoardOfConversation(p.id, b.conversationId)).includes('987654'));
     } finally { await db.statementPeriod.delete({ where: { id: row.id } }); }
   });
   it('dates a copilot note, and drops it when a figure it cites has changed', async () => {

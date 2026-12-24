@@ -5,6 +5,7 @@ import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log, requestContext } from '@/server/lib/log';
 import { boardCompanies } from '@/server/boards/companies';
+import { viewerMarket } from '@/server/reports/viewer-market';
 import { changesOfRun } from '@/server/boards/store';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
@@ -97,7 +98,7 @@ async function replay(run: AiRun, { userId, emit, signal }: AskInput): Promise<v
   const sendChanges = async () => {
     const fresh = (await changesOfRun(userId, run.id)).filter((c) => !sent.has(c.version));
     if (!fresh.length) return;
-    const names = await boardCompanies(fresh.flatMap((c) => [...c.before.companyIds, ...c.operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))]));
+    const names = await boardCompanies(fresh.flatMap((c) => [...c.before.companyIds, ...c.operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))]), userId);
     for (const { before, ...c } of fresh) { sent.add(c.version); emit({ type: 'board', ...c, changes: describeChanges(before, c.operations, names) }); }
   };
   while (isOpenStatus(current.status)) {
@@ -151,7 +152,9 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
   async function ask(input: AskInput): Promise<void> {
     const { userId, emit } = input;
     const idempotencyKey = input.request.plan ? planRunKey(userId, input.request.plan.id) : runKey(userId, input.request.idempotencyKey);
-    const deps = getDeps();
+    const shared = getDeps();
+    // Read for this person alone, so a company they have a confirmed report of has figures in this answer and in no other.
+    const deps: AiDeps = { ...shared, market: viewerMarket(userId, undefined, shared.market) };
     const existing = db.aiRun.findUnique({ where: { idempotencyKey } });
     let approved: ApprovedPlan | null = null;
     if (input.request.plan) {

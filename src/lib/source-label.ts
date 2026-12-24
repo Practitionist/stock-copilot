@@ -2,6 +2,7 @@
 const NAMES: readonly (readonly [RegExp, string])[] = [
   [/^sec-edgar(?::companyfacts)?/, 'SEC filings (EDGAR)'],
   [/^upload\b/, 'Your upload'],
+  [/^your-report(?::[\w,-]+)?/, 'From your report'],
   [/^india-vendor\b/, 'Licensed Indian market data'],
   [/^computed(?::[\w-]+)?/, 'Calculated from the figures we hold'],
   [/^your saved work\b/, 'Your saved work'],

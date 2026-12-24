@@ -217,6 +217,8 @@ model Filing {
   chunks       DocumentChunk[]
   statements   StatementPeriod[]
   guidance     GuidanceItem[]
+  report       ReportRead?
+  figures      ReportStatement[]
 
   @@unique([source, externalId])
   @@index([instrumentId, filedAt(sort: Desc)])
@@ -243,4 +245,48 @@ model DocumentChunk {
   // An HNSW index in the database (0001_init). Prisma has no name for that kind; without this line it would drop the index.
   @@index([embedding], map: "document_chunks_embedding_idx")
   @@map("document_chunks")
+}
+
+enum ReportReadStatus {
+  READING
+  REVIEW
+  CONFIRMED
+  FAILED
+}
+
+// What we read from an uploaded annual report, and what its owner changed. A proposal: nothing uses it.
+model ReportRead {
+  filingId          String           @id @map("filing_id")
+  status            ReportReadStatus @default(READING)
+  error             String?
+  startedAt         DateTime         @default(now()) @map("started_at") @db.Timestamptz(6)
+  attempts          Int              @default(1)
+  read              Json? // ReadReport in src/contracts/report.ts: printed text with its place on the page
+  edits             Json             @default("{}")
+  revision          Int              @default(0)
+  confirmedRevision Int?             @map("confirmed_revision")
+  updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  filing            Filing           @relation(fields: [filingId], references: [id], onDelete: Cascade)
+
+  @@map("report_reads")
+}
+
+// Figures a person confirmed from their own report. Kept apart from statement_periods on purpose, so that nothing written
+// for everyone can include them. The owner and the company are those of the document. Only src/server/reports reads this.
+model ReportStatement {
+  id          String         @id @default(cuid())
+  filingId    String         @map("filing_id")
+  basis       StatementBasis
+  periodEnd   DateTime       @map("period_end") @db.Date
+  reportEnd   DateTime       @map("report_end") @db.Date // newest year in the report: a later report wins
+  entityType  EntityType     @map("entity_type")
+  currency    String
+  items       Json
+  places      Json // for each line: the printed text and where it stands
+  integrity   Json           @default("[]")
+  confirmedAt DateTime       @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  filing      Filing         @relation(fields: [filingId], references: [id], onDelete: Cascade)
+
+  @@unique([filingId, basis, periodEnd])
+  @@map("report_statements")
 }

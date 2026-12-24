@@ -139,10 +139,12 @@ const KIND_NAME: Record<EntityKind, string> = { GENERAL: 'this kind of company',
 const missingList = (json: Prisma.JsonValue): string[] => (Array.isArray(json) ? json.filter((x): x is string => typeof x === 'string') : []);
 
 function toPoint(row: MetricValue, instrument: { entityType: EntityKind; country: string }): MetricPoint | null {
-  const { entityType, country } = instrument;
   const lineage = lineageSchema.safeParse(row.inputs);
-  if (!lineage.success || !visibleLicences().includes(lineage.data.licence)) return null;
-  const { source, sourceUrl, asOf, licence, currency, definitionBreak: changed } = lineage.data;
+  return lineage.success && visibleLicences().includes(lineage.data.licence) ? pointOf(row, instrument, lineage.data) : null;
+}
+type Computed = Pick<MetricValue, 'key' | 'periodType' | 'periodEnd' | 'value' | 'status' | 'missing' | 'formulaVersion'>;
+/** A computed value as people see it, with the reason when there is none. The caller has checked that it may be shown. */
+export function pointOf(row: Computed, { entityType, country }: { entityType: EntityKind; country: string }, { source, sourceUrl, asOf, licence, currency, definitionBreak: changed }: Omit<Lineage, 'statementIds' | 'items'>): MetricPoint {
   const missing = missingList(row.missing);
   const isAmount = METRIC_BY_KEY.get(row.key)?.unit === 'currency';
   // An amount we cannot label correctly is worse than none.

@@ -116,6 +116,8 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | `GET`, `POST /api/documents` | Session, 20 uploads an hour | List, with how to upload. Upload a PDF as a form (local development) |
 | `POST /api/documents/upload-token`, `POST /api/documents/complete` | Session | Send a PDF straight to private storage, then turn it into a document. `complete` is safe to repeat |
 | `GET /api/documents/[id]/file`, `DELETE /api/documents/[id]` | Session, own | Download the original, delete |
+| `GET`, `POST`, `PUT`, `DELETE /api/documents/[id]/figures` | Session, own | Figures read from an annual report: see them, start reading, save corrections, stop using them. Corrections name rows and printed text, never results |
+| `POST /api/documents/[id]/figures/confirm` | Session, own | Put the figures on screen into use, for this person only |
 
 ### Admin: in code
 

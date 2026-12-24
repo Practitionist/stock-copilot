@@ -7,6 +7,7 @@ import { autoTitle, newBoard } from '@/lib/board/rules';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { getHistory } from '@/server/market/metrics';
+import { ownFigures } from '@/server/reports/private-figures';
 import { boardCompanies } from './companies';
 import { resolveBoard } from './resolve';
 import { insertBoard, loadBoard, type BoardRecord } from './store';
@@ -58,16 +59,19 @@ async function staleNotes(board: Board): Promise<Set<string>> {
 
 /** The person may have typed a title for a block, so titles do not travel. Ours is written from what the block shows. */
 const bare = (b: BoardBlock): BoardBlock => { const content = contentOf(b); delete content.title; return { id: b.id, ...content }; };
+const OWN_FIGURES = 'It uses figures from a document that only you can read.';
 interface Prepared { state: Board; view: Omit<ShareView, 'link'> }
-async function prepare(record: BoardRecord): Promise<Prepared> {
+async function prepare(record: BoardRecord, ownerId: string): Promise<Prepared> {
   const { board } = record;
-  const [reasons, stale, companies] = await Promise.all([privateBlocks(board), staleNotes(board), boardCompanies(board.companyIds)]);
+  const [reasons, stale, companies, mine, own] = await Promise.all([privateBlocks(board), staleNotes(board), boardCompanies(board.companyIds, null), resolveBoard(record, ownerId), ownFigures(ownerId, board.companyIds)]);
+  // Figures from the owner's own report would be missing for a stranger. The whole block stays out, and the owner is told.
+  for (const b of mine.blocks) if (!reasons.has(b.id) && b.data && (holdsPrivate(b.data) || (b.type !== 'price' && b.companyIds.some((id) => own.has(id))))) reasons.set(b.id, OWN_FIGURES);
   for (const id of stale) if (!reasons.has(id)) reasons.set(id, 'A figure it cites has changed since it was written, or cannot be checked again.');
   const title = autoTitle(board.companyIds, companies) || 'Shared board';
   let blocks = board.blocks.filter((b) => !reasons.has(b.id)).map(bare);
   // The last look is at the figures themselves, as a stranger would get them.
   const filled = await resolveBoard({ ...record, board: { ...board, blocks } }, null);
-  for (const b of filled.blocks) if (holdsPrivate(b.data)) reasons.set(b.id, 'It uses figures from a document that only you can read.');
+  for (const b of filled.blocks) if (holdsPrivate(b.data)) reasons.set(b.id, OWN_FIGURES);
   blocks = blocks.filter((b) => !reasons.has(b.id));
   const heading = (b: BoardBlock, own: ReadonlyMap<string, BoardCompany> = companies) => headingOf(b, board, own);
   return {
@@ -85,7 +89,7 @@ async function ownBoard(userId: string, id: string): Promise<BoardRecord> {
 }
 export async function getShare(userId: string, id: string): Promise<ShareView> {
   const record = await ownBoard(userId, id);
-  const [{ view }, row] = await Promise.all([prepare(record), db.boardShare.findUnique({ where: { boardId: id } })]);
+  const [{ view }, row] = await Promise.all([prepare(record, userId), db.boardShare.findUnique({ where: { boardId: id } })]);
   return { ...view, link: linkView(row) };
 }
 
@@ -93,7 +97,7 @@ export async function getShare(userId: string, id: string): Promise<ShareView> {
 export async function shareBoard(userId: string, id: string, input: ShareBoard): Promise<ShareView & { path: string | null }> {
   const record = await ownBoard(userId, id);
   if (record.version !== input.expectedVersion) throw new AppError('CONFLICT', 'The board changed in the meantime. Look at it again before you share it.', { version: record.version });
-  const [{ state, view }, old] = await Promise.all([prepare(record), db.boardShare.findUnique({ where: { boardId: id } })]);
+  const [{ state, view }, old] = await Promise.all([prepare(record, userId), db.boardShare.findUnique({ where: { boardId: id } })]);
   const told = new Set(input.leftOut);
   if (view.leftOut.length !== told.size || view.leftOut.some((b) => !told.has(b.blockId))) throw new AppError('CONFLICT', 'Some parts of this board are private and are left out. Look at the list before you share it.', { leftOut: view.leftOut });
   if (!view.shown.length) throw new AppError('INVALID_INPUT', view.leftOut.length ? 'Everything on this board is private to you, so there is nothing to share.' : 'This board is empty, so there is nothing to share yet.');

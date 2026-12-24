@@ -53,7 +53,7 @@ export function UploadForm({ company: initial, config }: { company: InstrumentRe
     setPhase({ name: 'sending', percent: 0 });
     try {
       await sendDocument({ file, title: title.trim() || nameOf(file), instrumentId: company?.id ?? null }, config, setPhase, abort.current.signal);
-      toast({ title: 'Uploaded and read', description: 'You can ask about it now.' });
+      toast({ title: 'Uploaded and read', description: 'You can ask about it now. For charts and ratios, choose “Get its figures” below.' });
       setFile(null);
       setTitle('');
       if (input.current) input.current.value = '';
@@ -88,7 +88,8 @@ export function UploadForm({ company: initial, config }: { company: InstrumentRe
   );
 }
 
-export interface DocumentRow { id: string; title: string; status: string; error: string | null; uploadedAt: string | null; company: InstrumentRef | null }
+export interface DocumentRow { id: string; title: string; status: string; error: string | null; uploadedAt: string | null; company: InstrumentRef | null; /** Reading of its figures. Null when nobody asked for one, 'COVERED' when we hold the accounts already. */ figures: 'READING' | 'REVIEW' | 'CONFIRMED' | 'FAILED' | 'COVERED' | null }
+const FIGURES = { READING: 'Reading figures', REVIEW: 'Check its figures', CONFIRMED: 'Figures in use', FAILED: 'Figures not read' } as const;
 const STATUS: Record<string, { word: string; tone: BadgeTone }> = { INDEXED: { word: 'Ready', tone: 'up' }, FAILED: { word: 'Could not be read', tone: 'down' } };
 
 export function DocumentList({ documents }: { documents: DocumentRow[] }) {
@@ -105,6 +106,7 @@ export function DocumentList({ documents }: { documents: DocumentRow[] }) {
               {d.status === 'FAILED' && d.error ? <p className="text-sm text-ink-soft">{d.error}</p> : null}
             </div>
             <div className="flex flex-wrap gap-1">
+              {d.status === 'INDEXED' && d.figures !== 'COVERED' ? <LinkButton size="sm" variant="secondary" href={`/documents/${encodeURIComponent(d.id)}/figures`}>{d.figures ? FIGURES[d.figures] : 'Get its figures'}<span className="sr-only">: {d.title}</span></LinkButton> : null}
               {d.status === 'INDEXED' && d.company ? <LinkButton size="sm" variant="secondary" href={`/ask?company=${encodeURIComponent(d.company.id)}`}>Ask about it</LinkButton> : null}
               <a href={`/api/documents/${encodeURIComponent(d.id)}/file`} className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-pen hover:underline sm:min-h-8">Download<span className="sr-only"> {d.title}</span></a>
               <DeleteDocument {...d} />
@@ -123,7 +125,7 @@ function DeleteDocument({ id, title }: Pick<DocumentRow, 'id' | 'title'>) {
   const toast = useToast();
   return (
     <Dialog
-      open={open} onOpenChange={setOpen} title="Delete this document?" description="The file and the text we read from it are removed for good. Saved answers and thesis checks stay, but the quotes they took from it are replaced with “Source deleted”."
+      open={open} onOpenChange={setOpen} title="Delete this document?" description="The file, the text and any figures you confirmed from it are removed for good. Boards and saved answers stay, but blocks that used its figures become empty, and quotes and sentences that rest on it are replaced with “Source deleted”."
       trigger={<Button variant="quiet" size="sm" aria-label={`Delete ${title}`}>Delete</Button>}
       footer={<><DialogClose render={<Button variant="secondary" />}>Keep it</DialogClose><Button variant="danger" pending={pending} onClick={async () => {
         setPending(true);

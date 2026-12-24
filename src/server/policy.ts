@@ -20,9 +20,12 @@ export function policy() {
   };
 }
 
-/** Which rows may be shown. UNLICENSED and TEST data can never be served in production. */
+/**
+ * Which shared rows may be shown. UNLICENSED and TEST data can never be served in production. USER is never here: what one
+ * person uploaded is found only by its owner, through `visibleFiling` for documents and src/server/reports for figures.
+ */
 export function visibleLicences(): DataLicence[] {
-  return env().NODE_ENV === 'production' ? ['PUBLIC', 'COMMERCIAL', 'USER'] : env().NODE_ENV === 'test' ? ['PUBLIC', 'COMMERCIAL', 'USER', 'UNLICENSED', 'TEST'] : ['PUBLIC', 'COMMERCIAL', 'USER', 'UNLICENSED'];
+  return env().NODE_ENV === 'production' ? ['PUBLIC', 'COMMERCIAL'] : env().NODE_ENV === 'test' ? ['PUBLIC', 'COMMERCIAL', 'UNLICENSED', 'TEST'] : ['PUBLIC', 'COMMERCIAL', 'UNLICENSED'];
 }
 
 export const AI_DISCLOSURE = 'Written by AI from the sources shown. Numbers are calculated by code. For research and education only; not investment advice or a recommendation to buy, sell or hold.';

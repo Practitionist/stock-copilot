@@ -29,7 +29,7 @@ export async function getBoardOfConversation(userId: string, conversationId: str
 
 export async function createBoard(userId: string, input: z.infer<typeof createBoardSchema>): Promise<ResolvedBoard> {
   const companyIds = [...new Set(input.companyIds)];
-  const companies = await boardCompanies(companyIds);
+  const companies = await boardCompanies(companyIds, userId);
   if (companies.size < companyIds.length) throw new AppError('INVALID_INPUT', 'One of the companies you picked is not in our list.');
   const board = newBoard(input.title ?? ((autoTitle(companyIds, companies) || 'New board')), companyIds);
   const writer = { userId, by: 'PERSON' as const };
@@ -76,7 +76,7 @@ export async function changeBoard(userId: string, id: string, { expectedVersion,
     throw conflict(now.version);
   };
   if (record.version !== expectedVersion) return again();
-  const [stored, companies] = await Promise.all([toStored(userId, operations, record.board), boardCompanies([...record.board.companyIds, ...operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))])]);
+  const [stored, companies] = await Promise.all([toStored(userId, operations, record.board), boardCompanies([...record.board.companyIds, ...operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))], userId)]);
   const result = applyOperations(record.board, stored, companies);
   if (!result.ok) throw new AppError('INVALID_INPUT', result.problems[0].message, { problems: result.problems });
   const version = await commitChange({ userId, by: 'PERSON', requestKey: idempotencyKey }, id, expectedVersion, result);

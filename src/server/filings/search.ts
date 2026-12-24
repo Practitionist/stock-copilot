@@ -11,7 +11,7 @@ const CANDIDATES = 60;
 
 /** SQL twin of `visibleFiling`. Every search query must include it. */
 function visibleSql(viewerId: string | null): Prisma.Sql {
-  return Prisma.sql`f.status = 'INDEXED' AND f.licence::text = ANY(${visibleLicences()}) AND ((f.owner_user_id IS NULL AND f.licence <> 'USER') OR f.owner_user_id = ${viewerId})`;
+  return Prisma.sql`f.status = 'INDEXED' AND ((f.owner_user_id IS NULL AND f.licence::text = ANY(${visibleLicences()})) OR f.owner_user_id = ${viewerId})`;
 }
 
 /**

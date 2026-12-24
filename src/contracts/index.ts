@@ -12,3 +12,4 @@ export * from './portfolio.ts';
 export * from './billing.ts';
 export * from './privacy.ts';
 export * from './services.ts';
+export * from './report.ts';

@@ -16,7 +16,9 @@ import { projectScenario } from '@/server/finance/scenario';
 import { log } from '@/server/lib/log';
 import { indianFiler, mergersOf } from '@/server/market/providers/sec/india';
 import { marketService } from '@/server/market';
-import { getHistory, latestPeriods } from '@/server/market/metrics';
+import { latestPeriods } from '@/server/market/metrics';
+import { reportsBehind } from '@/server/reports/source';
+import { viewerMarket } from '@/server/reports/viewer-market';
 import { columnsFor, PLAIN_LOOK } from '@/features/screener/look';
 import { boardCompanies } from './companies';
 import { currencyNote, lineUp, type Entry } from './line-up';
@@ -52,7 +54,8 @@ const passageKey = (p: BoardPassage) => `${p.chunkId}:${p.from}:${p.to}`;
 
 /**
  * Fills every block from the database, all at once. Nothing on a board is trusted to be a figure: values, periods,
- * currencies and sources are read here, and documents only when this person may see them. Null is a stranger with a link.
+ * currencies and sources are read here, and documents and figures from a person's own report only when this person may
+ * see them. Null is a stranger, who sees neither.
  */
 export async function resolveBoard(record: BoardRecord, viewerId: string | null): Promise<ResolvedBoard> {
   const { board } = record;
@@ -65,18 +68,20 @@ export async function resolveBoard(record: BoardRecord, viewerId: string | null)
   const yearIds = [...new Set(whatIfs.map((b) => b.companyId))];
   const flagIds = [...new Set(of('redFlags').flatMap((b) => companiesOf(b, board)))];
   const passages = of('quotes').flatMap((b) => b.passages);
-  const cited = [...new Set(of('note').flatMap((b) => b.citations.flatMap((c) => (c.type === 'passage' ? [c.filingId] : []))))];
+  const cited = [...new Set(of('note').flatMap((b) => b.citations.flatMap((c) => (c.type === 'passage' ? [c.filingId] : reportsBehind(c.provenance.source)))))];
+  const market = viewerMarket(viewerId, board.companyIds);
   const yearly = measured.some((b) => b.type === 'tiles' || (b.type === 'compare' && b.over === 'latest'));
 
-  const [companies, history, lines, years, flags, screens, quotes, readable] = await Promise.all([
-    boardCompanies(board.companyIds),
-    keys.length ? getHistory(board.companyIds, keys, [...new Set([span.periodType, ...(yearly ? ['ANNUAL' as const] : [])])]) : [],
-    Promise.all(lineIds.map(async (id) => [id, await marketService.getStatementLines(id, { periodType: span.periodType, limit: span.count })] as const)).then((r) => new Map(r)),
-    Promise.all(yearIds.map(async (id) => [id, await marketService.getStatementLines(id, { periodType: 'ANNUAL', limit: SCENARIO_HISTORY })] as const)).then((r) => new Map(r)),
-    Promise.all(flagIds.map(async (id) => [id, await marketService.getRedFlags(id)] as const)).then((r) => new Map(r)),
+  const [companies, history, lines, years, flags, screens, quotes, readable, own] = await Promise.all([
+    boardCompanies(board.companyIds, viewerId),
+    keys.length ? market.getHistory(board.companyIds, keys, [...new Set([span.periodType, ...(yearly ? ['ANNUAL' as const] : [])])]) : [],
+    Promise.all(lineIds.map(async (id) => [id, await market.getStatementLines(id, { periodType: span.periodType, limit: span.count })] as const)).then((r) => new Map(r)),
+    Promise.all(yearIds.map(async (id) => [id, await market.getStatementLines(id, { periodType: 'ANNUAL', limit: SCENARIO_HISTORY })] as const)).then((r) => new Map(r)),
+    Promise.all(flagIds.map(async (id) => [id, await market.getRedFlags(id)] as const)).then((r) => new Map(r)),
     Promise.all(of('screen').map(async (b) => [b.id, await runScreen(b)] as const)).then((r) => new Map(r)),
     loadPassages(passages, viewerId),
     cited.length ? db.filing.findMany({ where: { AND: [{ id: { in: cited } }, visibleFiling(viewerId)] }, select: { id: true } }).then((r) => new Set(r.map((f) => f.id))) : new Set<string>(),
+    market.own(),
   ]);
   const points = new Map(history.map((h) => [h.instrument.id, h.points]));
   const sources: Sources = { board, companies, points, lines, years, flags, screens, quotes, readable };
@@ -85,7 +90,9 @@ export async function resolveBoard(record: BoardRecord, viewerId: string | null)
     board, companies: board.companyIds.flatMap((id) => companies.get(id) ?? []),
     blocks: blocks.map((b) => {
       const { data, reason, notes = [] } = fill(b, sources);
-      return { id: b.id, type: b.type, request: b, heading: headingOf(b, board, companies), companyIds: companiesOf(b, board).filter((id) => companies.has(id)), data, reason, notes: notes.filter((n) => n !== null) } as ResolvedBlock;
+      const companyIds = companiesOf(b, board).filter((id) => companies.has(id));
+      const mine = data && b.type !== 'price' ? companyIds.filter((id) => own.has(id)).map((id) => companies.get(id)!.short) : [];
+      return { id: b.id, type: b.type, request: b, heading: headingOf(b, board, companies), companyIds, data, reason, notes: [...notes.filter((n) => n !== null), ...(mine.length ? [`${list(mine)}: from your report. Only you see ${mine.length === 1 ? 'these' : 'their'} figures.`] : [])] } as ResolvedBlock;
     }),
   };
 }
@@ -169,7 +176,11 @@ function fill(b: BoardBlock, s: Sources): Filled {
     }
     case 'note': {
       // "deleted" is what a citation is changed to when its document is deleted. The words are gone already.
-      const hidden = b.citations.some((c) => c.type === 'passage' && c.filingId !== 'deleted' && !s.readable.has(c.filingId));
+      const hidden = b.citations.some((c) => {
+        const behind = c.type === 'passage' ? [c.filingId] : reportsBehind(c.provenance.source);
+        // A private figure whose document we cannot name is shown to nobody.
+        return behind.some((id) => id !== 'deleted' && !s.readable.has(id)) || (c.provenance.licence === 'USER' && !behind.length);
+      });
       return hidden ? empty('This note rests on a document that is no longer available to you.') : { data: { text: b.text, by: b.by, citations: b.citations, at: b.at ?? null }, reason: null };
     }
     case 'price': return mine[0] ? { data: { instrument: mine[0] }, reason: null } : empty('We do not know this company.');
