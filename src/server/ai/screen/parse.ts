@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { screenFilterSchema, type ParsedScreen, type ScreenQuery } from '@/contracts';
+import { amountCurrency, screenFilterSchema, type ParsedScreen, type ScreenQuery } from '@/contracts';
 import { METRIC_BY_KEY } from '@/contracts/metrics';
 import { defaultDeps } from '../deps';
 import { SCREEN_PARSE } from '../prompts';
@@ -27,8 +27,7 @@ export async function parseScreen(input: { userId: string; text: string; /** The
     auditInput: { parts: open.length },
   });
   if (!result.ok) return parsed;
-  const { country } = parsed.query;
-  const currency = country === 'ALL' ? null : country === 'IN' ? 'INR' : 'USD';
+  const currency = amountCurrency(parsed.query);
   const typed = numbers.map((n) => Math.abs(n.value));
   const accepted = result.output.filters.flatMap((f) => { const ok = screenFilterSchema.safeParse(f); return ok.success && typed.some((v) => Math.abs(v - Math.abs(f.value)) < 1e-9 * Math.max(1, v)) ? [ok.data] : []; })
     .filter((f) => currency || f.value === 0 || METRIC_BY_KEY.get(f.metricKey)?.unit !== 'currency')

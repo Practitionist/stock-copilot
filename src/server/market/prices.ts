@@ -8,14 +8,14 @@ import { isoDay, toDate } from './statements';
 
 /** The last closing price we are licensed to show. Never described as live. */
 export async function getQuote(id: string): Promise<Quote | null> {
-  const [bars, instrument] = await Promise.all([
-    db.priceBar.findMany({ where: { instrumentId: id, licence: { in: visibleLicences() } }, orderBy: { date: 'desc' }, take: 2 }),
-    db.instrument.findUnique({ where: { id }, select: { currency: true } }),
-  ]);
-  const [last, previous] = bars;
-  if (!last || !instrument) return null;
+  const [bars, instrument] = await Promise.all([lastBars(id), db.instrument.findUnique({ where: { id }, select: { currency: true } })]);
+  return instrument ? quoteOf(instrument.currency, bars) : null;
+}
+export const lastBars = (id: string) => db.priceBar.findMany({ where: { instrumentId: id, licence: { in: visibleLicences() } }, orderBy: { date: 'desc' }, take: 2 });
+export function quoteOf(currency: string, [last, previous]: Awaited<ReturnType<typeof lastBars>>): Quote | null {
+  if (!last) return null;
   const plain = (b: typeof last) => ({ ...b, close: b.close.toNumber(), adjClose: b.adjClose.toNumber() });
-  return toQuote(instrument.currency, plain(last), previous && plain(previous));
+  return toQuote(currency, plain(last), previous && plain(previous));
 }
 function toQuote(currency: string, last: { date: Date; close: number; adjClose: number; source: string; licence: DataLicence }, previous?: { adjClose: number }): Quote {
   const before = previous?.adjClose ?? 0;

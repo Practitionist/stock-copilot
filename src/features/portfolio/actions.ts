@@ -7,7 +7,7 @@ import { requireUser } from '@/server/auth/session';
 import { AppError } from '@/server/lib/errors';
 import { rateLimit } from '@/server/lib/rate-limit';
 import { confirmImport, createPortfolio, deletePortfolio, previewImport, removeHolding, renamePortfolio, setHolding, type ImportCheck } from '@/server/portfolio';
-import type { Held, Lot, MergeMode } from '@/server/portfolio/merge';
+import type { Held, ImportMode, Lot, MergeMode } from '@/server/portfolio/merge';
 import { chosenId } from './choices';
 
 const id = z.string().min(1).max(64);
@@ -37,9 +37,9 @@ export async function previewImportAction(portfolioName: string, csv: string) {
   });
 }
 
-export async function confirmImportAction(portfolioName: string, csv: string, choices: Record<string, string>, merge: { mode: MergeMode; seen: Held }) {
+export async function confirmImportAction(portfolioName: string, csv: string, choices: Record<string, string>, merge: { mode: ImportMode; seen: Held }) {
   return mine(async (userId) => {
-    const input = check(z.object({ portfolioName: name, csv: csvImportSchema.shape.csv, choices: z.record(z.string(), id), mode: z.enum(['add', 'replace']), seen: z.record(z.string(), lot) }), { portfolioName, csv, choices, ...merge });
+    const input = check(z.object({ portfolioName: name, csv: csvImportSchema.shape.csv, choices: z.record(z.string(), id), mode: z.enum(['add', 'replace', 'keep']), seen: z.record(z.string(), lot) }), { portfolioName, csv, choices, ...merge });
     await rateLimit(`import:${userId}`, { max: 30, windowSec: 600 });
     // Matched again on the server: the browser only says which candidate it picked.
     const { portfolioId, imported } = await confirmImport(userId, input.portfolioName, input.csv, { mode: input.mode, seen: input.seen, pick: (row) => chosenId(row, input.choices) });

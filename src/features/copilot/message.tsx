@@ -6,11 +6,10 @@ import { EvidenceSheet } from '@/components/data/evidence-sheet';
 import { AiDisclosure, DataGapNote } from '@/components/data/notes';
 import { Button, LinkButton } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
-import { isReframeNote } from '@/server/ai/policy/notes';
 import { alignQuotes, splitFacts } from './facts-table';
 import { FactsView } from './facts-view';
 import { DoneSteps } from './progress';
-import { answerToText, sourceNumbers, type AnswerMessage } from './answer-text';
+import { answerToText, sourceNumbers, splitGaps, type AnswerMessage } from './answer-text';
 
 export interface AnswerProps {
   message: AnswerMessage;
@@ -49,11 +48,8 @@ function BoardChanges({ changes, onShow }: { changes: readonly string[]; onShow:
 export function AnswerMessageView({ message: stored, question, thesisHref, plainWords, depth, onFollowUp, steps = [], onShow }: AnswerProps) {
   const { outcome } = stored;
   const message = outcome === 'FACTS_ONLY' ? { ...stored, citations: alignQuotes(stored.answer, stored.citations) } : stored;
-  const reframeNote = message.answer.gaps.find(isReframeNote);
-  const gaps = message.answer.gaps.filter((g) => !isReframeNote(g));
-  // For a facts-only answer the first gap is the reason AI did not write it, so it belongs on top.
-  const reason = outcome === 'FACTS_ONLY' ? gaps[0] ?? null : null;
-  const answer = { ...message.answer, gaps: reason ? gaps.slice(1) : gaps };
+  const { reframeNote, reason, gaps } = splitGaps(message);
+  const answer = { ...message.answer, gaps };
   const numbers = sourceNumbers(message);
   const cited = message.citations.filter((c) => numbers.has(c.id)).sort((a, b) => numbers.get(a.id)! - numbers.get(b.id)!);
 

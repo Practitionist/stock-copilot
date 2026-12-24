@@ -1,5 +1,5 @@
 import 'server-only';
-import type { CompanyEvent, CompanyView, GuidanceView, InstrumentRef, MetricPoint, MetricSeries } from '@/contracts';
+import type { CompanyEvent, CompanyView, GuidanceView, InstrumentRef, MetricPoint, MetricSeries, StatementLines } from '@/contracts';
 import { METRICS } from '@/contracts';
 import type { Instrument } from '@/generated/prisma/client';
 import { currencyName } from '@/lib/format';
@@ -7,13 +7,15 @@ import { db } from '@/server/db';
 import { listFilings, toFilingSummary } from '@/server/filings/list';
 import { visibleLicences } from '@/server/policy';
 import { toRef } from './instruments';
-import { getMetrics, getRedFlags, latestPeriods } from './metrics';
-import { getQuote, noQuoteReason } from './prices';
+import { basisOf, flagsOf, latestPeriods, pointsOf } from './metrics';
+import { lastBars, noQuoteReason, quoteOf } from './prices';
 import { resolveProvider } from './providers/router';
 import { filerOfUsListing, indianFiler, indianFilerGaps, isIndianFilerSource } from './providers/sec/india';
+import { toStatementLines } from './statement-lines';
 import { isoDay } from './statements';
 
-async function peersOf(i: Instrument): Promise<InstrumentRef[]> {
+type Near = Pick<Instrument, 'id' | 'sector' | 'industry' | 'country'>;
+async function peersOf(i: Near): Promise<InstrumentRef[]> {
   if (!i.sector) return [];
   const where = { sector: i.sector, coverage: true, country: i.country, id: { not: i.id } };
   const orderBy = [{ phase: 'asc' as const }, { name: 'asc' as const }];
@@ -49,16 +51,24 @@ function latestAnnual(history: MetricPoint[]): MetricPoint | null {
 
 const FIFTEEN_MONTHS = 456 * 86_400_000;
 
-export async function getCompany(id: string): Promise<CompanyView | null> {
+export interface CompanyPage { company: CompanyView; /** Newest first, as far back as the charts go. */ annual: StatementLines[]; quarterly: StatementLines[] }
+export const getCompany = async (id: string): Promise<CompanyView | null> => (await loadCompany(id))?.company ?? null;
+
+/** `near`: what is already known about the company, so its peers need not wait for its row. */
+export async function loadCompany(id: string, near?: Omit<Near, 'id'>): Promise<CompanyPage | null> {
   // Everything is asked for at once: the database is far away, so each question that waits for another is felt.
   const found = db.instrument.findUnique({ where: { id } }).then((r) => r);
-  const [row, quote, points, redFlags, filings, events, guidance, peers, periods] = await Promise.all([
-    found, getQuote(id), getMetrics(id), getRedFlags(id), listFilings(id, null), eventsOf(id), guidanceOf(id), found.then((r) => (r ? peersOf(r) : [])),
-    db.statementPeriod.findMany({ where: { instrumentId: id, supersededById: null, licence: { in: visibleLicences() } }, omit: { items: true }, orderBy: { periodEnd: 'desc' } }),
+  // Each table is read once: the same rows give the figures, the flags and the statements.
+  const [row, bars, stored, statements, filings, events, guidance, peers, newestReport] = await Promise.all([
+    found, lastBars(id), db.metricValue.findMany({ where: { instrumentId: id }, orderBy: [{ periodEnd: 'desc' }, { key: 'asc' }] }),
+    db.statementPeriod.findMany({ where: { instrumentId: id, licence: { in: visibleLicences() } }, orderBy: [{ periodEnd: 'desc' }, { version: 'asc' }] }),
+    listFilings(id, null), eventsOf(id), guidanceOf(id), near ? peersOf({ id, ...near }) : found.then((r) => (r ? peersOf(r) : [])),
+    db.filing.findFirst({ where: { instrumentId: id, type: 'ANNUAL_REPORT', ownerUserId: null, licence: { in: visibleLicences() }, periodEnd: { not: null } }, orderBy: { periodEnd: 'desc' }, select: { periodEnd: true } }),
   ]);
   if (!row) return null;
-  // Same rule as `statementBasis`: group accounts when there are any.
-  const basis = periods.some((s) => s.basis === 'CONSOLIDATED') ? 'CONSOLIDATED' : (periods[0]?.basis ?? null);
+  const quote = quoteOf(row.currency, bars), points = pointsOf(row, stored), redFlags = flagsOf(row.entityType, stored.toReversed(), statements);
+  const periods = statements.filter((s) => s.supersededById === null);
+  const basis = basisOf(periods);
   const reason = quote ? null : noQuoteReason(row);
   const metrics = METRICS.filter((d) => (d.appliesTo as readonly string[]).includes(row.entityType)).map((definition): MetricSeries => {
     const history = points.filter((p) => p.key === definition.key);
@@ -78,7 +88,7 @@ export async function getCompany(id: string): Promise<CompanyView | null> {
     const filer = current[0] && isIndianFilerSource(current[0].source) ? indianFiler(id) : null;
     if (filer) gaps.push(...indianFilerGaps(filer));
     const newestAnnual = current.find((s) => s.periodType === 'ANNUAL')?.periodEnd;
-    const unread = await db.filing.findFirst({ where: { instrumentId: id, type: 'ANNUAL_REPORT', ownerUserId: null, licence: { in: visibleLicences() }, ...(newestAnnual ? { periodEnd: { gt: newestAnnual } } : {}) }, orderBy: { periodEnd: 'desc' } });
+    const unread = newestAnnual && newestReport?.periodEnd && newestReport.periodEnd > newestAnnual ? newestReport : null;
     if (unread?.periodEnd && newestAnnual) gaps.push(`The annual report for the year to ${isoDay(unread.periodEnd)} has been filed, but its figures are not in the public data we read yet. The newest full year shown ended ${isoDay(newestAnnual)}.`);
     else if (current[0] && Date.now() - current[0].periodEnd.getTime() > FIFTEEN_MONTHS) gaps.push(`The newest accounts we hold are for the period ended ${isoDay(current[0].periodEnd)}.`);
     if (current[0] && current[0].currency !== row.currency) gaps.push(`The company reports in ${currencyName(current[0].currency)}, so amounts are shown in ${currencyName(current[0].currency)}. The share trades in ${currencyName(row.currency)}, so measures that use the price are not calculated.`);
@@ -88,9 +98,11 @@ export async function getCompany(id: string): Promise<CompanyView | null> {
   if (row.country === 'IN' && !points.some((p) => p.key === 'promoter_holding' && p.value !== null)) gaps.push('Promoter holding and pledge data are not available.');
   if (filings.length > 0 && !filings.some((f) => f.status === 'INDEXED')) gaps.push('The text of this company’s filings has not been read yet, so it cannot be searched.');
 
-  return {
+  const linesOf = (type: 'ANNUAL' | 'QUARTER', limit: number) => periods.filter((s) => s.basis === basis && s.periodType === type).slice(0, limit).map(toStatementLines);
+  const company: CompanyView = {
     instrument: toRef(row),
     about: row.about && row.aboutSource ? { text: row.about, provenance: { source: row.aboutSource, sourceUrl: null, asOf: isoDay(row.updatedAt), licence: row.country === 'US' ? 'PUBLIC' : 'COMMERCIAL' } } : null,
     quote, quoteUnavailableReason: reason, metrics, redFlags, filings, events, guidance, peers, dataGaps: gaps,
   };
+  return { company, annual: linesOf('ANNUAL', 8), quarterly: linesOf('QUARTER', 13) };
 }

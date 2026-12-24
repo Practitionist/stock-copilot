@@ -45,6 +45,11 @@ const currentIdentity = cache(async () => {
   return getIdentity(await headers());
 });
 
+/** `getVisitor` for the page being drawn, with one lookup however many parts of it ask. */
+export async function currentVisitor(): Promise<{ user: SessionUser | null; unsure: boolean }> {
+  try { return { user: (await currentIdentity())?.user ?? null, unsure: false }; } catch { return { user: null, unsure: true }; }
+}
+
 /** For pages and server actions: redirects to /login when signed out, to the role's home when the role is wrong. */
 export async function requireUser(roles?: readonly Role[]): Promise<SessionUser> {
   // Loaded here because next/navigation cannot be imported by the node:test runner.

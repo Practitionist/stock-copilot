@@ -18,13 +18,13 @@ import { listSaved } from '@/features/screener/saved';
 import { SaveScreen, SavedScreens } from '@/features/screener/saved-list';
 import { lookFromParams, queryFromParams } from '@/features/screener/url';
 import { Section } from '@/features/settings/parts';
-import { formatNumber } from '@/lib/format';
+import { currencyName, formatNumber } from '@/lib/format';
 import { plural } from '@/lib/plural';
-import { METRIC_BY_KEY, type ScreenQuery } from '@/contracts';
+import { amountCurrency, METRIC_BY_KEY, type ScreenQuery } from '@/contracts';
 import { requireUser } from '@/server/auth/session';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
-import { conditionFigures, listSectors, screenMatches, screenPage, type MatchRow, type PageCompany } from '@/server/screener';
+import { conditionFigures, leftOutByCurrency, listSectors, type LeftOut, screenMatches, screenPage, type MatchRow, type PageCompany } from '@/server/screener';
 
 export const metadata: Metadata = { title: 'Screener' };
 
@@ -49,11 +49,19 @@ function search(query: ScreenQuery, look: Look): Promise<Found> {
   return found.catch((e: unknown) => { if (e instanceof AppError) return { view: 'error', error: e.message, total: 0 }; throw e; });
 }
 
+/** Names who is not in the list only because of the currency of the accounts. */
+function OtherCurrency({ query, leftOut }: { query: ScreenQuery; leftOut: LeftOut }) {
+  const { companies, total } = leftOut, amounts = amountCurrency(query);
+  if (total === 0 || !amounts) return null;
+  const names = companies.map((c) => `${c.name} (${currencyName(c.currency)})`).join(', ');
+  return <p className="border-l-2 border-rule-strong pl-3 text-sm">Left out because {total === 1 ? 'its' : 'their'} accounts are not in {currencyName(amounts)}: {names}{total > companies.length ? ` and ${total - companies.length} more` : ''}. We compare an amount only with accounts in the same currency, and never convert. To see {total === 1 ? 'it' : 'them'}, change the unit of the amount.</p>;
+}
+
 function Companies({ query, look, found }: { query: ScreenQuery; look: Look; found: Found }) {
   if (found.view === 'error') return <><h2 className="text-2xl">Companies</h2><p role="alert" className="font-semibold text-down">{found.error}</p></>;
   if (found.total === 0) return <EmptyState title="No company matches">Loosen or remove a filter. A company is also left out when the figure a filter needs is not available.</EmptyState>;
   const { x, y } = axesFor(query, look);
-  const measure = (key: string) => { const m = METRIC_BY_KEY.get(key)!; return { name: m.label, unit: m.unit, currency: query.country === 'US' ? 'USD' as const : 'INR' as const }; };
+  const measure = (key: string) => { const m = METRIC_BY_KEY.get(key)!; return { name: m.label, unit: m.unit, currency: amountCurrency(query) ?? 'INR' as const }; };
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-x-6 border-b border-rule">
@@ -82,10 +90,12 @@ async function Screener({ userId, params }: { userId: string; params: Record<str
   const look = lookFromParams(params);
   // Nothing is listed until asked for: an unfiltered list would read like a ranking.
   const run = params.run !== undefined || query.filters.length > 0;
-  const [sectors, saved, covered, figures, result] = await Promise.all([
+  const [sectors, saved, covered, figures, result, leftOut] = await Promise.all([
     listSectors(query.country === 'ALL' ? undefined : query.country), listSaved(userId),
     db.instrument.groupBy({ by: ['country'], where: { coverage: true }, _count: true }),
     conditionFigures(query.filters.map((f) => f.metricKey)), run ? search(query, look) : null,
+    // Extra help: the list opens without it.
+    run ? leftOutByCurrency(query).catch(() => null) : null,
   ]);
   const count = (country: string) => formatNumber(covered.find((c) => c.country === country)?._count ?? 0, 0);
   return (
@@ -94,6 +104,7 @@ async function Screener({ userId, params }: { userId: string; params: Record<str
       {result ? (
         <div id={RESULTS_ID} tabIndex={-1} aria-label="Companies found" role="region" className="mt-4 flex scroll-mt-16 flex-col gap-3 border-t border-rule pt-3 pb-8 outline-none">
           <Companies query={query} look={look} found={result} />
+          {leftOut ? <OtherCurrency query={query} leftOut={leftOut} /> : null}
           <SaveScreen query={query} look={look} />
         </div>
       ) : <Starters country={query.country} />}

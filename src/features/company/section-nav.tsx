@@ -1,9 +1,9 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 /** Links to each part of the page. Scrolls sideways on a phone and keeps the current part in view. */
-export function SectionNav({ sections }: { sections: { id: string; label: string }[] }) {
+export function SectionNav({ sections }: { sections: { id: string; label: ReactNode }[] }) {
   const [active, setActive] = useState(sections[0]?.id);
   const list = useRef<HTMLUListElement>(null);
   const nav = useRef<HTMLElement>(null);

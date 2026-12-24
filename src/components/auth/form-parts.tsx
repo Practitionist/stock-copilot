@@ -20,8 +20,8 @@ export function authErrorText(error: AuthError): string {
     case 'INVALID_BACKUP_CODE': return 'That backup code is not valid. Each one works only once.';
     case 'INVALID_PASSWORD': return 'That password is not correct.';
     default:
-      // Our own limit on one account (RATE_LIMITED) says how long in its message. The general ones reset within a minute.
-      if (error.status === 429 && error.code !== 'RATE_LIMITED') return 'Too many attempts at once. Wait a minute and try again.';
+      // Our limits (RATE_LIMITED) say how long in their message. Of any other we do not know, so we do not promise.
+      if (error.status === 429 && error.code !== 'RATE_LIMITED') return 'Too many attempts. Wait a few minutes and try again.';
       if ((error.status ?? 0) >= 500) return 'Something is wrong on our side, not with your details. Please try again in a few minutes.';
       return error.message || 'That did not work. Please try again.';
   }

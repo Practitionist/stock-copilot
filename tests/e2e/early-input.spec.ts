@@ -53,13 +53,39 @@ test('a watchlist name and a company typed before the page is ready are not lost
   await expect(page.getByRole('link', { name: /Apple/ })).toBeVisible();
 });
 
-test('a question typed before the page is ready can be asked', async ({ page }) => {
+test('a question typed before the page is ready stays, and Enter pressed early still sends it', async ({ page }) => {
   test.slow();
   await signUp(page);
-  await beforeScripts(page, '/ask', () => page.getByRole('textbox', { name: 'Your question' }).fill('Give me an overview of Infosys'));
-  await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveValue('Give me an overview of Infosys');
-  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  const box = page.getByRole('textbox', { name: 'Your question' });
+  await beforeScripts(page, '/ask?company=NASDAQ:AAPL', () => box.fill('How much debt is there?'));
+  await expect(box).toHaveValue('How much debt is there?');
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
+  await expect(page).toHaveURL(/\/ask\?company=/);
+
+  await beforeScripts(page, '/ask?company=NASDAQ:AAPL', async () => { await box.fill('How much debt is there?'); await box.press('Enter'); });
   await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { name: 'How much debt is there?', level: 2 })).toBeVisible();
+  // Afterwards Enter and Shift with Enter work as always.
+  await expect(page.getByRole('link', { name: 'Save as thesis' })).toBeVisible({ timeout: 30_000 });
+  await box.fill('one');
+  await box.press('Shift+Enter');
+  await expect(box).toHaveValue('one\n');
+});
+
+test('a screen described and a reason written before the page is ready are kept', async ({ page }) => {
+  test.slow();
+  await signUp(page);
+  const words = page.getByLabel('Describe what you are looking for');
+  await beforeScripts(page, '/screener', () => words.fill('net margin above 10%'));
+  await expect(words).toHaveValue('net margin above 10%');
+  await expect(page.getByRole('button', { name: 'Turn into filters' })).toBeEnabled();
+  await beforeScripts(page, '/screener', async () => { await words.fill('net margin above 10%'); await words.press('Enter'); });
+  await expect(page.getByText('Understood. Change any of it below.')).toBeVisible();
+
+  const why = page.getByLabel(/^Why do you own/);
+  await beforeScripts(page, '/theses/new?company=NASDAQ:AAPL', () => why.fill('It keeps most of what it earns. It has little debt.'));
+  await expect(why).toHaveValue('It keeps most of what it earns. It has little debt.');
+  await expect(page.getByRole('button', { name: /reasons/ }).first()).toBeEnabled();
 });
 
 test('typing on the privacy page before it is ready counts', async ({ page }) => {
@@ -118,6 +144,9 @@ test('choices ticked while setting up, before the page is ready, are kept', asyn
   });
   await expect(page.getByRole('checkbox', { name: /Use AI/ })).toBeChecked();
   await page.getByRole('button', { name: 'Continue' }).click();
+  // Leaving before the agreement is saved starts again at the first step, as it should.
+  await expect(page.getByRole('heading', { name: 'Make it fit you' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
   await beforeScripts(page, '/welcome?step=2', () => page.getByRole('radio', { name: /^United States/ }).check());
   await expect(page.getByRole('radio', { name: /^United States/ })).toBeChecked();
   await page.getByRole('button', { name: 'Continue' }).click();

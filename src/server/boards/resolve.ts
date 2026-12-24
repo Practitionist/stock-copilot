@@ -3,7 +3,7 @@ import { buildFlow, flowInput } from '@/components/charts/geometry/flow';
 import {
   METRIC_BY_KEY, screenQuerySchema, type BoardBlock, type BoardCompany, type BoardPassage, type Citation, type CompareCell, type MetricPoint, type MetricSeries, type RedFlag, type ResolvedBlock, type ResolvedBoard, type StatementLines,
 } from '@/contracts';
-import { GENERAL_STATEMENTS, LENDER_STATEMENTS } from '@/features/company/statement-rows';
+import { gapNotes, GENERAL_STATEMENTS, LENDER_STATEMENTS, rowsFor } from '@/features/company/statement-rows';
 import { headingOf } from '@/lib/board/describe';
 import { applies, companiesOf, list, type Companies } from '@/lib/board/rules';
 import { formatPeriod } from '@/lib/format';
@@ -135,8 +135,8 @@ function fill(b: BoardBlock, s: Sources): Filled {
       const lines = s.lines.get(b.companyId) ?? [], [company] = mine;
       if (!company || !lines.length) return empty(noLines(company, s));
       const lender = company.entityType === 'BANK' || company.entityType === 'NBFC';
-      const { title, rows } = (lender ? LENDER_STATEMENTS : GENERAL_STATEMENTS).find((x) => x.id === b.statement)!;
-      return { data: { statement: b.statement, title, rows, lines }, reason: null };
+      const statement = (lender ? LENDER_STATEMENTS : GENERAL_STATEMENTS).find((x) => x.id === b.statement)!;
+      return { data: { statement: b.statement, title: statement.title, rows: rowsFor(statement, lines), lines }, reason: null, notes: gapNotes(statement, lines) };
     }
     case 'moneyFlow': {
       const line = s.lines.get(b.companyId)?.[0];

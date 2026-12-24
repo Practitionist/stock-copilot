@@ -5,6 +5,7 @@ import { METRIC_BY_KEY } from '../../contracts/metrics.ts';
 import { canAfford, costText, exhaustedText } from './allowance.ts';
 import { answerToText, sourceNumbers, type AnswerMessage } from './answer-text.ts';
 import { alignQuotes, arrangeFacts, splitFacts } from './facts-table.ts';
+import { FACTS_REFRAME_NOTE } from '../../server/ai/policy/notes.ts';
 import { createEventParser, readEvents } from './stream.ts';
 import { inSentence, lastTwoYears, suggestQuestions } from './suggestions.ts';
 import { reduceAsk, STOPPED_NOTE, type AskState } from './ask-state.ts';
@@ -51,6 +52,15 @@ test('copied text numbers sources like the screen does and keeps the disclosure'
   assert.match(text, /Sources\n\[1\] Label f2: 1% \(Test filing, as of 2026-03-31\)\n\[2\] Label f1/);
   assert.doesNotMatch(text, /unused|ghost/);
   assert.match(text, /Not advice\.$/);
+});
+test('a facts-only answer is copied without a source on its opening line, and its reason is not listed as missing', () => {
+  const reason = 'AI answers are not set up yet. Here are the figures and passages we found.';
+  const text = answerToText({ ...message, outcome: 'FACTS_ONLY', answer: { ...message.answer, gaps: [FACTS_REFRAME_NOTE, reason, 'Not available: Borrowings.'] } });
+  assert.match(text, new RegExp(`^Head\\.\n\n${FACTS_REFRAME_NOTE.replace(/[.?()]/g, '\\$&')}\n\nAI answers are not set up yet`));
+  assert.match(text, /What we could not find\n- Not available: Borrowings\.\n\nSources/);
+  assert.equal(text.split('AI answers are not set up').length, 2);
+  const alone = answerToText({ ...message, outcome: 'FACTS_ONLY', answer: { ...message.answer, gaps: [reason] } });
+  assert.doesNotMatch(alone, /could not find/);
 });
 
 const point = (key: string, periodEnd: string, value: number | null): MetricPoint => ({ key, periodType: 'ANNUAL', periodEnd, value, currency: null, status: value === null ? 'INSUFFICIENT_DATA' : 'OK', reason: null, formulaVersion: 'v', provenance });

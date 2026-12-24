@@ -1,6 +1,6 @@
 'use client';
 import { Check, Eye } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, LinkButton } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { followCompanyAction } from '@/features/watchlists/actions';
@@ -9,8 +9,11 @@ export function WatchButton({ instrumentId, watching, signInHref }: { instrument
   const [on, setOn] = useState(watching);
   const [pending, setPending] = useState(false);
   const toast = useToast();
+  const link = useRef<HTMLAnchorElement>(null);
+  // The button that was pressed is gone, so the keyboard moves to what took its place.
+  useEffect(() => { if (on && !watching && document.activeElement === document.body) link.current?.focus(); }, [on, watching]);
   if (signInHref) return <LinkButton href={signInHref} variant="secondary"><Eye aria-hidden className="size-4" />Watch</LinkButton>;
-  if (on) return <LinkButton href="/watchlists" variant="secondary"><Check aria-hidden className="size-4" />Watching</LinkButton>;
+  if (on) return <LinkButton ref={link} href="/watchlists" variant="secondary"><Check aria-hidden className="size-4" />Watching</LinkButton>;
   return (
     <Button variant="secondary" pending={pending} onClick={async () => {
       setPending(true);

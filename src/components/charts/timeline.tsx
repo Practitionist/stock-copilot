@@ -33,7 +33,7 @@ export function Timeline({ label, events }: { label: string; events: readonly Ti
   }
   return (
     <Explore label={label} height={height} highlight="box" below={24}
-      keys={[{ name: 'What happened' }, { name: 'Result' }]}
+      keys={[{ name: 'What happened', words: true }, { name: 'Result' }]}
       rows={sorted.map((e) => ({ label: formatDate(e.date), cells: [{ text: e.title }, { text: e.status }] }))}
       boxes={placed.map((p) => ({ x: pad(p.x), y: y(p.row), w: 0, h: 0 }))}>
       <svg width="100%" height={height} className="absolute inset-0 overflow-visible">

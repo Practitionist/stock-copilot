@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { nearest, type Box } from './geometry/nearest';
 import { useReveal } from './use-reveal';
 
-export interface ReadKey { name: string; /** CSS colour. Leave out when the figure has no mark of its own. */ color?: string; shape?: 'bar' | 'line' }
+export interface ReadKey { name: string; /** CSS colour. Leave out when the figure has no mark of its own. */ color?: string; shape?: 'bar' | 'line'; /** Words, not a figure: they take the full width of a phone and up to two lines. */ words?: boolean }
 export interface ReadRow { label: string; cells: readonly { text: string; reason?: string | null }[]; color?: string }
 export interface ExploreProps {
   /** Name for screen readers: what the arrow keys move through. */
@@ -72,9 +72,9 @@ export function Explore({ label, keys, rows, boxes, highlight = 'band', idle = r
         </p>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 sm:flex sm:flex-wrap">
           {keys.map((k, i) => (
-            <div key={k.name} className="min-w-0 sm:min-w-[7rem]">
+            <div key={k.name} className={cn('min-w-0 sm:min-w-[7rem]', k.words && 'max-sm:col-span-2')}>
               <dt className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-soft"><Swatch color={k.color} shape={k.shape} />{k.name}</dt>
-              <dd className={cn('min-h-6 text-[17px] leading-6 font-semibold whitespace-nowrap', row?.cells[i]?.text === 'Not available' && 'text-[15px] font-normal text-ink-faint')}>{row?.cells[i]?.text ?? '\u00a0'}</dd>
+              <dd className={cn('min-h-6 text-[17px] leading-6 font-semibold', k.words ? 'line-clamp-2 break-words max-sm:min-h-12' : 'whitespace-nowrap', row?.cells[i]?.text === 'Not available' && 'text-[15px] font-normal text-ink-faint')}>{row?.cells[i]?.text ?? '\u00a0'}</dd>
             </div>
           ))}
         </dl>

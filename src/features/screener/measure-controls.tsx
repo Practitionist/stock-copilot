@@ -5,12 +5,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field } from '@/components/ui/field';
 import { Select } from '@/components/ui/select';
-import { METRICS, METRIC_BY_KEY, type MetricGroup, type ScreenQuery } from '@/contracts';
+import { amountCurrency, METRICS, METRIC_BY_KEY, type MetricGroup, type ScreenQuery } from '@/contracts';
 import { canPlot, MAX_HEAT, type Look } from './look';
 import { GROUP_LABEL } from './units';
 import { hrefForQuery } from './url';
 
-const groupsFor = (country: ScreenQuery['country']) => (Object.keys(GROUP_LABEL) as MetricGroup[]).map((group) => ({ group, metrics: METRICS.filter((m) => m.group === group && canPlot(m.key, country)) })).filter((g) => g.metrics.length > 0);
+const groupsFor = (query: ScreenQuery) => (Object.keys(GROUP_LABEL) as MetricGroup[]).map((group) => ({ group, metrics: METRICS.filter((m) => m.group === group && canPlot(m.key, query)) })).filter((g) => g.metrics.length > 0);
 
 /** The columns of the heatmap. Measures being filtered on always stay. */
 export function ChooseMeasures({ query, look, columns }: { query: ScreenQuery; look: Look; columns: readonly string[] }) {
@@ -25,9 +25,9 @@ export function ChooseMeasures({ query, look, columns }: { query: ScreenQuery; l
   return (
     <details className="border-b border-rule">
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold">Measures shown: {columns.length}</summary>
-      <p className="text-sm text-ink-soft" aria-live="polite">{chosen.length} of {MAX_HEAT} chosen. {fixed.length > 0 ? 'Measures you filter on always stay.' : ''}{query.country === 'ALL' ? ' Amounts need one market, because rupees and dollars do not share a scale.' : ''}</p>
+      <p className="text-sm text-ink-soft" aria-live="polite">{chosen.length} of {MAX_HEAT} chosen. {fixed.length > 0 ? 'Measures you filter on always stay.' : ''}{amountCurrency(query) === null ? ' Amounts need one market, because rupees and dollars do not share a scale.' : ''}</p>
       <div className="mt-2 grid max-h-72 gap-x-6 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-        {groupsFor(query.country).map(({ group, metrics }) => (
+        {groupsFor(query).map(({ group, metrics }) => (
           <fieldset key={group} className="mb-3 min-w-0">
             <legend className="text-sm font-semibold">{GROUP_LABEL[group]}</legend>
             {metrics.map((m) => <Checkbox key={m.key} label={m.label} checked={chosen.includes(m.key)} disabled={fixed.includes(m.key) || (!chosen.includes(m.key) && chosen.length >= MAX_HEAT)} onChange={(e) => toggle(m.key, e.target.checked)} />)}
@@ -47,7 +47,7 @@ export function ChooseAxes({ query, look, x, y }: { query: ScreenQuery; look: Lo
   const pick = (name: 'x' | 'y', label: string, value: string, other: string) => (
     <Field label={label} className="min-w-0 flex-[1_1_14rem] sm:max-w-xs">
       <Select value={value} onChange={(e) => go({ x, y, [name]: e.target.value })}>
-        {groupsFor(query.country).map(({ group, metrics }) => <optgroup key={group} label={GROUP_LABEL[group]}>{metrics.map((m) => <option key={m.key} value={m.key} disabled={m.key === other}>{m.label}</option>)}</optgroup>)}
+        {groupsFor(query).map(({ group, metrics }) => <optgroup key={group} label={GROUP_LABEL[group]}>{metrics.map((m) => <option key={m.key} value={m.key} disabled={m.key === other}>{m.label}</option>)}</optgroup>)}
       </Select>
     </Field>
   );
@@ -55,7 +55,7 @@ export function ChooseAxes({ query, look, x, y }: { query: ScreenQuery; look: Lo
     <div>
       <div className="flex flex-wrap gap-x-6 gap-y-3">{pick('y', 'Upwards', y, x)}{pick('x', 'Across', x, y)}</div>
       <p role="status" className="sr-only">{pending ? 'Drawing the chart again' : `${METRIC_BY_KEY.get(y)!.label} against ${METRIC_BY_KEY.get(x)!.label}`}</p>
-      {query.country === 'ALL' ? <p className="mt-1 text-sm text-ink-soft">Amounts such as revenue need one market, because rupees and dollars do not share a scale.</p> : null}
+      {amountCurrency(query) === null ? <p className="mt-1 text-sm text-ink-soft">Amounts such as revenue need one market, because rupees and dollars do not share a scale.</p> : null}
     </div>
   );
 }

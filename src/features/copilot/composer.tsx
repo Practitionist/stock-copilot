@@ -134,7 +134,7 @@ export function Composer(p: ComposerProps) {
         ) : null}
         <label htmlFor="question" className="sr-only">Your question</label>
         <textarea
-          id="question" name="question" ref={inputRef} rows={large ? 2 : 1} aria-invalid={length > MAX_QUESTION || undefined} enterKeyHint="send" value={question}
+          id="question" name="question" data-enter-sends ref={inputRef} rows={large ? 2 : 1} aria-invalid={length > MAX_QUESTION || undefined} enterKeyHint="send" value={question}
           onChange={(e) => { p.onQuestion(e.target.value); setCaret(e.target.selectionStart); setActive(0); if (!e.target.value) setClosed(null); }} onKeyDown={onKeyDown} onSelect={readCaret}
           aria-autocomplete="list" aria-controls={token && options.length ? listId : undefined} aria-activedescendant={token && options.length ? `${listId}-${at}` : undefined} aria-describedby={describe}
           placeholder={large ? 'What do you want to know?' : 'Ask, or change the board'}

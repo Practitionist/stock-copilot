@@ -141,7 +141,7 @@ export function AskScreen(props: AskScreenProps) {
         {status}
         <Workspace
           title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
-          chat={<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} thesisHref={thesisHref} onPick={pick} onSend={send} onShow={board ? showChange : null} />}
+          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} thesisHref={thesisHref} onPick={pick} onSend={send} onShow={board ? showChange : null} /></>}
           board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} corner={corner} />}
         />
       </>
@@ -183,11 +183,11 @@ function Examples({ onPick }: { onPick: (q: string) => void }) {
 function AiNote({ ai, consent, onConsent }: { ai: AskScreenProps['ai']; consent: boolean; onConsent: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!ai.configured) return <p className="mb-4 rounded-lg bg-sunken px-4 py-3 text-sm text-ink-soft">{ai.reason ?? 'AI answers are not available.'} You will get reported figures and filing passages with their sources, and it will not use your allowance.</p>;
-  if (consent) return null;
+  const unavailable = ai.configured ? null : ai.reason ?? 'AI answers are not available.';
+  if (consent) return unavailable ? <p className="mb-4 rounded-lg bg-sunken px-4 py-3 text-sm text-ink-soft">{unavailable} You will get reported figures and filing passages with their sources, and it will not use your allowance.</p> : null;
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-sunken px-4 py-3 text-sm">
-      <p className="min-w-0 flex-1 basis-72 text-ink-soft">AI writing is off because you have not agreed to it. You will get reported figures and filing passages, and it will not use your allowance. If you turn it on, your questions and the documents you ask about are sent to AI model providers.</p>
+      <p className="min-w-0 flex-1 basis-72 text-ink-soft">AI writing is off because you have not agreed to it. You will get reported figures and filing passages, and it will not use your allowance. If you turn it on, your questions and the documents you ask about are sent to AI model providers.{unavailable ? ` ${unavailable} If you agree now, AI writing starts once they are available.` : ''}</p>
       <Button variant="secondary" size="sm" pending={pending} onClick={async () => {
         setPending(true);
         try { await request('/api/privacy/consents', { body: { purpose: 'AI_PROCESSING', granted: true } }); onConsent(); } catch (e) { setError(errorText(e)); } finally { setPending(false); }

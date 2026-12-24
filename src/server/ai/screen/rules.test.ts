@@ -81,10 +81,14 @@ describe('negation', () => {
 });
 describe('amounts and markets', () => {
   const at = (text: string, market?: 'IN' | 'US' | 'ALL') => { const r = parseScreenByRules(text, market); return [r.query.country, r.query.filters.length, r.notUnderstood.length]; };
-  it('takes the market from the currency, and says so in words with a currency', () => {
+  it('looks for accounts in the currency of the amount, in both markets, and says so', () => {
     const r = parseScreenByRules('revenue above ₹1,00,000 crore');
-    assert.deepEqual(r.understood, ['Revenue above ₹1,00,000 crore', 'Indian companies only, because the amount is in rupees']);
-    assert.deepEqual(at('revenue above $5bn'), ['US', 1, 0]);
+    assert.deepEqual(r.understood, ['Revenue above ₹1,00,000 crore', 'Only companies whose accounts are in rupees, because the amount is in rupees']);
+    assert.deepEqual(at('revenue above $5bn'), ['ALL', 1, 0]);
+    assert.equal(parseScreenByRules('revenue above $5bn').query.currency, 'USD');
+    // Infosys is one: an Indian company with accounts in dollars.
+    const india = parseScreenByRules('Indian companies with revenue above $5bn').query;
+    assert.deepEqual([india.country, india.currency, india.filters.length], ['IN', 'USD', 1]);
   });
   it('keeps the market already chosen', () => {
     assert.deepEqual(at('ROE above 20', 'US'), ['US', 1, 0]);
@@ -93,7 +97,6 @@ describe('amounts and markets', () => {
   });
   it('asks instead of guessing a currency, and never converts', () => {
     assert.match(parseScreenByRules('revenue above 5 billion').notUnderstood[0], /say ₹ or \$/);
-    assert.deepEqual(at('Indian companies with revenue above $5bn'), ['IN', 0, 1]);
     assert.deepEqual(at('US companies with revenue above 500 crore'), ['US', 0, 1]);
     assert.deepEqual(at('revenue above $5bn and market cap above 500 crore'), ['ALL', 0, 2]);
     assert.deepEqual(at('small caps', 'US'), ['US', 0, 1]);

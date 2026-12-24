@@ -25,12 +25,12 @@ export function HoldingDialog({ portfolioId, holding, trigger }: { portfolioId: 
   const [wrong, setWrong] = useState<{ quantity: string | null; avgCost: string | null }>({ quantity: null, avgCost: null });
   /** Set once we learn the company is already in the portfolio, until the person has chosen what to do. */
   const [held, setHeld] = useState<Lot | null>(null);
-  const [mode, setMode] = useState<MergeMode>('add');
+  const [mode, setMode] = useState<MergeMode | null>(null);
   const action = useAction();
   const toast = useToast();
   const instrument = holding?.instrument ?? picked;
 
-  const start = () => { setHeld(null); setMode('add'); setWrong({ quantity: null, avgCost: null }); action.setError(null); };
+  const start = () => { setHeld(null); setMode(null); setWrong({ quantity: null, avgCost: null }); action.setError(null); };
   const change = (next: boolean) => {
     setOpen(next);
     start();
@@ -43,8 +43,10 @@ export function HoldingDialog({ portfolioId, holding, trigger }: { portfolioId: 
     const problems = { quantity: amountProblem('quantity', quantity.trim(), false), avgCost: amountProblem('average price', avgCost.trim(), true) };
     setWrong(problems);
     if (problems.quantity || problems.avgCost || !typed) return;
+    // One choice counts a purchase twice when it is wrong, the other drops one, so neither is made for the person.
+    if (held && !mode) return action.setError('Choose what should happen first: add together, or replace.');
     void action.run(async () => {
-      const result = await unwrap(setHoldingAction(portfolioId, { instrumentId: instrument.id, ...typed }, holding ? { ifHeld: 'replace' } : held ? { ifHeld: mode, seen: held } : { ifHeld: 'ask' }));
+      const result = await unwrap(setHoldingAction(portfolioId, { instrumentId: instrument.id, ...typed }, holding ? { ifHeld: 'replace' } : held && mode ? { ifHeld: mode, seen: held } : { ifHeld: 'ask' }));
       if (!result.saved) return setHeld(result.held);
       setOpen(false);
       toast({ title: holding ? `${instrument.name} updated` : held ? `${instrument.name} ${mode === 'add' ? 'added to' : 'replaced'}` : `${instrument.name} added` });

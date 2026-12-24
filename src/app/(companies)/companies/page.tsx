@@ -11,6 +11,7 @@ import { browse, type Browse } from '@/features/browse/queries';
 import { SectorView } from '@/features/browse/sector-view';
 import { hrefFor, parseView, type Query, type View } from '@/features/browse/view';
 import { BROWSE_PAGE } from '@/features/company/queries';
+import { isinNote } from '@/lib/isin';
 import { formatNumber } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Companies', description: 'Search listed companies in India and the United States, and see which ones we hold reported figures for.', alternates: { canonical: '/companies' } };
@@ -53,7 +54,7 @@ export default async function CompaniesPage({ searchParams }: { searchParams: Pr
       ) : rows.length === 0 ? (
         <EmptyState className="mt-4 border-t-0" title={view.q ? `No company matches “${view.q}”` : 'No companies with figures here yet'}
           action={<LinkButton href={view.q ? '/companies' : hrefFor({ ...view, withData: false, page: 1 })} variant="secondary">{view.q ? 'Clear search' : 'Show every listed company'}</LinkButton>}>
-          {view.q ? 'Check the spelling, or try the exchange symbol.' : 'Figures for this market need a data licence we do not have yet. You can open any listed company and upload its annual report.'}
+          {view.q ? isinNote(view.q) ?? 'Check the spelling, or try the exchange symbol.' : 'Figures for this market need a data licence we do not have yet. You can open any listed company and upload its annual report.'}
         </EmptyState>
       ) : <div className="mt-6">{covered ? <CompanyIndex rows={rows} /> : <CompanyList rows={rows} />}</div>}
 

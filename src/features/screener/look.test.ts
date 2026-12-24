@@ -38,15 +38,24 @@ describe('which measures are shown', () => {
   });
 });
 describe('counting while someone types', () => {
-  const figures: ConditionFigures = { companies: [{ id: 'A', country: 'US', sector: 'Tech' }, { id: 'B', country: 'IN', sector: 'Tech' }, { id: 'C', country: 'US', sector: null }], values: { roe: { A: 15, B: 9 }, roa: { A: 3, B: 4, C: 5 } } };
+  const figures: ConditionFigures = { companies: [{ id: 'A', country: 'US', sector: 'Tech' }, { id: 'B', country: 'IN', sector: 'Tech' }, { id: 'C', country: 'US', sector: null }], values: { roe: { A: 15, B: 9 }, roa: { A: 3, B: 4, C: 5 }, revenue: { A: 500, B: 500 } }, currencies: { A: 'USD', B: 'USD' } };
   it('uses the exact side of the limit', () => {
-    assert.deepEqual(countKept(figures, q(), [{ metricKey: 'roe', operator: 'GTE', value: 15 }]), { kept: 1, of: 3, missing: 1 });
+    assert.deepEqual(countKept(figures, q(), [{ metricKey: 'roe', operator: 'GTE', value: 15 }]), { kept: 1, of: 3, missing: 1, otherCurrency: 0 });
     assert.equal(countKept(figures, q(), [{ metricKey: 'roe', operator: 'GT', value: 15 }])!.kept, 0);
   });
   it('respects the market and the sectors, and needs every figure', () => {
-    assert.deepEqual(countKept(figures, q({ country: 'US', sectors: ['Tech'] }), [{ metricKey: 'roa', operator: 'GTE', value: 0 }]), { kept: 1, of: 1, missing: 0 });
-    assert.deepEqual(countKept(figures, q(), [{ metricKey: 'roe', operator: 'GTE', value: 0 }, { metricKey: 'roa', operator: 'LT', value: 4 }]), { kept: 1, of: 3, missing: 1 });
+    assert.deepEqual(countKept(figures, q({ country: 'US', sectors: ['Tech'] }), [{ metricKey: 'roa', operator: 'GTE', value: 0 }]), { kept: 1, of: 1, missing: 0, otherCurrency: 0 });
+    assert.deepEqual(countKept(figures, q(), [{ metricKey: 'roe', operator: 'GTE', value: 0 }, { metricKey: 'roa', operator: 'LT', value: 4 }]), { kept: 1, of: 3, missing: 1, otherCurrency: 0 });
     assert.equal(countKept(figures, q(), [{ metricKey: 'nim', operator: 'GTE', value: 0 }]), null);
+  });
+});
+describe('counting amounts', () => {
+  const figures: ConditionFigures = { companies: [{ id: 'INFY', country: 'IN', sector: 'Tech' }, { id: 'WIPRO', country: 'IN', sector: 'Tech' }], values: { revenue: { INFY: 19e9, WIPRO: 890e9 } }, currencies: { INFY: 'USD', WIPRO: 'INR' } };
+  const above = (value: number) => [{ metricKey: 'revenue', operator: 'GTE' as const, value }];
+  it('compares each company in the currency of its accounts, and never calls another currency a missing figure', () => {
+    assert.deepEqual(countKept(figures, q({ country: 'IN' }), above(1e9)), { kept: 1, of: 2, missing: 0, otherCurrency: 1 });
+    assert.deepEqual(countKept(figures, q({ country: 'IN', currency: 'USD' }), above(1e9)), { kept: 1, of: 2, missing: 0, otherCurrency: 1 });
+    assert.deepEqual(countKept(figures, q({ country: 'IN' }), above(0)), { kept: 2, of: 2, missing: 0, otherCurrency: 0 });
   });
 });
 describe('groups and outliers', () => {
