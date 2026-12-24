@@ -1,4 +1,5 @@
 import { quotationsIn } from '../ai/validation/answer.ts';
+import { reportsBehind } from '../reports/source.ts';
 
 export const SOURCE_DELETED = 'Source deleted';
 export interface DeletedSource { filingId: string; title: string; text: string }
@@ -11,6 +12,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /**
  * Takes everything that came word for word from a deleted document out of saved JSON: its citations, its title,
  * and quotations in the prose. Conclusions in the model's own words stay. Quotes from other sources are not touched.
+ * Figures read from the document go as well, and so does every sentence that rests on one of them.
  */
 export function redactSource<T>(value: T, source: DeletedSource): T {
   const document = flat(source.text);
@@ -28,10 +30,23 @@ export function redactSource<T>(value: T, source: DeletedSource): T {
     // Only quotations of three words or more, as in the validator: a quoted single term says nothing about the document.
     return out.replace(QUOTED, (whole, open: string, inner: string, close: string) => (quotationsIn(`"${inner}"`).length && fromDocument(inner) ? `${open}${SOURCE_DELETED}${close}` : whole));
   };
-  const walk = (v: unknown): unknown => {
-    if (typeof v === 'string') return cleanText(v);
-    if (Array.isArray(v)) return v.map(walk);
-    if (!isRecord(v)) return v;
+  const isFigure = (v: unknown): boolean => isRecord(v) && reportsBehind(String((isRecord(v.provenance) ? v.provenance.source : v.source) ?? '')).includes(source.filingId);
+  const figures = new Set<unknown>();
+  const collectFigures = (v: unknown): void => { if (isRecord(v) && isFigure(v) && 'id' in v) figures.add(v.id); if (Array.isArray(v)) v.forEach(collectFigures); else if (isRecord(v)) Object.values(v).forEach(collectFigures); };
+  collectFigures(value);
+  const restsOn = (ids: unknown) => Array.isArray(ids) && ids.some((id) => figures.has(id));
+  const walk = (given: unknown): unknown => {
+    if (typeof given === 'string') return cleanText(given);
+    if (Array.isArray(given)) return given.map(walk);
+    if (!isRecord(given)) return given;
+    let v = given;
+    if (isFigure(v)) {
+      const gone = 'your-report:deleted';
+      // A cited figure and an audit entry keep their shape, so that the answer still opens.
+      return isRecord(v.provenance) ? { ...v, label: 'Figure from a deleted document', display: SOURCE_DELETED, provenance: { ...v.provenance, source: gone } } : { ...v, label: 'Figure from a deleted document', value: null, source: gone };
+    }
+    if (typeof v.text === 'string' && (restsOn(v.citationIds) || (Array.isArray(v.citations) && v.citations.some(isFigure)))) v = { ...v, text: SOURCE_DELETED };
+    if (typeof v.headline === 'string' && restsOn(v.headlineCitationIds)) v = { ...v, headline: SOURCE_DELETED };
     if (v.filingId === source.filingId) {
       // A citation keeps its shape so the answer still opens. An audit entry keeps only its place in the list.
       if (v.type === 'passage') return { ...v, filingId: 'deleted', filingTitle: 'Deleted document', page: null, section: null, quote: SOURCE_DELETED };

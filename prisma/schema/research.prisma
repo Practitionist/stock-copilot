@@ -6,6 +6,7 @@ enum RunKind {
   GUIDANCE_EXTRACT
   FILING_DIFF
   SCREEN_PARSE
+  REPORT_LABELS
 }
 
 enum RunStatus {

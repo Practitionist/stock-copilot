@@ -9,7 +9,7 @@ export const toFilingSummary = (f: Filing): FilingSummary => ({ id: f.id, type: 
 
 /** The one visibility rule for documents: shared ones we are licensed to show, plus the viewer's own uploads. */
 export function visibleFiling(viewerId: string | null): Prisma.FilingWhereInput {
-  return { licence: { in: visibleLicences() }, OR: [{ ownerUserId: null, licence: { not: 'USER' } }, ...(viewerId ? [{ ownerUserId: viewerId }] : [])] };
+  return { OR: [{ ownerUserId: null, licence: { in: visibleLicences() } }, ...(viewerId ? [{ ownerUserId: viewerId }] : [])] };
 }
 
 export async function listFilings(instrumentId: string, viewerId: string | null): Promise<FilingSummary[]> {
