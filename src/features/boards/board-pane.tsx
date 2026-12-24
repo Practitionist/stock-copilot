@@ -93,6 +93,8 @@ export function BoardPane({ control, conversationId, companyIds, working, uncove
   const { board } = control;
   const empty = !board?.blocks.length;
   const lacking = board?.companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: c.short })) ?? uncovered;
+  // Nothing can be drawn yet, so the way to add the accounts is all there is to say.
+  const waitsForReport = board !== null && lacking.length > 0 && lacking.length === board.companies.length;
   const more = board && !empty ? starters(board.board, board.companies) : [];
   return (
     <>
@@ -103,7 +105,7 @@ export function BoardPane({ control, conversationId, companyIds, working, uncove
           <div className="@container p-4 sm:p-6">
             <Notice control={control} />
             {lacking.length ? <div className="mx-auto mb-4 empty:hidden">{offer(lacking)}</div> : null}
-            {empty ? <EmptyBoard control={control} conversationId={conversationId} companyIds={companyIds} /> : (
+            {empty ? !waitsForReport && <EmptyBoard control={control} conversationId={conversationId} companyIds={companyIds} /> : (
               <>
                 <Blocks control={control} board={board} />
                 {more.length ? (

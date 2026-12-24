@@ -40,6 +40,11 @@ describe('a board without a model', () => {
     assert.ok(shape(b)[0].includes('nim'));
     assert.ok(!JSON.stringify(b).includes('operating_margin'));
   });
+  it('draws nothing for a company without accounts, and keeps the company for when they come', () => {
+    const none = draw('How is Alpha doing?', [ALPHA], null, new Map());
+    assert.deepEqual([none.companyIds, none.title, none.blocks], [[ALPHA.id], 'Alpha: overview', []]);
+    assert.ok(draw('How is Alpha doing?', [ALPHA], none).blocks.length > 3, 'asked again with accounts it draws them');
+  });
   it('leaves out charts it knows to be empty', () => {
     const b = draw('How is Alpha doing?', [ALPHA], null, new Map([[ALPHA.id, new Set(['revenue'])]]));
     assert.deepEqual(shape(b).filter((s) => /tiles|chart/.test(s)), ['tiles:revenue', 'chart:revenue']);

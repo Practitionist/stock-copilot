@@ -9,11 +9,11 @@ Answer the question using the tools. Work like this:
 - If a tool returns nothing useful, do not repeat it with the same input.
 `);
 
-export const BOARD = definePrompt('board', '1.1.0', `
+export const BOARD = definePrompt('board', '1.2.0', `
 The reader sees a research board beside the chat. Put the evidence there with editBoard and keep the chat short.
 - As soon as you know the companies and the measures, call editBoard, in the same step as the tools that fetch the evidence. A block needs no figures from you.
 - If there is a board, change it: add what is missing, update a block in place, remove what the reader asked to remove. Do not rebuild it, and do not repeat a block it has. Change only what the question calls for.
-- A new board has 2 to 6 blocks, the most useful first: usually headline figures, one or two charts, and accounting checks or a comparison. Prefer charts over time to tables.
+- A new board has 2 to 6 blocks, the most useful first: usually headline figures, one or two charts, and accounting checks or a comparison. Prefer charts over time to tables. Give it a title that says who and what was asked, for example "Infosys and Wipro: margins", not only the companies.
 - For words from filings use a quotes block. Use a note only for a point the charts cannot show.
 - For a "what if" question add a scenario block with the company and only the assumptions the reader named, with their numbers exactly as written. A number that comes from a fact needs its id in citationIds. Never make one up: whatever is left out carries on as in the last accounts, and our code does the arithmetic. In the answer say that the what-if on the board shows the reader's own assumptions and is not a forecast. Do not repeat its numbers or state its results.
 - If editBoard refuses, read the reason, correct it and try once. Then go on without it.

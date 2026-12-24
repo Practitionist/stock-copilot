@@ -85,13 +85,15 @@ export interface LineAreaProps {
   limit?: Limit;
   /** Values the axis must reach, for example the ends of a draggable limit. */
   include?: readonly number[];
+  /** Every line of the charts beside this one, when they are read together. All then rest on the last period they share. */
+  among?: readonly Pick<Series, 'values'>[];
   overlay?: ReactNode;
 }
 export const lineScale = ({ series, area, limit, include, height = 260 }: Pick<LineAreaProps, 'series' | 'area' | 'limit' | 'include' | 'height'>): YScale =>
   yScale(series.flatMap((s) => s.values), height, { zero: area, include: [...(limit ? [limit.value] : []), ...(include ?? [])] });
 
 export function LineArea(props: LineAreaProps) {
-  const { label, periods, series, unit, currency = 'INR', height = 260, area, limit, overlay } = props;
+  const { label, periods, series, unit, currency = 'INR', height = 260, area, limit, overlay, among } = props;
   const count = periods.length;
   const scale = lineScale(props);
   const axis = axisUnit([...series.flatMap((s) => s.values), ...scale.domain], unit, currency);
@@ -109,7 +111,8 @@ export function LineArea(props: LineAreaProps) {
   const away = (vs: readonly (number | null)[]) => Math.min(999, ...vs.filter(isNum).map((v) => Math.abs(scale.y(v) - limitY)));
   const nameRight = limit != null && away(series[0]?.values.slice(-3) ?? []) > away(series[0]?.values.slice(0, 3) ?? []);
   // Companies report in different months. Until everyone has, the readout rests on the last period they share.
-  const shared = series.length > 1 ? periods.findLastIndex((_, i) => series.every((s) => isNum(s.values[i]))) : -1;
+  const together = among ?? series;
+  const shared = together.length > 1 ? periods.findLastIndex((_, i) => together.every((s) => isNum(s.values[i]))) : -1;
   const rest = shared < 0 || shared === count - 1 ? {} : { idle: shared, idleWord: 'latest for all' };
   return (
     <Explore label={label} height={height} highlight="line" above={caption ? 28 : 8} {...rest}

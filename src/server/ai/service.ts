@@ -154,7 +154,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     try { await layOut({ question, companies, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
     const { answer } = outcome;
     // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
-    return desk.change && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
+    return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
   }
 
   async function ask(input: AskInput): Promise<void> {

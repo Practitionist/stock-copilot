@@ -91,6 +91,8 @@ export function composeBoard(input: { question: string; /** Named in the questio
   const forCharts = (list: readonly string[]) => [...new Set(list.map((k) => (mixed && GROWTH[k]) || k))].filter(holds);
   const quotes: BlockContent[] = passages.length ? [{ type: 'quotes', passages: passages.slice(0, BOARD_LIMITS.passages) }] : [];
 
+  // Of companies whose accounts we lack a board would only say so, block after block. It is said once, with a way to add them.
+  const nothing = !about.some((c) => held.get(c.id)?.size);
   const blocks: BlockContent[] = [];
   if (!board || board.blocks.length === 0) {
     const headline = general ? [...new Set([...asked, ...about.flatMap((c) => overviewMetrics(c.entityType)), 'revenue', 'roe', 'net_margin'])] : keys;
@@ -112,7 +114,7 @@ export function composeBoard(input: { question: string; /** Named in the questio
     }
     const names = autoTitle(ids, known);
     const title = boardTitle(question, names, { asked, named, risk, several: about.length > 1 });
-    return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...blocks, ...quotes].map(add)], known);
+    return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...(nothing ? [] : blocks), ...quotes].map(add)], known);
   }
 
   const onCharts = new Set(board.blocks.flatMap((b) => (b.type === 'chart' ? b.metricKeys : [])));

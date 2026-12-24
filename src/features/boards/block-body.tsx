@@ -79,7 +79,7 @@ function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
           return (
             <div key={p.title ?? 'all'} className="min-w-0">
               {p.title ? <h4 className="mb-1 text-sm">{p.title}</h4> : null}
-              {d.kind === 'bars' ? <BarSeries {...props} /> : <LineArea {...props} />}
+              {d.kind === 'bars' ? <BarSeries {...props} /> : <LineArea {...props} among={d.series} />}
             </div>
           );
         })}

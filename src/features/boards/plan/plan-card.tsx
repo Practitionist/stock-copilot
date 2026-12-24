@@ -69,8 +69,8 @@ function OpenPlan({ message, onApprove, onDismiss, busy, cost, Heading }: Omit<P
   };
   const button = `${iconButton} mt-0.5 shrink-0`;
   return (
-    <section aria-label="Plan for your report" className="rounded-lg border border-rule-strong bg-surface p-4 sm:p-5">
-      <Heading className="text-xl">Here is the plan. Change it if you like.</Heading>
+    <section aria-label="Plan for your report" className="panel p-4 sm:p-5">
+      <Heading className="text-lg">Here is the plan. Change it if you like.</Heading>
       <p className="mt-1 text-sm text-ink-soft">Nothing has been looked up yet and nothing has been used up.{plan.companies.length ? ` About ${plan.companies.map((c) => c.name).join(', ')}.` : ''}</p>
       <ol ref={list} className="mt-4 space-y-2">
         {steps.map((s, i) => (
