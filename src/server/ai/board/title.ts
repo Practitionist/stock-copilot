@@ -4,7 +4,7 @@ import { metricNames } from '../../../lib/board/rules.ts';
 
 const BLOCKS: Partial<Record<BlockContent['type'], string>> = { moneyFlow: 'where the money goes', statements: 'the accounts', redFlags: 'accounting checks', price: 'share price' };
 const TOPICS: [RegExp, string][] = [
-  [/\bmargins?\b/i, 'margins'], [/\b(?:grow\w*|grew)\b/i, 'growth'], [/\breturns?\b/i, 'returns'], [/\bcash\b/i, 'cash'], [/\b(?:debts?|borrow\w*)\b/i, 'debt'], [/\bprofits?\b/i, 'profit'], [/\b(?:sales|revenue)\b/i, 'sales'],
+  [/\bmargins?\b/i, 'margins'], [/\b(?:grow\w*|grew)\b/i, 'growth'], [/\breturns?\b/i, 'returns'], [/\bcash\b/i, 'cash'], [/\b(?:debts?|borrow\w*|karz[ae]?)\b/i, 'debt'], [/\bprofits?\b/i, 'profit'], [/\b(?:sales|revenue)\b/i, 'sales'],
 ];
 const WHOLE = /\b(?:overview|summary|summari[sz]e|tell\s+me\s+about|compare[ds]?|versus|vs|how\s+(?:is|are)\s.+\bdoing|look\s+at)\b/i;
 /** The question itself, for a subject we have no short name for. */

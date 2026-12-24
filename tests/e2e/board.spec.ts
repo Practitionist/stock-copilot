@@ -27,7 +27,7 @@ test('ask, watch the board fill, change it by chat, undo, rename and open it aga
   await expect(page.getByText(/^Added a chart of revenue and net profit/)).toBeVisible();
   await look(page, 'Board');
   await expect(block(page, 'Infosys: key figures')).toContainText('$19.28 billion');
-  await expect(page.getByRole('heading', { level: 2, name: 'Infosys', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Infosys: overview', exact: true })).toBeVisible();
 
   await say(page, 'add Wipro');
   await expect(page.getByText(/^Added Wipro/)).toBeVisible();
@@ -65,9 +65,9 @@ test('every example question fills a board', async ({ page }) => {
   for (const { question: q } of EXAMPLES) {
     await page.goto('/ask', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: q }).click();
-    await expect(question(page)).toHaveValue(q);
-    await expect(question(page)).toBeFocused();
-    await page.keyboard.press('Enter');
+    // One press asks. The box is empty again, ready for the next question.
+    await expect(page.getByRole('heading', { level: 2, name: q })).toBeVisible();
+    await expect(question(page)).toHaveValue('');
     await expect(page.locator('[data-block]').first(), q).toBeAttached({ timeout: 30_000 });
     await expect(page.locator('[data-block]').filter({ hasNotText: 'Not available' }).first(), q).toBeAttached();
   }
@@ -103,8 +103,9 @@ test('everything works from the keyboard', async ({ page }) => {
   await page.keyboard.type('/');
   await expect(page.getByRole('option', { name: /^Compare/ })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
-  await expect(box).toHaveValue('Compare @');
+  // Someone who types on without waiting keeps every letter in its place.
   await page.keyboard.type('infos');
+  await expect(box).toHaveValue('Compare @infos');
   await expect(page.getByRole('option', { name: /^Infosys/ }).first()).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(box).toHaveValue('Compare Infosys ');

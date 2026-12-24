@@ -148,6 +148,9 @@ test('figures wait behind one line when the board shows them, words from filings
   const { figures, words } = splitFacts({ sections: [{ title: 'A', blocks: [block('sales', 'f1'), block('quote', 'p1')] }, { title: 'B', blocks: [block('plain')] }] }, [fact, passage]);
   assert.deepEqual(figures, [{ title: 'A', blocks: [block('sales', 'f1')] }]);
   assert.deepEqual(words, [{ title: 'A', blocks: [block('quote', 'p1')] }, { title: 'B', blocks: [block('plain')] }]);
+  // What our own words are about stays with them.
+  const told = [{ title: 'C', blocks: [block('These figures say more.')] }, { title: 'D', blocks: [block('owed', 'f1')] }];
+  assert.deepEqual(splitFacts({ sections: told }, [fact, passage]), { figures: [], words: told });
 });
 test('starting a plan marks it, asks nothing new, and gives it back when it could not start', () => {
   const plan = { type: 'plan' as const, planId: 'p', status: 'WAITING' as const, expiresAt: '2099-01-01T00:00:00Z', plan: { steps: ['One step'], companies: [], sections: [] } };

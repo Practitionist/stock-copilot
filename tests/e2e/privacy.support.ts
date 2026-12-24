@@ -64,8 +64,21 @@ export async function signUpStaff(page: Page, role: 'business_admin' | 'staff_en
 }
 
 /** Waits until nothing moves. Text that is still fading in has too little contrast for a moment. An animation tied to scrolling never ends by itself. */
-export const still = (page: Page) => page.evaluate(async () => { await Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))); });
+export const still = (page: Page) => page.evaluate(async () => {
+  const moving = () => document.getAnimations().filter((a) => a.timeline === document.timeline && a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
+  // Part of a page can arrive, and start to move, while we wait for the rest.
+  for (let quiet = 0; quiet < 3;) {
+    const now = moving();
+    quiet = now.length ? 0 : quiet + 1;
+    await Promise.all([...now.map((a) => a.finished.catch(() => undefined)), new Promise((r) => setTimeout(r, 50))]);
+  }
+});
 
 // The axe package resolves its own copy of Playwright's types.
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-export const accessible = async (page: Page) => { await still(page); expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]); };
+export const accessible = async (page: Page) => {
+  // The title of the next page comes in a moment after its content.
+  await expect(page).toHaveTitle(/./);
+  await still(page);
+  expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
+};

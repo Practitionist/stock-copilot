@@ -2,6 +2,7 @@
 import { ArrowUp, Paperclip, Square, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { useEarlyInput } from '@/components/shell/use-early-input';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { LinkButton } from '@/components/ui/button';
@@ -81,10 +82,10 @@ export function Composer(p: ComposerProps) {
 
   /** Puts text in the box with the cursor, or a selection, where the person goes on typing. */
   const write = (text: string, from: number, to = from) => {
-    p.onQuestion(text);
-    setCaret(to);
-    setActive(0);
-    requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(from, to); });
+    // At once and not a frame later: a letter typed in between would end up behind the cursor.
+    flushSync(() => { p.onQuestion(text); setCaret(to); setActive(0); });
+    inputRef.current?.focus();
+    inputRef.current?.setSelectionRange(from, to);
   };
   const pick = (o: Option) => {
     if (!token) return;

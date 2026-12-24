@@ -4,6 +4,7 @@ import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { applyOperations } from '../../../lib/board/reduce.ts';
 import { applies, autoTitle, newBoard, type Companies } from '../../../lib/board/rules.ts';
 import { isRiskQuestion, overviewMetrics, topicMetrics } from '../evidence/topics.ts';
+import { asksWhatLenderOwes } from '../evidence/lender-debt.ts';
 import { boardTitle } from './title.ts';
 import { parseScreenByRules } from '../screen/rules.ts';
 
@@ -82,7 +83,10 @@ export function composeBoard(input: { question: string; /** Named in the questio
   const asked = [...new Set(topics.flatMap((t) => t.asked))];
   const keys = [...new Set(topics.flatMap((t) => t.keys))];
   const risk = isRiskQuestion(question);
-  const named = namedBlocks(question, about);
+  // A debt ratio says little about a lender. What it owes stands in its balance sheet.
+  const lenders = about.filter((c) => asksWhatLenderOwes(question, c.entityType));
+  const listed = namedBlocks(question, about);
+  const named = [...lenders.filter((c) => !listed.some((b) => b.type === 'statements' && b.companyId === c.id && b.statement === 'balance')).slice(0, 2).map((c): BlockContent => ({ type: 'statements', companyId: c.id, statement: 'balance' })), ...listed];
   // Nothing named, or nothing we hold: the main figures are the next best thing.
   const general = !keys.some(holds);
   const span = inRange(spanIn(question));
@@ -113,7 +117,7 @@ export function composeBoard(input: { question: string; /** Named in the questio
       blocks.push(...named, ...(general || risk ? [{ type: 'redFlags' as const }] : []));
     }
     const names = autoTitle(ids, known);
-    const title = boardTitle(question, names, { asked, named, risk, several: about.length > 1 });
+    const title = boardTitle(question, names, { asked, named: lenders.length ? [] : named, risk, several: about.length > 1 });
     return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...(nothing ? [] : blocks), ...quotes].map(add)], known);
   }
 

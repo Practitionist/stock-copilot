@@ -35,6 +35,11 @@ describe('a board without a model', () => {
     const mixed = draw('Compare the revenue of Alpha and Dollar Tech', [ALPHA, DOLLAR]);
     assert.equal(shape(mixed)[0], 'chart:revenue_growth_yoy');
   });
+  it('shows the balance sheet of a bank whose debt was asked about', () => {
+    const b = draw('karza kitna hai', [BANK]);
+    assert.ok(b.blocks.some((x) => x.type === 'statements' && x.statement === 'balance'), shape(b).join());
+    assert.match(b.title, /: debt$/);
+  });
   it('uses the measures of a bank for a bank', () => {
     const b = draw('How is Example Bank doing?', [BANK]);
     assert.ok(shape(b)[0].includes('nim'));
