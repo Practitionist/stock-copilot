@@ -148,7 +148,7 @@ No row says Covered yet.
 
 | Requirement | Code | Code file | Test location | Test file |
 | --- | --- | --- | --- | --- |
-| **FR-ONB-01** Onboarding asks for as little as possible: market, explanation level and ... | `src/server/auth/account.ts` | Exists | `tests/integration/auth.test.ts` | Exists |
+| **FR-ONB-01** Onboarding asks for as little as possible: market and consent, then a ... | `src/server/auth/account.ts` | Exists | `tests/integration/auth.test.ts` | Exists |
 | **FR-ONB-02** Consent is asked per purpose and stored with the notice version | `src/server/auth/account.ts` | Exists | `tests/integration/auth.test.ts` | Exists |
 | **FR-ONB-03** Onboarding ends on a useful screen | `src/server/auth/account.ts` | Exists | `tests/integration/auth.test.ts` | Exists |
 

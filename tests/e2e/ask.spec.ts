@@ -29,7 +29,6 @@ async function newMember(page: Page): Promise<string> {
   }).toPass({ timeout: 40_000 });
   await page.getByRole('checkbox', { name: /I understand/ }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Skip this' }).click();
   await expect(page).toHaveURL(/\/ask\?company=/);
   await page.waitForLoadState('networkidle');
   return name;
@@ -127,7 +126,7 @@ test('an address that is not yours says so at once, a debt question about a bank
   const box = page.getByRole('textbox', { name: 'Your question' });
   await box.fill('karza kitna hai');
   await box.press('Enter');
-  const main = page.getByRole('main');
+  const main = page.getByRole('region', { name: 'Chat' }); // the board has a balance sheet of its own
   await expect(main.getByText(/Debt ratios are not a useful measure for a bank/)).toBeVisible({ timeout: 30_000 });
   for (const measure of ['Borrowings', 'Deposits', 'Equity to assets']) await expect(main.getByRole('rowheader', { name: measure })).toBeVisible();
   await expect(main).not.toContainText(/could not match|CASA/);

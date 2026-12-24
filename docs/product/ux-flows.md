@@ -14,9 +14,9 @@ Design direction: a modern workspace. White, soft panels with quiet borders, one
 
 ## Main flows
 
-**First visit.** Search result or shared link, then a public company page. The visitor reads real numbers with sources. "Ask about this company" leads to sign-up, then back to the same company.
+**First visit.** The front page shows a question with its board, made by the same rules as in the app and cached (`src/features/landing`). A visitor types a question. It goes to `/start`, waits through sign-up in a cookie that only the server reads (`src/features/landing/waiting-question.ts`), and is asked at the end of the second welcome step. Or: a search result or shared link, then a public company page. The visitor reads real numbers with sources. "Ask about this company" leads to sign-up, then back to the same company.
 
-**First session.** Sign up, choose market and explanation level, give consent, then ask a first question. See the [onboarding flowchart](../diagrams/flowcharts.md#onboarding).
+**First session.** Two steps after sign-up: market with the agreements, then a first question. The explanation level is in settings. See the [onboarding flowchart](../diagrams/flowcharts.md#onboarding).
 
 **Ask and verify.** Type a question in the large box at `/ask`. `@` names a company, `/` shows actions. Progress lines appear and are ticked off. The board fills on the right before the words are ready. The checked answer arrives in one piece. Tap a yellow mark to open the source, or a line such as "Added a chart of net margin" to go to that block.
 

@@ -1,53 +1,40 @@
 import type { Metadata } from 'next';
-import type { ReactNode } from 'react';
-import { FlowChart } from '@/features/company/charts';
-import { shortName } from '@/features/company/name';
-import { CandlePicker } from '@/features/landing/candles';
+import { AskForm } from '@/features/landing/ask-form';
 import { landingData } from '@/features/landing/data';
-import { Flags } from '@/features/landing/flags';
-import { Demo, Headline, heroTabs } from '@/features/landing/hero';
-import { Close, Plans, Questions, Refuse, Screener, Sketch, Steps } from '@/features/landing/sections';
-import { Watch } from '@/features/landing/watch';
-import { cn } from '@/lib/utils';
+import { Replay } from '@/features/landing/replay';
+import { Close, Coverage, OwnReport, Questions, Refuse, Report, Section } from '@/features/landing/sections';
+import { Sources } from '@/features/landing/sources';
+import { Talk } from '@/features/landing/talk';
+import { WhatIf } from '@/features/landing/what-if';
+import { policy } from '@/server/policy';
 
-export const metadata: Metadata = { alternates: { canonical: '/' } };
-
-/** A band across the whole window. A shadow has no width of its own, so it never adds a sideways scroll. */
-function Band({ className, children }: { className: string; children: ReactNode }) {
-  return <div className={cn('py-14 shadow-[0_0_0_100vmax_var(--paper)] [clip-path:inset(0_-100vmax)] [--viz-paper:var(--paper)] bg-paper text-ink sm:py-20', className)}>{children}</div>;
-}
+export const metadata: Metadata = {
+  description: 'Ask about a company in plain English. The copilot fills a board with charts from company filings, and every number opens its source. A research tool, not advice.',
+  alternates: { canonical: '/' },
+};
 
 export default async function LandingPage() {
   const data = await landingData();
-  const tabs = heroTabs(data?.stories ?? []);
-  const find = (id: string) => data?.stories.find((s) => s.instrument.id === id);
-  const bank = find('NSE:HDFCBANK'), flowOf = find('NSE:DRREDDY') ?? find('NSE:INFY') ?? find('NASDAQ:AAPL');
   return (
-    <div data-wide className="space-y-20 sm:space-y-28">
-      <div className="sm:-mt-4"><Headline />{tabs.length ? <Demo tabs={tabs} /> : <Sketch />}</div>
-      <Steps />
-      {bank ? <Watch company={bank} /> : null}
-      {flowOf ? (
-        <Band className="[--paper:var(--sunken)]">
-          <section aria-labelledby="flow">
-            <h2 id="flow" className="text-4xl sm:text-5xl">Follow the money through {shortName(flowOf.instrument)}</h2>
-            <FlowChart className="mt-7" name={shortName(flowOf.instrument)} metrics={flowOf.metrics} lines={flowOf.lines} periodType="ANNUAL" height={400} />
-          </section>
-        </Band>
-      ) : null}
-      <Flags stories={data?.stories ?? []} />
-      <Band className="dark">
-        <section aria-labelledby="candles">
-          <h2 id="candles" className="text-4xl sm:text-5xl">Candlesticks, when you want them</h2>
-          <p className="mt-3 mb-6 max-w-2xl text-lg text-ink-soft">Daily price charts from TradingView, for Indian companies listed on BSE and for US ones. Prices stay out of our sums.</p>
-          <CandlePicker />
-        </section>
-      </Band>
-      {data ? <Screener data={data} /> : null}
+    <div data-wide className="space-y-20 sm:space-y-24">
+      <div className="sm:-mt-4">
+        <div className="mb-5 grid gap-x-12 gap-y-3 sm:mb-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-end">
+          <h1 className="text-[1.75rem] leading-[1.1] tracking-[-0.02em] sm:text-5xl"><span className="block">Ask about a company. </span><span className="block">See the answer in charts.</span></h1>
+          <p className="text-ink-soft sm:text-lg">Type a question in plain English. The copilot fills a board from company filings, and every number opens its source.</p>
+        </div>
+        {data ? <Replay demos={data.demos} ask={<AskForm id="ask-top" />} /> : (
+          <div className="rounded-xl border border-rule-strong p-4 sm:p-6"><AskForm id="ask-top" className="max-w-2xl" /><p className="mt-4 text-ink-soft">We could not load the example just now, so none is shown. The rest of the site works.</p></div>
+        )}
+      </div>
+      {data?.facts.length ? <Section id="sources" title="Every number opens its source" text="A yellow mark means there is a filing behind the number. Pick one to see it."><Sources facts={data.facts} /></Section> : null}
+      {data?.talk ? <Section id="talk" title="Change the board by talking" text="Add a company, look further back, or ask for bars. The board changes while you watch, and undo is always there."><Talk talk={data.talk} /></Section> : null}
+      {data?.whatIf ? <Section id="what-if" title="Try your own what-if" text="What happens to profit if sales grow faster, or costs rise? Type a number and look. These are your assumptions, never our forecast."><WhatIf given={data.whatIf} /></Section> : null}
+      {data?.flow ? <Section id="report" title="A full report starts with a plan" text="Before any big piece of work, the copilot tells you what it will look at. You change the plan or start it."><Report flow={data.flow} /></Section> : null}
+      <Section id="own" title="Bring any Indian company’s annual report" text="We do not hold figures for most Indian companies yet. Add the PDF of the annual report and work with the numbers in it."><OwnReport /></Section>
       <Refuse />
-      <Plans plans={data?.plans ?? []} />
-      <Questions coverage={data?.coverage ?? null} />
-      <Close />
+      {data?.covered.length ? <Coverage covered={data.covered} /> : null}
+      <Questions registration={policy().registrationNumber} />
+      <Close free={data?.free ?? null} />
     </div>
   );
 }

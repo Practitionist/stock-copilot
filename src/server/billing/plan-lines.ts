@@ -1,4 +1,5 @@
 import type { PlanView } from '../../contracts/index.ts';
+import { BOARD_LIMITS } from '../../contracts/board.ts';
 import { formatNumber } from '../../lib/format.ts';
 import { plural } from '../../lib/plural.ts';
 
@@ -15,13 +16,16 @@ export function planLimits(plan: Plan): PlanLimit[] {
   const deep = plan.deepPerMonth > 0 ? { value: `${formatNumber(plan.deepPerMonth)} a month`, line: `${plural(plan.deepPerMonth, 'full report')} a month` }
     : plan.id === 'free' ? { value: `${FREE_DEEP_TRIAL} to try`, line: `${plural(FREE_DEEP_TRIAL, 'full report')} to try` } : { value: 'Not included', line: 'No full reports' };
   return [
-    { label: 'Quick answers', value: `${formatNumber(plan.quickPerMonth)} a month`, line: `${plural(plan.quickPerMonth, 'quick answer')} a month` },
+    { label: 'Questions', value: `${formatNumber(plan.quickPerMonth)} a month`, line: `${plural(plan.quickPerMonth, 'question')} a month` },
     { label: 'Full reports', ...deep },
-    { label: 'Tracked theses', value: formatNumber(plan.thesisLimit), line: plural(plan.thesisLimit, 'tracked thesis', 'tracked theses') },
+    { label: 'Boards', value: `Up to ${formatNumber(BOARD_LIMITS.perPerson)}`, line: `Up to ${formatNumber(BOARD_LIMITS.perPerson)} saved boards` },
+    { label: 'Your own annual reports', value: 'Included', line: 'Charts from annual reports you add' },
   ];
 }
 /** The plan's own wording, without lines that repeat a limit: those went out of step when a limit was changed. */
 export function planExtras(features: unknown): string[] {
   const lines = Array.isArray(features) ? features.filter((f): f is string => typeof f === 'string') : [];
-  return lines.filter((f) => !/\b(quick answers?|full reports?|(tracked|active) thes[ei]s)\b/i.test(f));
+  return lines.filter((f) => !/\b(quick answers?|questions?|full reports?|(tracked|active) thes[ei]s)\b/i.test(f));
 }
+/** Small print of a plan. The thesis limit is enforced, so it is said, but it is not what anyone pays for. */
+export const alsoIncluded = (plan: Pick<Plan, 'thesisLimit' | 'features'>): string[] => [...planExtras(plan.features), ...(plan.thesisLimit > 0 ? [`Written reasons for ${plural(plan.thesisLimit, 'company', 'companies')}, checked against new results`] : [])];

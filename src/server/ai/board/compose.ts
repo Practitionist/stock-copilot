@@ -104,7 +104,8 @@ export function composeBoard(input: { question: string; /** Named in the questio
     // One without a figure says why, after those that have one.
     const heldFirst = (ks: string[]) => ks.toSorted((x, y) => Number(holds(y)) - Number(holds(x)));
     const shown = heldFirst(headline.filter((k) => holds(k) || asked.includes(k)).slice(0, 6));
-    if (about.length === 1) {
+    if (general && lenders.length === about.length) blocks.push(...named);
+    else if (about.length === 1) {
       const [c] = about;
       if (shown.length) blocks.push({ type: 'tiles', metricKeys: shown });
       blocks.push(...named);

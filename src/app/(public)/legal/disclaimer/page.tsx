@@ -15,6 +15,7 @@ export default function DisclaimerPage() {
         <li>We do not tell you to buy, sell or hold, and give no price targets, position sizes or stop-losses.</li>
         <li>Nothing here takes your finances, goals or tolerance for risk into account.</li>
         <li>Figures may be wrong, out of date or incomplete. AI explanations can be wrong even when the numbers in them are right.</li>
+        <li>A what-if shows arithmetic on numbers you choose. It is not a forecast of what a company will earn.</li>
         <li>Past results say nothing certain about future results.</li>
         <li>Investments in securities are subject to market risk. You can lose money.</li>
       </ul>

@@ -37,7 +37,8 @@ describe('a board without a model', () => {
   });
   it('shows the balance sheet of a bank whose debt was asked about', () => {
     const b = draw('karza kitna hai', [BANK]);
-    assert.ok(b.blocks.some((x) => x.type === 'statements' && x.statement === 'balance'), shape(b).join());
+    assert.deepEqual(shape(b), ['statements']);
+    assert.ok(b.blocks[0].type === 'statements' && b.blocks[0].statement === 'balance');
     assert.match(b.title, /: debt$/);
   });
   it('uses the measures of a bank for a bank', () => {

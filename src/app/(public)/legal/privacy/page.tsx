@@ -9,7 +9,7 @@ const DATA = [
   ['Account', 'Name, email, password (stored only as a hash), sign-in sessions', 'To sign you in and keep the account safe'],
   ['Research', 'Questions, answers, boards, theses, watchlists, saved screens, preferences', 'To provide the features you use'],
   ['Portfolio', 'Holdings you type or import', 'To show totals and link holdings to theses'],
-  ['Documents', 'Files you upload and the text read from them', 'To answer questions about them'],
+  ['Documents', 'Files you upload, the text read from them, and the figures you confirm from an annual report', 'To answer questions about them and draw charts for you'],
   ['Payments', 'Plan, amount, payment reference. Card and bank details stay with the payment provider', 'To give access and keep financial records'],
   ['Technical', 'Request logs, errors, usage counts, IP address for rate limits', 'To run, secure and fix the service'],
 ];
@@ -32,7 +32,7 @@ export default function PrivacyPage() {
       <h2>Boards you share</h2>
       <p>If you switch on a link for a board, anyone who has the link can see a copy of that board until you switch it off or it ends. The copy leaves out your name, your chat, your own notes, your documents and anything based on your holdings. People can copy or print what they see.</p>
       <h2>AI processing</h2>
-      <p>To answer a question, the question and the relevant passages and figures are sent to AI model providers. Holdings are included only when you ask about your portfolio.</p>
+      <p>To answer a question, the question and the relevant passages and figures are sent to AI model providers. Holdings are included only when you ask about your portfolio. When we read an annual report you added, the names of rows we do not recognise may be sent too, never the figures beside them.</p>
       <h2>Who processes data for us</h2>
       <Table stack caption="Processors" hideCaption>
         <THead><Tr><Th>Processor</Th><Th>For</Th></Tr></THead>
@@ -51,7 +51,7 @@ export default function PrivacyPage() {
       <h2>Children</h2>
       <p>The service is not for anyone under 18.</p>
       <h2>Cookies</h2>
-      <p>We use only cookies the site needs: to sign you in, to protect the account, to remember how you divided the screen between chat and board, and, for up to a minute, to know that a question you just sent is on its way. Your theme choice is stored in your browser.</p>
+      <p>We use only cookies the site needs: to sign you in, to protect the account, to remember how you divided the screen between chat and board, to know for up to a minute that a question you just sent is on its way, and to keep a question you typed before signing in. That last one is deleted when you ask, or after an hour. Your theme choice is stored in your browser.</p>
       <p>Price charts come from TradingView. Nothing is sent to it until you press &ldquo;Show price chart&rdquo;. Then your browser connects to TradingView directly, so it sees your IP address and may set its own cookies.</p>
     </LegalPage>
   );

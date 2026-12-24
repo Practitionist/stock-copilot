@@ -1,9 +1,10 @@
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { LinkButton } from '@/components/ui/button';
 import type { PlanView } from '@/contracts';
 import { formatMinor, formatNumber } from '@/lib/format';
-import { planExtras, planLimits } from '@/server/billing/plan-lines';
-import { inPractice, squares, yearlySaving } from './allowance';
+import { alsoIncluded, FREE_DEEP_TRIAL, planLimits } from '@/server/billing/plan-lines';
+import { inPractice, yearlySaving } from './allowance';
 
 const paid = (p: PlanView) => p.prices.some((x) => x.amountMinor > 0);
 
@@ -48,20 +49,10 @@ function Pages({ count, max }: { count: number; max: number }) {
   );
 }
 
-function Squares({ count }: { count: number }) {
-  const { filled } = squares(count);
-  return (
-    <span className="grid w-fit grid-cols-20 gap-[3px]">
-      {Array.from({ length: 100 }, (_, i) => <span key={i} className={`size-2.5 rounded-[2px] ${i < filled ? 'bg-viz-3' : 'bg-sunken outline outline-rule -outline-offset-1'}`} />)}
-    </span>
-  );
-}
-
 /** Ruled columns whose rows line up, so the plans can be read across. The one filled button is the free plan. */
 export function PlanCompare({ plans, canBuy, signedIn }: { plans: PlanView[]; canBuy: boolean; signedIn: boolean }) {
   const maxQuick = Math.max(1, ...plans.map((p) => p.quickPerMonth));
   const maxDeep = Math.max(0, ...plans.map((p) => p.deepPerMonth));
-  const each = squares(Math.max(0, ...plans.map((p) => p.thesisLimit))).each;
   return (
     <>
       <div className="mt-8 grid gap-x-5 md:grid-cols-3">
@@ -76,23 +67,24 @@ export function PlanCompare({ plans, canBuy, signedIn }: { plans: PlanView[]; ca
                   : canBuy ? <LinkButton href={signedIn ? '/billing' : '/signup?callbackUrl=%2Fbilling'} variant="secondary" className="w-full">Choose {plan.name}</LinkButton>
                   : <p className="flex min-h-11 items-center justify-center border border-dashed border-rule-strong text-sm text-ink-faint">Not on sale yet</p>}
               </div>
-              <Measure label="Quick answers a month" value={formatNumber(plan.quickPerMonth)} note={inPractice(plan.quickPerMonth)}>
+              <Measure label="Questions a month" value={formatNumber(plan.quickPerMonth)} note={inPractice(plan.quickPerMonth)}>
                 <Bar share={plan.quickPerMonth / maxQuick} />
               </Measure>
               <Measure label="Full reports" value={deep} note="">
-                {maxDeep > 0 ? <Pages count={plan.deepPerMonth} max={maxDeep} /> : null}
+                {maxDeep > 0 ? <Pages count={plan.deepPerMonth || (plan.id === 'free' ? FREE_DEEP_TRIAL : 0)} max={maxDeep} /> : null}
               </Measure>
-              <Measure label="Companies you can track a thesis on" value={formatNumber(plan.thesisLimit)} note={plan.thesisLimit === 1 ? 'thesis' : 'theses'}>
-                <Squares count={plan.thesisLimit} />
-              </Measure>
+              <div className="border-t border-rule pt-4">
+                <p className="text-sm text-ink-soft">On this plan</p>
+                <ul className="mt-1.5 space-y-1.5">{planLimits(plan).filter((l) => l.label !== 'Questions' && l.label !== 'Full reports').map((l) => <li key={l.label} className="flex gap-2"><Check aria-hidden className="mt-1 size-4 shrink-0 text-pen" />{l.line}</li>)}</ul>
+              </div>
             </section>
           );
         })}
       </div>
-      <p className="text-sm text-ink-faint">Bars and squares use one scale across the plans{each > 1 ? `; each square is ${each} theses` : '; each square is one thesis'}.</p>
+      <p className="text-sm text-ink-faint">The bars use one scale across the plans.</p>
       <div className="mt-6 grid gap-x-8 gap-y-4 md:grid-cols-3">
         {plans.map((p) => {
-          const rest = planExtras(p.features);
+          const rest = alsoIncluded(p);
           return (
             <div key={p.id} className={rest.length ? undefined : 'max-md:hidden'}>
               {rest.length ? <><h3 className="text-lg">Also in {p.name}</h3><ul className="mt-1 list-disc pl-5 text-sm text-ink-soft">{rest.map((f) => <li key={f}>{f}</li>)}</ul></> : null}

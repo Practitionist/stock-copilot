@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { askRequestSchema, type CopilotEvent } from '@/contracts';
+import { CLEAR_WAITING } from '@/features/landing/waiting-question';
 import { aiService, throttleFreeDeep, throttlePlans } from '@/server/ai';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
@@ -40,5 +41,5 @@ export const POST = route({ access: 'session', body: askRequestSchema, limit: { 
     },
     cancel() { open = false; },
   });
-  return new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'private, no-store, no-transform', 'x-accel-buffering': 'no', 'x-request-id': requestId } });
+  return new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'private, no-store, no-transform', 'x-accel-buffering': 'no', 'x-request-id': requestId, 'set-cookie': CLEAR_WAITING } });
 });
