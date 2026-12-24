@@ -188,6 +188,20 @@ describe('limits and origin', () => {
     assert.deepEqual(statuses, [401, 401, 401, 429, 429]);
     assert.equal(await db.rateLimit.count({ where: { key: { startsWith: `${b.ip}|` } } }), 1);
   });
+  it('says how long the wait really is', async () => {
+    const b = new Browser();
+    const email = uniqueEmail();
+    const attempt = async (from: Browser) => { const { status, body } = await from.auth('/sign-in/email', { email, password: 'nope nope nope' }); return { status, body: body as { code?: string; message?: string } }; };
+    for (let i = 0; i < 3; i += 1) await attempt(b);
+    const burst = await attempt(b);
+    assert.deepEqual([burst.status, burst.body.code], [429, 'RATE_LIMITED']);
+    assert.match(burst.body.message!, /wait (?:10|[1-9]) seconds?/);
+    // The limit on the account lasts fifteen minutes from the first try. Five have passed.
+    for (let i = 0; i < 17; i += 1) await attempt(new Browser());
+    await db.$executeRaw`UPDATE better_auth_rate_limits SET last_request = last_request - 300000 WHERE key LIKE 'app:signin:%' AND count >= 20`;
+    const locked = await attempt(new Browser());
+    assert.match(locked.body.message!, /Too many attempts\. Please wait 10 minutes and try again\./);
+  });
   it('refuses an off-site callback', async () => {
     const p = await signUp();
     assert.equal((await new Browser().auth('/sign-in/email', { email: p.email, password: PASSWORD, callbackURL: 'https://evil.example/x' })).status, 403);

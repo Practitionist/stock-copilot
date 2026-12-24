@@ -87,7 +87,7 @@ const sum = (f: Flow, side: 'from' | 'to', id: string) => f.links.filter((l) => 
 
 test('money flow balances at every step', () => {
   const f = flowOf(apple);
-  assert.deepEqual(f.nodes.map((n) => n.id), ['sales', 'gross', 'cogs', 'operating', 'running', 'other', 'net', 'tax']);
+  assert.deepEqual(f.nodes.map((n) => n.id), ['sales', 'gross', 'cogs', 'other', 'operating', 'running', 'net', 'tax']);
   close(sum(f, 'from', 'sales'), 478_834); close(sum(f, 'to', 'net'), 132_175, 1); close(sum(f, 'from', 'operating'), 158_063);
   close(sum(f, 'to', 'operating') + sum(f, 'to', 'running'), 233_602);
   assert.equal(f.nodes.find((n) => n.id === 'other')?.kind, 'income');
@@ -118,6 +118,22 @@ test('a loss is shown as the money that covered the costs', () => {
     assert.ok(f.nodes.every((n) => n.value > 0));
     assert.equal(f.nodes.some((n) => n.kind === 'loss'), input.netProfit < 0);
   }
+});
+test('a net gain runs into profit, not into tax', () => {
+  const f = flowOf(apple);
+  assert.deepEqual(f.links.filter((l) => l.from === 'other').map((l) => l.to), ['net']);
+  assert.equal(f.nodes[0]!.id, 'sales');
+  const lifted = flowOf({ revenue: 100, netProfit: 120 });
+  assert.equal(lifted.nodes[0]!.id, 'sales', 'the first node stays sales, which shares are measured against');
+});
+test('profit that belongs to other owners is named, not called a cost', () => {
+  // HDFC Bank, year to March 2025, in crore.
+  const bank = flowOf({ revenue: 219_013, pretax: 86_155, tax: 17_501, netProfit: 67_351, otherOwners: true });
+  assert.deepEqual(bank.nodes.filter((n) => n.stage === 2).map((n) => [n.id, n.label, n.value]), [['net', 'Net profit', 67_351], ['tax', 'Tax', 17_501], ['owners', 'Profit of other owners', 1_303]]);
+  const wipro = flowOf({ revenue: 890_884, grossProfit: 273_082, operatingProfit: 151_271, interest: 14_770, pretax: 174_957, tax: 42_777, netProfit: 131_354, otherOwners: true });
+  assert.deepEqual(wipro.nodes.filter((n) => ['other', 'owners'].includes(n.id)).map((n) => [n.label, n.value]), [['Other income', 38_456], ['Profit of other owners', 826]]);
+  const unnamed = flowOf({ revenue: 716_924, operatingProfit: 79_975, interest: 2_274, pretax: 97_311, tax: 19_087, netProfit: 77_670 });
+  assert.equal(unnamed.nodes.find((n) => n.id === 'owners')?.label, 'Other items after tax', 'without other owners in the accounts we do not say whose it is');
 });
 test('money flow needs sales and a result', () => {
   assert.ok('reason' in buildFlow({ revenue: null, netProfit: 1 }));

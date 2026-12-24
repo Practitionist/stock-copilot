@@ -105,7 +105,7 @@ export function parseHoldingsCsv(csv: string): { format: CsvFormat; rows: CsvRow
   if (!header) return { format: 'generic', rows: [], error: 'We could not find the column names. The file needs a symbol (or ISIN) column and a quantity column.' };
   const names = records[header.index].cells.map(normalise);
   const format: CsvFormat = names.includes('instrument') && names.includes('ltp') ? 'zerodha-kite' : names.includes('quantity available') ? 'zerodha-console' : names.includes('stock name') && names.includes('isin') ? 'groww' : 'generic';
-  const { columns } = header;
+  const { columns } = header, width = names.length;
   const at = (cells: string[], field: Field) => { const i = columns[field]; return i === undefined ? undefined : cells[i]; };
 
   const rows = records.slice(header.index + 1).flatMap(({ line, cells, broken }): CsvRow[] => {
@@ -114,10 +114,14 @@ export function parseHoldingsCsv(csv: string): { format: CsvFormat; rows: CsvRow
     const isin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isinText) ? isinText : null;
     if ((!symbol && !isin) || /^(grand )?total\b/i.test(symbol)) return [];
     const typed = { quantity: (at(cells, 'quantity') ?? '').trim(), avgCost: (at(cells, 'avgCost') ?? '').trim() };
-    const error = broken ? 'A quotation mark on this line is never closed, so the line cannot be read. Fix it in the file and check again.'
+    // An unquoted 3,150.00 splits in two and moves every later value along, so nothing on the line can be trusted.
+    const spilled = cells.slice(width).some(Boolean);
+    const unread = broken || spilled;
+    const error = spilled && !broken ? `This line has ${cells.length} values, but the file has ${width} columns, so we cannot tell which is which. A comma inside a number usually causes this: write 3150.00, or put the number in quotation marks, "3,150.00".`
+      : broken ? 'A quotation mark on this line is never closed, so the line cannot be read. Fix it in the file and check again.'
       : amountProblem('quantity', typed.quantity, false) ?? amountProblem('average price', typed.avgCost, true);
     // Kite adds the trading series, as in "IDEA-BE". Real symbols such as "BAJAJ-AUTO" are left alone.
-    return [{ line, symbol: (symbol || isin!).replace(/-(BE|BZ|BL|EQ|SM|ST|T)$/i, ''), isin, quantity: broken ? null : parseAmount(typed.quantity), avgCost: broken ? null : parseAmount(typed.avgCost), typed, error }];
+    return [{ line, symbol: (symbol || isin!).replace(/-(BE|BZ|BL|EQ|SM|ST|T)$/i, ''), isin, quantity: unread ? null : parseAmount(typed.quantity), avgCost: unread ? null : parseAmount(typed.avgCost), typed, error }];
   });
   return { format, rows, error: rows.length === 0 ? 'The file has column names but no holdings below them. Export your holdings again, or paste the rows.' : null };
 }

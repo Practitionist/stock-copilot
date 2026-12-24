@@ -4,6 +4,8 @@ import { useEffect, useEffectEvent, useId, useState } from 'react';
 import { Combobox } from '@/components/ui/combobox';
 import { useEarlyInput } from './use-early-input';
 import type { InstrumentRef } from '@/contracts';
+import { isinNote } from '@/lib/isin';
+import { securityTypes } from '@/lib/security-type';
 
 export interface CompanySearchProps {
   /** Default is to open the company page. Pass this to use the search as a form picker. */
@@ -64,7 +66,8 @@ export function CompanySearch({ onSelect, name, label = 'Search companies', hide
   }, [q]);
 
   const status = !q ? 'Type a company name or symbol.' : loading ? (entered === q ? 'Searching. The first match will be chosen.' : 'Searching…') : state.failed ? 'Search is not available right now. Try again in a moment.'
-    : state.items.length === 0 ? 'No company matches that. We may not cover it yet.' : null;
+    : state.items.length === 0 ? isinNote(q) ?? 'No company matches that. We may not cover it yet.' : null;
+  const types = securityTypes(state.items);
 
   return (
     <div ref={early} className="contents">
@@ -75,7 +78,7 @@ export function CompanySearch({ onSelect, name, label = 'Search companies', hide
       getKey={(i) => i.id} getLabel={(i) => i.name}
       renderItem={(i) => (
         <span className="flex w-full min-w-0 items-baseline justify-between gap-3">
-          <span className="truncate">{i.name}</span>
+          <span className="min-w-0"><span className="block truncate">{i.name}</span>{types.has(i.id) ? <span className="block text-[13px] text-ink-soft">{types.get(i.id)}</span> : null}</span>
           <span className="shrink-0 text-[13px] text-ink-faint">{i.exchange} {i.symbol}</span>
         </span>
       )}

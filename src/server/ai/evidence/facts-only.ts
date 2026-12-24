@@ -6,6 +6,7 @@ import type { AiDeps } from '../types.ts';
 import { normaliseText } from '../validation/grounding.ts';
 import { displayValue } from './format.ts';
 import { EvidenceLedger } from './ledger.ts';
+import { asksWhatLenderOwes, lenderDebt } from './lender-debt.ts';
 import { choosePassages } from './passages.ts';
 import { GRAMMAR, isRiskQuestion, overviewMetrics, RISK_QUERY, searchTerms, topicMetrics } from './topics.ts';
 import { safeLabel } from './untrusted.ts';
@@ -77,8 +78,14 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
   let overview = false;
   for (const instrument of instruments) {
     const topic = topicMetrics(question, instrument.entityType);
+    const owes = asksWhatLenderOwes(question, instrument.entityType);
+    if (owes) {
+      const found = await lenderDebt(instrument, instruments.length > 1 ? 1 : 2, { deps, ledger });
+      sections.push(...found.sections);
+      gaps.push(...found.gaps);
+    }
     // A question about something we have no figure for is answered from the filings alone when they speak about it.
-    const general = topic.keys.length === 0 && (input.advice === true || quotes.length === 0);
+    const general = topic.keys.length === 0 && !owes && (input.advice === true || quotes.length === 0);
     overview ||= general;
     const keys = general ? overviewMetrics(instrument.entityType) : topic.keys;
     if (!keys.length) continue;
@@ -100,11 +107,11 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
   if (!instruments.length) gaps.push('We could not tell which company you mean. Pick one from the search box and ask again.');
   else if (overview && !input.advice && sections.length && !(terms.length && terms.every((t) => t.movement))) gaps.push('We could not match your question to a figure or a passage, so these are the main figures. Naming a measure helps, for example debt, margins or cash.');
   else if (!blocks.length && sections.length && terms.some((t) => !t.movement)) gaps.push('No passage in the filings we have read answers this directly.');
-  const first = sections[0]?.blocks[0];
+  const first = sections.flatMap((s) => s.blocks).find((b) => b.citationIds.length > 0);
   return {
     ledger,
     answer: {
-      headline: first ? endSentence(`Here is what we have for your question about ${names}`) : names ? `We don’t have reported numbers or filings for ${names} yet.` : 'We don’t have an answer for this yet.',
+      headline: sections.length ? endSentence(`Here is what we have for your question about ${names}`) : names ? `We don’t have reported numbers or filings for ${names} yet.` : 'We don’t have an answer for this yet.',
       headlineCitationIds: first?.citationIds ?? [], sections, gaps, followUps: [],
     },
   };

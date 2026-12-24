@@ -8,6 +8,7 @@ import { textLink } from '@/components/ui/styles';
 import { useToast } from '@/components/ui/toast';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { authClient } from '@/lib/auth-client';
+import { SESSIONS_CHANGED } from './sessions';
 import { useAction } from './client';
 import { ErrorText } from './parts';
 import { QrCode } from './qr-code';
@@ -36,6 +37,7 @@ export function PasswordForm() {
     const { error } = await authClient.changePassword({ currentPassword: String(data.get('current')), newPassword: String(data.get('next')), revokeOtherSessions: true });
     fail(error, 'Your password could not be changed.');
     element.reset();
+    window.dispatchEvent(new Event(SESSIONS_CHANGED));
     toast({ title: 'Password changed', description: 'You have been signed out everywhere else.' });
   });
   return (

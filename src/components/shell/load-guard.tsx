@@ -2,6 +2,8 @@
  * Watches for a script or style of ours that did not arrive. Without it, one failed file left a page that looked
  * ready while its buttons did nothing. It is plain inline script, because the code that would normally handle it
  * may be the very file that is missing. Kept short, and it never reloads by itself: that could lose typed text.
+ * The second part remembers Enter pressed in a box that sends on Enter, before the page can act on it. useEarlyInput
+ * then sends it, and sets `enterReady` so that this stops listening to the box.
  */
 const SCRIPT = `(function(){
 var shown=false;
@@ -25,7 +27,13 @@ addEventListener('error',function(e){
 addEventListener('unhandledrejection',function(e){
   var r=e.reason;if(r&&(r.name==='ChunkLoadError'||/Loading (CSS )?chunk|Failed to load chunk/i.test(String(r.message))))show();
 });
-})();`;
+})();
+addEventListener('keydown',function(e){
+  var t=e.target;
+  if(e.key!=='Enter'||e.shiftKey||e.isComposing||!t||!t.hasAttribute||!t.hasAttribute('data-enter-sends'))return;
+  for(var n=t;n;n=n.parentElement)if(n.enterReady)return;
+  e.preventDefault();t.earlyEnter=t.value;
+},true);`;
 
 /** Browsers hide a nonce from scripts once the page is read, so the attribute never matches again in the browser. */
 export function LoadGuard({ nonce }: { nonce?: string }) { return <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: SCRIPT }} />; }

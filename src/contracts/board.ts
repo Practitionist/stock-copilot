@@ -135,8 +135,10 @@ export interface CompareCell { companyId: string; point: MetricPoint | null; rea
 export type CompareData =
   | { over: 'latest'; rows: { metricKey: string; label: string; plain: string; unit: MetricUnit; higherIsBetter: boolean | null; cells: CompareCell[] }[] }
   | { over: 'span'; periods: BoardPeriod[]; series: BoardSeries[] };
-/** `lines` newest first. `rows` and `lines` fit the statement table of the company page; `freeCashFlow` is worked out by `rowValue`. */
-export interface StatementsData { statement: 'income' | 'balance' | 'cash'; title: string; rows: readonly { key: StatementLineKey | 'freeCashFlow'; label: string; total?: boolean }[]; lines: StatementLines[] }
+/** Rows no report names on its own, each exactly the difference between lines that are reported. `rowValue` works them out. */
+export type StatementGapKey = 'freeCashFlow' | 'otherIncome' | 'otherOwners' | 'bankOtherIncome' | 'bankOtherCosts';
+/** `lines` newest first. `rows` and `lines` fit the statement table of the company page. */
+export interface StatementsData { statement: 'income' | 'balance' | 'cash'; title: string; rows: readonly { key: StatementLineKey | StatementGapKey; label: string; total?: boolean }[]; lines: StatementLines[] }
 export interface ScreenData { rows: ScreenRow[]; total: number; missingData: number; columns: string[] }
 /** Pass `line.values` to `buildFlow(flowInput(...))`. */
 export interface MoneyFlowData { line: StatementLines }

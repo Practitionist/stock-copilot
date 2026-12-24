@@ -61,7 +61,7 @@ export const SIGNUPS_PER_NETWORK = 40;
 
 async function limit(key: string, max: number, windowSec: number) {
   try { await rateLimit(key, { max, windowSec }); } catch (error) {
-    if (error instanceof AppError && error.code === 'RATE_LIMITED') throw new APIError('TOO_MANY_REQUESTS', { code: 'RATE_LIMITED', message: `Too many attempts. Please wait ${windowSec >= 3600 ? 'an hour' : '15 minutes'} and try again.` });
+    if (error instanceof AppError && error.code === 'RATE_LIMITED') throw new APIError('TOO_MANY_REQUESTS', { code: 'RATE_LIMITED', message: error.message.replace('requests', 'attempts') });
     throw error;
   }
 }

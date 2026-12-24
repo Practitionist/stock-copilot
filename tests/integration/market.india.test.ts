@@ -6,7 +6,7 @@ import { answerFromRecordings, RECORDED_COMPANIES } from '../../scripts/seed/rec
 import { screenQuerySchema } from '@/contracts';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
-import { marketService } from '@/server/market';
+import { loadCompany, marketService } from '@/server/market';
 import { ingestMarketData } from '@/server/market/ingest';
 import { resolveProvider } from '@/server/market/providers/router';
 import { setSecFetcher } from '@/server/market/providers/sec/client';
@@ -85,6 +85,14 @@ describe('Indian companies from their US annual reports', () => {
     const company = (await marketService.getCompany('NSE:INFY'))!;
     assert.equal(company.instrument.currency, 'INR');
     assert.match(company.dataGaps.join('\n'), /reports in US dollars, so amounts are shown in US dollars/);
+  });
+  it('gives the company page the same statements, flags and quote as asking for each', async () => {
+    for (const id of ['NSE:INFY', 'NSE:HDFCBANK', 'NASDAQ:AMZN']) {
+      const page = (await loadCompany(id))!;
+      const [annual, quarterly, flags, metrics, quote] = await Promise.all([marketService.getStatementLines(id, { limit: 8 }), marketService.getStatementLines(id, { periodType: 'QUARTER', limit: 13 }), marketService.getRedFlags(id), marketService.getMetrics(id), marketService.getQuote(id)]);
+      assert.deepEqual([page.annual, page.quarterly, page.company.redFlags, page.company.quote], [annual, quarterly, flags, quote]);
+      assert.deepEqual(page.company.metrics.flatMap((m) => m.history).length, metrics.filter((p) => page.company.metrics.some((m) => m.definition.key === p.key)).length);
+    }
   });
   it('are not ranked against rupee amounts in the screener', async () => {
     const { rows, missingData } = await marketService.runScreen(screenQuerySchema.parse({ country: 'IN', sort: { metricKey: 'revenue', direction: 'desc' } }));

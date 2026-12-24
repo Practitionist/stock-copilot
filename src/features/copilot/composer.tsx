@@ -2,6 +2,7 @@
 import { ArrowUp, Square, X } from 'lucide-react';
 import { useEffect, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import { CompanySearch } from '@/components/shell/company-search';
+import { useEarlyInput } from '@/components/shell/use-early-input';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { Button, LinkButton } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -40,6 +41,7 @@ export function Composer(p: ComposerProps) {
   const blocked = !p.factsOnly && p.allowance !== null && !canAfford(p.allowance, p.depth);
   // Sent by the browser itself, a question would end up in the address.
   const hydrated = useHydrated();
+  const early = useEarlyInput();
   const ready = hydrated && p.question.trim().length >= 3 && p.question.trim().length <= MAX_QUESTION && !blocked && !p.running;
   const submit = (e: FormEvent) => { e.preventDefault(); if (ready) p.onAsk(); };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -89,12 +91,12 @@ export function Composer(p: ComposerProps) {
   const summary = [p.factsOnly || !p.allowance ? null : `${p.depth === 'deep' ? 'Deep memo' : 'Quick answer'}: ${costText(p.allowance, p.depth).toLowerCase()}`, p.companies.length ? p.companies.map((c) => c.symbol).join(', ') : 'No company picked', p.usePortfolio && !p.factsOnly ? 'with my portfolio' : null].filter(Boolean).join(' · ');
 
   return (
-    <form onSubmit={submit} className={compact ? 'space-y-1' : 'space-y-4'}>
+    <form ref={early} onSubmit={submit} className={compact ? 'space-y-1' : 'space-y-4'}>
       {compact ? null : companies}
       <div className={cn(compact && 'flex items-end gap-2')}>
         <label htmlFor="question" className="sr-only">Your question</label>
         <textarea
-          id="question" name="question" ref={p.inputRef} rows={compact ? 1 : 3} aria-invalid={p.question.trim().length > MAX_QUESTION || undefined} enterKeyHint="send" value={p.question} onChange={(e) => p.onQuestion(e.target.value)} onKeyDown={onKeyDown}
+          id="question" name="question" data-enter-sends ref={p.inputRef} rows={compact ? 1 : 3} aria-invalid={p.question.trim().length > MAX_QUESTION || undefined} enterKeyHint="send" value={p.question} onChange={(e) => p.onQuestion(e.target.value)} onKeyDown={onKeyDown}
           placeholder={compact ? 'Ask a follow-up' : p.companies[0] ? `What do you want to know about ${p.companies[0].name}?` : 'What do you want to know?'}
           aria-describedby={compact ? undefined : 'question-hint'} className={cn(controlBase, 'block resize-none overflow-y-auto', compact ? 'min-h-11 flex-1 px-3 py-2' : 'min-h-28 px-4 py-3 text-lg')}
         />

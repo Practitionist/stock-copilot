@@ -91,7 +91,7 @@ export function AskScreen(props: AskScreenProps) {
           <a href={NEW_QUESTION} className="inline-flex min-h-11 shrink-0 items-center font-semibold text-pen hover:underline">New question</a>
         </div>
       ) : <PageHeader title="Ask about a company" description="Every number in an answer is checked against its source before you see it." />}
-      {started ? null : <AiNote ai={props.ai} consent={aiConsent} onConsent={() => setAiConsent(true)} />}
+      {started && aiConsent ? null : <AiNote ai={props.ai} consent={aiConsent} onConsent={() => setAiConsent(true)} />}
 
       {started ? (
         <ol className="space-y-8 pb-8">
@@ -153,11 +153,11 @@ function ProblemNote({ problem, onRetry }: { problem: Problem; onRetry?: () => v
 function AiNote({ ai, consent, onConsent }: { ai: AskScreenProps['ai']; consent: boolean; onConsent: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!ai.configured) return <p className="mb-6 border-l-2 border-rule-strong pl-3 text-ink-soft">{ai.reason ?? 'AI answers are not available.'} You will get reported figures and filing passages with their sources, and it will not use your allowance.</p>;
-  if (consent) return null;
+  const unavailable = ai.configured ? null : ai.reason ?? 'AI answers are not available.';
+  if (consent) return unavailable ? <p className="mb-6 border-l-2 border-rule-strong pl-3 text-ink-soft">{unavailable} You will get reported figures and filing passages with their sources, and it will not use your allowance.</p> : null;
   return (
     <div className="mb-6 flex flex-wrap items-center gap-3 border-l-2 border-rule-strong pl-3">
-      <p className="min-w-0 flex-1 basis-72 text-ink-soft">AI writing is off because you have not agreed to it. You will get reported figures and filing passages, and it will not use your allowance. If you turn it on, your questions and the documents you ask about are sent to AI model providers.</p>
+      <p className="min-w-0 flex-1 basis-72 text-ink-soft">AI writing is off because you have not agreed to it. You will get reported figures and filing passages, and it will not use your allowance. If you turn it on, your questions and the documents you ask about are sent to AI model providers.{unavailable ? ` ${unavailable} If you agree now, AI writing starts once they are available.` : ''}</p>
       <Button variant="secondary" size="sm" pending={pending} onClick={async () => {
         setPending(true);
         try { await request('/api/privacy/consents', { body: { purpose: 'AI_PROCESSING', granted: true } }); onConsent(); } catch (e) { setError(errorText(e)); } finally { setPending(false); }

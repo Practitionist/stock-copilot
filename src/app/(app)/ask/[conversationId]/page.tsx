@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { z } from 'zod';
+import { cookies } from 'next/headers';
 import { AskScreen } from '@/features/copilot/ask-screen';
-import { OpeningConversation } from '@/features/copilot/opening';
+import { ConversationNotFound, OpeningConversation } from '@/features/copilot/opening';
+import { NEW_ADDRESS_COOKIE } from '@/features/copilot/pending-question';
 import { askContext, conversationForScreen } from '@/features/copilot/queries';
 import { requireUser } from '@/server/auth/session';
 import { AppError } from '@/server/lib/errors';
@@ -10,13 +10,13 @@ import { AppError } from '@/server/lib/errors';
 export const metadata: Metadata = { title: 'Ask' };
 
 export default async function ConversationPage({ params }: { params: Promise<{ conversationId: string }> }) {
-  const [user, { conversationId }] = await Promise.all([requireUser(), params]);
+  const [user, { conversationId }, jar] = await Promise.all([requireUser(), params, cookies()]);
   const [context, found] = await Promise.all([
     askContext(user.id),
     conversationForScreen(user.id, conversationId).catch((e: unknown) => { if (e instanceof AppError && e.code === 'NOT_FOUND') return null; throw e; }),
   ]);
-  // An address made by the browser a moment ago may not be stored yet, so it is looked for again before we give up.
-  if (!found) { if (z.uuid().safeParse(conversationId).success) return <OpeningConversation id={conversationId} />; notFound(); }
+  // An address this browser made a moment ago may not be stored yet, so it is looked for again before we give up.
+  if (!found) return jar.get(NEW_ADDRESS_COOKIE)?.value === conversationId ? <OpeningConversation id={conversationId} /> : <ConversationNotFound />;
   const { conversation, companies } = found;
   // Stored a moment ago, and its question is about to follow.
   if (conversation.items.length === 0 && conversation.waiting) return <OpeningConversation id={conversationId} />;

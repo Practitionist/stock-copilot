@@ -118,6 +118,26 @@ test('ask, open a source, save a thesis, check it again, get told', async ({ pag
   await expect(async () => { await page.goto('/inbox'); await expect(page.getByText('Everything is read.')).toBeVisible({ timeout: 1000 }); }).toPass({ timeout: 15_000 });
 });
 
+test('an address that is not yours says so at once, a debt question about a bank is answered, and Ask says when AI is not agreed to', async ({ page }) => {
+  await newMember(page); // this person did not agree to AI
+  await expect(page.getByText(/AI writing is off because you have not agreed to it/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on AI answers' })).toBeVisible();
+
+  await page.goto('/ask/00000000-0000-4000-8000-000000000000');
+  await expect(page.getByRole('heading', { name: 'We could not find this conversation' })).toBeVisible({ timeout: 2000 });
+  await expect(page.getByText('Opening your question')).toHaveCount(0);
+
+  await page.goto('/ask?company=NSE:HDFCBANK', { waitUntil: 'networkidle' });
+  const box = page.getByRole('textbox', { name: 'Your question' });
+  await box.fill('karza kitna hai');
+  await box.press('Enter');
+  const main = page.getByRole('main');
+  await expect(main.getByText(/Debt ratios are not a useful measure for a bank/)).toBeVisible({ timeout: 30_000 });
+  for (const measure of ['Borrowings', 'Deposits', 'Equity to assets']) await expect(main.getByRole('rowheader', { name: measure })).toBeVisible();
+  await expect(main).not.toContainText(/could not match|CASA/);
+  await accessible(page);
+});
+
 test('a dropped connection is picked up with the same request, and a run can be stopped', async ({ page }) => {
   await newMember(page);
   const sse = (...events: object[]) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('');

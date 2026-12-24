@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { LengthNote } from '@/components/ui/length-note';
 import { Select } from '@/components/ui/select';
 import { iconButton } from '@/components/ui/styles';
+import { useEarlyInput } from '@/components/shell/use-early-input';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { METRICS, METRIC_BY_KEY, type ParsedScreen, type ScreenQuery } from '@/contracts';
 import { plural } from '@/lib/plural';
@@ -21,7 +22,7 @@ import { countKept, type ConditionFigures, type Kept, type Look } from './look';
 import { hrefForQuery } from './url';
 import { AMOUNT_UNIT, amountInWords, currencyOf, GROUP_LABEL, isAmount, OPERATOR_LABEL, readRows, RESULTS_ID, rowValue, toRows, unitHint, withCurrency, withMarket, type Row } from './units';
 
-const keeps = (k: Kept) => `Keeps ${k.kept} of ${plural(k.of, 'company', 'companies')}${k.missing ? `; ${k.missing} ${k.missing === 1 ? 'has' : 'have'} no figure` : ''}.`;
+const keeps = (k: Kept) => `Keeps ${k.kept} of ${plural(k.of, 'company', 'companies')}${k.missing ? `; ${k.missing} ${k.missing === 1 ? 'has' : 'have'} no figure` : ''}${k.otherCurrency ? `; ${k.otherCurrency} ${k.otherCurrency === 1 ? 'reports' : 'report'} in another currency, so ${k.otherCurrency === 1 ? 'it is' : 'they are'} left out` : ''}.`;
 
 function FilterRow({ row, kept, onChange, onRemove }: { row: Row; /** What this condition does alone. Null while there is no number, or no figures yet. */ kept: Kept | null; onChange: (next: Row) => void; onRemove: () => void }) {
   const metric = METRIC_BY_KEY.get(row.metricKey)!;
@@ -36,7 +37,7 @@ function FilterRow({ row, kept, onChange, onRemove }: { row: Row; /** What this 
       </Select>
       <Select aria-label={`${metric.label}: comparison`} value={row.operator} onChange={(e) => onChange({ ...row, operator: e.target.value as Row['operator'] })} className="w-28"
         options={Object.entries(OPERATOR_LABEL).map(([value, label]) => ({ value, label }))} />
-      <Input aria-label={`${metric.label}: value in ${hint}`} inputMode="decimal" value={row.value} onChange={(e) => onChange({ ...row, value: e.target.value })} className="tabular w-24" />
+      <Input aria-label={`${metric.label}: value in ${hint}`} data-enter-sends inputMode="decimal" value={row.value} onChange={(e) => onChange({ ...row, value: e.target.value })} className="tabular w-24" />
       {isAmount(row.metricKey) ? (
         <Select aria-label={`${metric.label}: currency`} value={row.currency ?? ''} onChange={(e) => onChange(withCurrency(row, e.target.value === 'USD' ? 'USD' : 'INR'))} placeholder="₹ or $?" className="w-32"
           options={(['INR', 'USD'] as const).map((c) => ({ value: c, label: AMOUNT_UNIT[c].hint }))} />
@@ -54,6 +55,7 @@ export function ScreenBuilder({ query, look, figures, sectors, summary }: { quer
   const [picking, setPicking] = useState(false);
   const router = useRouter();
   const hydrated = useHydrated();
+  const early = useEarlyInput<HTMLDivElement>();
   const [navigating, startNavigation] = useTransition();
   const parse = useAction();
   const [text, setText] = useState('');
@@ -88,7 +90,7 @@ export function ScreenBuilder({ query, look, figures, sectors, summary }: { quer
       setNote(null);
       // Sectors are chosen from the list, never in words, so the ones already picked stay.
       const q = { ...result.query, sectors: draft.sectors };
-      const moves = q.filters.length > 0 || q.sort !== undefined || q.country !== draft.country;
+      const moves = q.filters.length > 0 || q.sort !== undefined || q.country !== draft.country || q.currency !== undefined;
       setReading({ parsed: result, href: hrefForQuery(moves ? q : query) });
       // What was understood is there to be checked and changed, so the form stays open.
       setOpenAt(hrefForQuery(moves ? q : query));
@@ -108,23 +110,23 @@ export function ScreenBuilder({ query, look, figures, sectors, summary }: { quer
     setFormError(null);
     setOpenAt(null);
     focusOn.current = 'results';
-    go({ ...query, country: read.country, sectors: draft.sectors, filters: read.filters, page: 1 });
+    go({ ...query, country: draft.country, currency: read.currency ?? (query.sort && draft.country === 'ALL' ? query.currency : undefined), sectors: draft.sectors, filters: read.filters, page: 1 });
   };
 
-  const [fetched, setFetched] = useState<ConditionFigures>({ companies: [], values: {} });
+  const [fetched, setFetched] = useState<ConditionFigures>({ companies: [], values: {}, currencies: {} });
   const asked = useRef(new Set<string>());
-  const held = useMemo<ConditionFigures>(() => ({ companies: figures.companies.length ? figures.companies : fetched.companies, values: { ...fetched.values, ...figures.values } }), [figures, fetched]);
+  const held = useMemo<ConditionFigures>(() => ({ companies: figures.companies.length ? figures.companies : fetched.companies, values: { ...fetched.values, ...figures.values }, currencies: { ...fetched.currencies, ...figures.currencies } }), [figures, fetched]);
   useEffect(() => {
     for (const { metricKey } of draft.rows) {
       if (held.values[metricKey] || asked.current.has(metricKey)) continue;
       asked.current.add(metricKey);
       // Counts are a help, not a step: without them the form works as before.
-      void unwrap(conditionFiguresAction(metricKey)).then((more) => setFetched((f) => ({ companies: more.companies, values: { ...f.values, ...more.values } })), () => {});
+      void unwrap(conditionFiguresAction(metricKey)).then((more) => setFetched((f) => ({ companies: more.companies, values: { ...f.values, ...more.values }, currencies: { ...f.currencies, ...more.currencies } })), () => {});
     }
   }, [draft.rows, held]);
   const typed = draft.rows.filter((r) => rowValue(r) !== null);
   const counted = readRows(typed, draft.country);
-  const scope = 'error' in counted ? null : { country: counted.country, sectors: draft.sectors };
+  const scope = 'error' in counted ? null : { country: draft.country, currency: counted.currency, sectors: draft.sectors };
   const keptBy = (row: Row) => { const i = typed.indexOf(row); return scope && 'filters' in counted && i >= 0 ? countKept(held, scope, [counted.filters[i]]) : null; };
   const together = scope && 'filters' in counted && typed.length > 1 ? countKept(held, scope, counted.filters) : null;
 
@@ -139,11 +141,11 @@ export function ScreenBuilder({ query, look, figures, sectors, summary }: { quer
           <Button variant="quiet" className="-mr-4 shrink-0" aria-expanded={opened} aria-controls={formId} disabled={!hydrated} onClick={() => setOpenAt(opened ? null : here)}>{opened ? 'Close' : 'Change'}</Button>
         </div>
       ) : null}
-      <div id={formId} className={cn('flex flex-col gap-3', away)}>
+      <div id={formId} ref={early} className={cn('flex flex-col gap-3', away)}>
         <form method="post" onSubmit={describe} className="flex flex-col gap-1">
           <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
             <Field label="Describe what you are looking for" className="min-w-0 max-sm:basis-full sm:flex-1 lg:flex-row lg:items-center lg:gap-3 lg:[&>label]:shrink-0">
-              <Input name="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="debt to equity below 0.5, profit growth above 15%" />
+              <Input name="text" data-enter-sends value={text} onChange={(e) => setText(e.target.value)} placeholder="debt to equity below 0.5, profit growth above 15%" />
             </Field>
             <Button type="submit" variant="secondary" className="sm:min-h-11" pending={parse.pending} disabled={!hydrated || text.trim().length < 3 || text.trim().length > 300}>Turn into filters</Button>
           </div>

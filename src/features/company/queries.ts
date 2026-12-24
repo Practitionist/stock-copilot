@@ -1,8 +1,8 @@
 import 'server-only';
+import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
-import type { CompanyView, InstrumentRef } from '@/contracts';
+import type { InstrumentRef } from '@/contracts';
 import { db } from '@/server/db';
-import { marketService } from '@/server/market';
 import { toRef } from '@/server/market/instruments';
 
 export const BROWSE_PAGE = 30;
@@ -10,19 +10,22 @@ const REF = { id: true, exchange: true, symbol: true, name: true, country: true,
 export const toInstrument = toRef;
 export const instrumentSelect = REF;
 
-/** The company's own row. Known first, so everything else about it can be fetched at the same time. */
-export const instrumentBySymbol = cache(async (exchange: string, symbol: string): Promise<(InstrumentRef & { industry: string | null }) | null> => {
-  const row = await db.instrument.findUnique({ where: { exchange_symbol: { exchange: exchange.toUpperCase(), symbol: symbol.toUpperCase() } }, select: { ...REF, industry: true } });
-  return row ? { ...toRef(row), industry: row.industry } : null;
-});
+export type ListedCompany = InstrumentRef & { industry: string | null };
+/** Carries an answer out of a cached function without keeping it. */
+class NotKept extends Error { constructor(readonly company: ListedCompany | null) { super('not kept'); } }
+/** As long as the company list keeps its rows. What is kept is the same for every reader. */
+export const KEEP_SECONDS = 600;
+const keptCompany = unstable_cache(async (exchange: string, symbol: string): Promise<ListedCompany> => {
+  const row = await db.instrument.findUnique({ where: { exchange_symbol: { exchange, symbol } }, select: { ...REF, industry: true } });
+  const company = row ? { ...toRef(row), industry: row.industry } : null;
+  // A company we add, or load figures for, must show at once, so only one that has them is kept.
+  if (!company?.coverage) throw new NotKept(company);
+  return company;
+}, ['listed-company-v1'], { revalidate: KEEP_SECONDS });
 
-/** Metadata and the page both need the company; one load per request is enough. */
-export const companyBySymbol = cache(async (exchange: string, symbol: string): Promise<CompanyView | null> => {
-  const ref = await instrumentBySymbol(exchange, symbol);
-  const company = ref ? await marketService.getCompany(ref.id) : null;
-  if (company?.instrument.country !== 'US') return company;
-  // Promoters are an Indian concept. A US company cannot be missing a figure it is never asked for.
-  return { ...company, metrics: company.metrics.filter((m) => !m.definition.key.startsWith('promoter_')) };
+/** The company's own row. The page needs it before its first byte: the name, and whether there is such a company. */
+export const instrumentBySymbol = cache(async (exchange: string, symbol: string): Promise<ListedCompany | null> => {
+  try { return await keptCompany(exchange.toUpperCase(), symbol.toUpperCase()); } catch (e) { if (e instanceof NotKept) return e.company; throw e; }
 });
 
 export async function browseCompanies(input: { market: 'IN' | 'US' | null; withData: boolean; page: number }): Promise<{ rows: InstrumentRef[]; total: number }> {

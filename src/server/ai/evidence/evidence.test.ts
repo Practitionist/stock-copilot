@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BANK, EMPTY, EXAMPLE, fakeDeps, PASSAGES } from '../testing/fixtures.ts';
+import { calculate } from '../../finance/calculations.ts';
+import { BANK, EMPTY, EXAMPLE, fakeDeps, NBFC, PASSAGES } from '../testing/fixtures.ts';
 import { validateAnswer } from '../validation/answer.ts';
+import type { StatementLines } from '../../../contracts/index.ts';
 import { buildFactsOnly, companiesInQuestion } from './facts-only.ts';
 import { displayValue } from './format.ts';
 import { EvidenceLedger, passagesUsed } from './ledger.ts';
@@ -102,6 +104,27 @@ describe('facts-only answers', () => {
   it('uses lender metrics for a bank', () => {
     assert.ok(overviewMetrics('BANK').includes('gross_npa'));
     assert.ok(!topicMetrics('beneish and roce please', 'BANK').keys.some((k) => k === 'beneish_m' || k === 'roce'));
+  });
+  it('says why debt ratios do not fit a bank and shows what it owes instead', async () => {
+    const base = fakeDeps();
+    const line = (periodEnd: string, borrowings: number | null) => ({ periodType: 'ANNUAL', periodEnd, fiscalLabel: periodEnd, currency: 'INR', derived: [], breaks: [], provenance: { source: 'test-fixture', sourceUrl: null, asOf: periodEnd, licence: 'TEST' }, values: { borrowings, deposits: 2e12, shareholdersEquity: 4e11, totalAssets: 3.2e12 } }) as unknown as StatementLines;
+    const deps = (borrowings: number | null) => fakeDeps({ market: { ...base.market, getStatementLines: async () => [line('2026-03-31', borrowings), line('2025-03-31', borrowings)] }, finance: { ...base.finance, calculate } });
+    for (const question of ['How much debt does Example Bank have?', 'What is the debt to equity ratio?', 'Example Bank ka karza kitna hai', 'What is its interest cover?']) {
+      const { answer, ledger } = await buildFactsOnly({ question, userId: 'u', instruments: [BANK], reason: 'AI is off.', allowEmbedding: false }, deps(5e11));
+      assert.match(answer.sections[0].blocks[0].text, /not a useful measure for a bank/, question);
+      const text = answer.sections.flatMap((s) => s.blocks.map((b) => b.text)).join('\n');
+      assert.match(text, /Borrowings, year to 31 March 2026: ₹50,000 crore/);
+      assert.match(text, /Deposits, year to 31 March 2026: ₹2,00,000 crore/);
+      assert.match(text, /Equity to assets, year to 31 March 2026: 12\.5%/);
+      assert.doesNotMatch(text + answer.gaps.join(), /CASA|bad loans|Net profit|could not match/, question);
+      assert.ok(ledger.citations(answer.sections.flatMap((s) => s.blocks)).filter((c) => c.type === 'fact').length === 6 && answer.headlineCitationIds.length === 1);
+    }
+    const unknown = await buildFactsOnly({ question: 'How much has it borrowed?', userId: 'u', instruments: [BANK], reason: 'AI is off.', allowEmbedding: false }, deps(null));
+    assert.ok(unknown.answer.gaps.includes('Not available for Example Bank: Borrowings.'));
+    const lender = await buildFactsOnly({ question: 'Debt to equity?', userId: 'u', instruments: [NBFC], reason: 'AI is off.', allowEmbedding: false }, deps(5e11));
+    assert.match(lender.answer.sections[0].blocks[0].text, /for a lender/);
+    const other = await buildFactsOnly({ question: 'Are bad debts rising among its borrowers?', userId: 'u', instruments: [BANK], reason: 'AI is off.', allowEmbedding: false }, deps(5e11));
+    assert.doesNotMatch(JSON.stringify(other.answer), /not a useful measure/);
   });
   it('says so when there is no company or no data', async () => {
     const none = await buildFactsOnly({ question: 'What is going on?', userId: 'u', instruments: [], reason: 'AI is off.', allowEmbedding: false }, fakeDeps());

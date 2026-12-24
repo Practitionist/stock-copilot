@@ -12,7 +12,7 @@ export const METRIC_WORDS: Record<string, RegExp> = {
   debt_to_equity: /\bdebts?\b|\bborrow\w*\b|\bleverage\b|\bkarz[ae]?\b/i, interest_cover: /\binterest\s+cover\w*\b/i, current_ratio: /\bcurrent\s+ratio\b|\bliquidity\b/i,
   market_cap: /\bmarket\s?(?:cap\w*|value)\b/i, pe: /\bp\s?\/?\s?e\b|\bvaluation\b|\bexpensive\b|\bvalued\b/i, pb: /\bp\s?\/?\s?b\b|\bprice\s+to\s+book\b/i, implied_fcf_growth: /\b(?:priced\s+in|in\s+the\s+price|reverse\s+dcf)\b/i,
   beneish_m: /\bbeneish\b|\bmanipulat\w*\b|\baccounting\b|\bfraud\b|\bforensic\b/i, piotroski_f: /\bpiotroski\b|\bf-?score\b/i, altman_z: /\baltman\b|\bbankrupt\w*\b|\bdistress\b/i,
-  nim: /\bnims?\b|\bnet\s+interest\s+margins?\b/i, gross_npa: /\b(?:gross\s+)?npas?\b|\bbad\s+loans?\b|\basset\s+quality\b/i, net_npa: /\bnet\s+npas?\b/i, provision_coverage: /\bprovision\w*\b|\bpcr\b/i,
+  nim: /\bnims?\b|\bnet\s+interest\s+margins?\b/i, gross_npa: /\b(?:gross\s+)?npas?\b|\bbad\s+(?:loans?|debts?)\b|\basset\s+quality\b/i, net_npa: /\bnet\s+npas?\b/i, provision_coverage: /\bprovision\w*\b|\bpcr\b/i,
   capital_adequacy: /\bcapital\s+adequacy\b|\bcar\b|\bcrar\b/i, casa: /\bcasa\b/i, cost_of_funds: /\bcost\s+of\s+funds\b/i, credit_cost: /\bcredit\s+costs?\b/i,
   promoter_holding: /\bpromoters?\b/i, promoter_pledge: /\bpledg\w*\b/i,
 };
@@ -57,7 +57,7 @@ export function topicMetrics(question: string, entityType: InstrumentRef['entity
 
 const list = (words: string) => new Set(words.split(' '));
 /** Never part of a company name in a question. */
-export const GRAMMAR = list('a about against ago all am an and any are as at be been best better between but by can could did do does doing down for from get give had has have hold how i if in is it its last latest look me more most much my new not of on or our over owe show should since so some tell than that the their them there these they this to up us was we were what when where which who why will with worry year years you your buy sell kya hai ka ki ke ko mein main compare versus vs');
+export const GRAMMAR = list('a about against ago all am an and any are as at be been best better between but by can could did do does doing down for from get give had has have hold how i if in is it its last latest look me more most much my new not of on or our over owe show should since so some tell than that the their them there these they this to up us was we were what when where which who why will with worry year years you your buy sell kya kitna kitni kitne hai ka ki ke ko mein main compare versus vs');
 /** Words of a question that say nothing about what to look for in a document. */
 const EMPTY = list('between both two three four five six ten advice advise annual better biggest business buying cheap company companies compared describe described doing enough evidence explain expensive figure figures filing filings find flag flags give go good grown happened hold holding important invest investing investment know latest long main many mean money next number numbers past people performance performing please quarter reason reasons recent report reported reports result results right said say saying says selling share shares show shows stock stocks suggest think thing things time today understand would wrong years accha achha kaisa kaisi karna kharidna kharid lena bechna paisa');
 /** Different words for one thing, so a question in everyday English finds the accountant's word. */

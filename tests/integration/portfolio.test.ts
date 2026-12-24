@@ -70,6 +70,16 @@ describe('CSV import', () => {
     assert.deepEqual(await now(), [['NASDAQ:MSFT', 1, 400], ['NSE:TITAN', 30, 3400]]);
   });
 
+  it('can leave what is held alone and bring in only what is new', async () => {
+    const p = await signUp('keep');
+    await confirmImport(p.id, 'Main', 'Symbol,Quantity,Average price\nTITAN,40,3300');
+    const file = 'Symbol,Quantity,Average price\nTITAN,10,3000\nMSFT,1,400';
+    assert.equal((await confirmImport(p.id, 'Main', file, { mode: 'keep' })).imported, 1);
+    const held = await db.holding.findMany({ where: { portfolio: { userId: p.id } }, orderBy: { instrumentId: 'asc' } });
+    assert.deepEqual(held.map((h) => [h.instrumentId, h.quantity.toNumber(), h.avgCost.toNumber()]), [['NASDAQ:MSFT', 1, 400], ['NSE:TITAN', 40, 3300]]);
+    await assert.rejects(confirmImport(p.id, 'Main', file, { mode: 'keep' }), /nothing new to import/);
+  });
+
   it('leaves no empty portfolio behind when nothing can be imported', async () => {
     const p = await signUp('nothing');
     await assert.rejects(confirmImport(p.id, 'Ghost', 'Symbol,Quantity,Average price\nNOPE999,1,1'), rejectsWith('INVALID_INPUT'));
