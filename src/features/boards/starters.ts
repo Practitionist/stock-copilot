@@ -1,4 +1,5 @@
 import type { Board, BoardCompany, BoardOperation } from '../../contracts/board.ts';
+import { SCENARIO_YEARS } from '../../contracts/scenario.ts';
 import { applyOperations } from '../../lib/board/reduce.ts';
 
 export interface Starter { label: string; hint: string; operations: BoardOperation[] }
@@ -20,6 +21,7 @@ export function starters(board: Board, companies: readonly BoardCompany[]): Star
       { label: 'The accounts', hint: `${c.short}, as filed`, operations: add({ type: 'statements', companyId: c.id, statement: 'income' }) },
       { label: 'Share price', hint: `${c.short}, by TradingView`, operations: add({ type: 'price', companyId: c.id }) },
     ]),
+    ...each.flatMap((c): Starter[] => [{ label: 'What if', hint: `${c.short}, with your own assumptions`, operations: add({ type: 'scenario', companyId: c.id, years: SCENARIO_YEARS.usual, assumptions: {} }) }]),
     { label: 'Accounting checks', hint: 'What deserves a closer look', operations: add({ type: 'redFlags' }) },
   ];
   const known = new Map(companies.map((c) => [c.id, c]));

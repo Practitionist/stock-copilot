@@ -1,14 +1,11 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { accessible } from './privacy.support';
 
 /*
  * Needs the seeded companies with figures (NSE:INFY, NSE:HDFCBANK and NASDAQ:AAPL among them) and the test
  * catalogue of plans. No sign-in.
  */
 
-// The axe package resolves its own copy of Playwright's types.
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
 test('companies with figures come first, with sector, trends and where the figures come from', async ({ page }) => {

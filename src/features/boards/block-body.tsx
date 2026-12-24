@@ -17,6 +17,8 @@ import { labelOf } from '@/lib/board/rules';
 import { NOT_AVAILABLE } from '@/lib/format';
 import { sourceLabel } from '@/lib/source-label';
 import { externalUrl } from '@/components/data/safe-url';
+import { RequestError } from '@/features/copilot/http';
+import type { ScenarioRequest } from './scenario/scenario-block';
 import { NoteBody, QuotesBody } from './words';
 import { panels, reach } from './layout';
 import { LatestTable } from './latest-table';
@@ -26,10 +28,13 @@ const waiting = (height: string) => function Waiting() { return <Skeleton classN
 // Drawn on few boards, so their code comes only when one of them is there.
 const Price = dynamic(() => import('@/components/charts/trading-view-chart').then((m) => m.TradingViewChart), { loading: waiting('h-80') });
 const Flow = dynamic(() => import('./flow-body').then((m) => m.FlowBody), { loading: waiting('h-90') });
+const Scenario = dynamic(() => import('./scenario/scenario-block').then((m) => m.ScenarioBlock), { loading: waiting('h-90') });
 const Screen = dynamic(() => import('./screen-body').then((m) => m.ScreenBody), { loading: waiting('h-60') });
 
 type Of<T extends ResolvedBlock['type']> = Extract<ResolvedBlock, { type: T }>;
 export type Names = { company: (id: string) => string; measure: (key: string) => string };
+/** A shared board has no version and no history, and is drawn the same. */
+export type DrawnBoard = Pick<ResolvedBoard, 'companies' | 'board'>;
 export const namesOn = (board: Pick<ResolvedBoard, 'companies'>): Names => ({ company: (id) => board.companies.find((c) => c.id === id)?.short ?? id, measure: labelOf });
 
 /** Where the figures came from, by company. Each name opens its filing. */
@@ -97,7 +102,7 @@ function SpanTable({ block, names }: { block: Of<'compare'>; names: Names }) {
   return <><DataTable table={table} /><p className="mt-3"><Sources date={lastEnd(d)} from={d.series.map((s) => ({ name: names.company(s.companyId), provenance: s.source }))} /></p></>;
 }
 
-function body(block: ResolvedBlock, board: ResolvedBoard, names: Names): ReactNode {
+function body(block: Exclude<ResolvedBlock, { type: 'scenario' }>, board: DrawnBoard, names: Names): ReactNode {
   switch (block.type) {
     case 'tiles': return <Tiles block={block} names={names} />;
     case 'chart': return <ChartBody block={block} names={names} />;
@@ -113,14 +118,28 @@ function body(block: ResolvedBlock, board: ResolvedBoard, names: Names): ReactNo
     case 'quotes': return <QuotesBody quotes={block.data!.quotes} />;
     case 'note': return <NoteBody note={block.data!} />;
     case 'price': return <Price exchange={block.data!.instrument.exchange} symbol={block.data!.instrument.symbol} name={names.company(block.data!.instrument.id)} />;
-    // What-if scenarios put their block here (src/features/boards/scenario).
-    case 'scenario': return null;
   }
 }
 
+export interface BlockBodyProps {
+  block: ResolvedBlock; board: DrawnBoard;
+  /** Notes said elsewhere: once for the board, or by the page around it. */
+  without?: readonly string[] | 'all';
+  /** Saves changed assumptions of a what-if. Without it they can only be read. */
+  onScenario?: (request: ScenarioRequest) => Promise<boolean>;
+  /** Someone else's board. */
+  shared?: boolean;
+  /** Of the block's own heading, written by the frame around this. */
+  headingLevel?: 2 | 3;
+}
 /** What is inside a block, or the reason there is nothing. */
-export function BlockBody({ block, board }: { block: ResolvedBlock; board: ResolvedBoard }) {
-  const names = namesOn(board);
+export function BlockBody({ block, board, without = [], onScenario, shared, headingLevel = 3 }: BlockBodyProps) {
+  const notes = without === 'all' ? [] : block.notes.filter((n) => !without.includes(n));
+  // A what-if says its own notes, next to its assumptions.
+  if (block.type === 'scenario') {
+    const save = onScenario && (async (request: ScenarioRequest) => { if (!(await onScenario(request))) throw new RequestError('NOT_SAVED', 'This was not saved. The line at the top of the board says why.', 0); });
+    return <Scenario block={block} onChange={save} hideHeading headingLevel={headingLevel} shared={shared} />;
+  }
   return (
     <>
       {block.data === null ? (
@@ -128,8 +147,8 @@ export function BlockBody({ block, board }: { block: ResolvedBlock; board: Resol
           <p className="font-semibold">{NOT_AVAILABLE}</p>
           <p className="mt-1 max-w-prose text-sm text-ink-soft">{block.reason ?? 'There is nothing to show here.'}</p>
         </div>
-      ) : body(block, board, names)}
-      {block.notes.length ? <ul className="mt-3 max-w-prose space-y-1 text-[13px] text-ink-soft">{block.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
+      ) : body(block, board, namesOn(board))}
+      {notes.length ? <ul className="mt-3 max-w-prose space-y-1 text-[13px] text-ink-soft">{notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
     </>
   );
 }

@@ -13,17 +13,16 @@ export interface ShareDialogProps {
   boardId: string;
   /** The version on screen, which is what people will see. */
   version: number;
-  /** The button that opens it. */
-  label?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 const parts = (n: number) => `${n} ${n === 1 ? 'part' : 'parts'}`;
 const ENDS = [{ value: '', label: 'Until I switch it off' }, ...SHARE_DAYS.map((d) => ({ value: String(d), label: `For ${d} days` }))];
 
 /** Switches a read-only link on and off. It says what is left out before anything is shared. */
-export function ShareDialog({ boardId, version, label = 'Share' }: ShareDialogProps) {
-  const [open, setOpen] = useState(false);
+export function ShareDialog({ boardId, version, open, onOpenChange }: ShareDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={setOpen} trigger={<Button variant="secondary" size="sm">{label}</Button>} title="Share this board" description="Anyone with the link can read it. Nobody can change it.">
+    <Dialog open={open} onOpenChange={onOpenChange} title="Share this board" description="Anyone with the link can read it. Nobody can change it.">
       {open ? <Share key={version} boardId={boardId} version={version} /> : null}
     </Dialog>
   );

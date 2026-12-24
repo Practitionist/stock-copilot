@@ -1,11 +1,14 @@
 'use client';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Button, LinkButton } from '@/components/ui/button';
-import { PlanCard } from '@/features/boards/plan/plan-card';
+import dynamic from 'next/dynamic';
 import type { AskInput, AskState, Problem } from './ask-state';
 import { request } from './http';
 import { AnswerMessageView } from './message';
 import { ProgressSteps } from './progress';
+
+/** Only full reports have a plan. */
+const PlanCard = dynamic(() => import('@/features/boards/plan/plan-card').then((m) => m.PlanCard));
 
 export interface ThreadProps {
   state: Pick<AskState, 'items' | 'running' | 'failed'>;
@@ -14,7 +17,8 @@ export interface ThreadProps {
   plainWords: boolean;
   /** Set on the newest question, so that it can be brought to the top. */
   latest: RefObject<HTMLDivElement | null>;
-  thesisHref: (runId: string | null) => string | null;
+  /** Drawn after an answer about companies we hold no accounts of. */
+  offer: (uncovered: readonly { id: string; name: string }[]) => ReactNode;
   onPick: (question: string) => void;
   onSend: (input: AskInput) => void;
   onShow: ((change: string) => void) | null;
@@ -23,7 +27,7 @@ export interface ThreadProps {
 }
 
 /** Questions and answers in order. */
-export function Thread({ state: { items, running, failed }, waiting, plainWords, latest, thesisHref, onPick, onSend, onShow, reportCost }: ThreadProps) {
+export function Thread({ state: { items, running, failed }, waiting, plainWords, latest, offer, onPick, onSend, onShow, reportCost }: ThreadProps) {
   return (
     <ol className="mx-auto max-w-2xl space-y-5 px-4 py-5 text-[0.9375rem] leading-relaxed">
       {items.map((item, i) => {
@@ -55,7 +59,7 @@ export function Thread({ state: { items, running, failed }, waiting, plainWords,
         return (
           <li key={item.key}>
             {c.type === 'answer'
-              ? <AnswerMessageView message={c} question={asked?.text} depth={asked?.depth} thesisHref={thesisHref(item.runId)} plainWords={plainWords} onFollowUp={onPick} steps={item.steps} onShow={onShow} />
+              ? <AnswerMessageView message={c} question={asked?.text} depth={asked?.depth} plainWords={plainWords} onFollowUp={onPick} steps={item.steps} onShow={onShow} offer={c.uncovered?.length ? offer(c.uncovered) : null} />
               : <ProblemNote problem={{ code: 'STOPPED', message: c.message }} onRetry={last && !running && asked ? () => onPick(asked.text) : undefined} />}
           </li>
         );

@@ -4,6 +4,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
+import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 
 export interface Person { email: string; password: string; name: string }
@@ -62,5 +63,9 @@ export async function signUpStaff(page: Page, role: 'business_admin' | 'staff_en
   return person;
 }
 
-/** Waits until nothing moves. Text that is still fading in has too little contrast for a moment. */
-export const still = (page: Page) => page.evaluate(async () => { await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))); });
+/** Waits until nothing moves. Text that is still fading in has too little contrast for a moment. An animation tied to scrolling never ends by itself. */
+export const still = (page: Page) => page.evaluate(async () => { await Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))); });
+
+// The axe package resolves its own copy of Playwright's types.
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+export const accessible = async (page: Page) => { await still(page); expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]); };

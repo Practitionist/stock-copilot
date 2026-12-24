@@ -15,7 +15,7 @@ type Query = Record<'company' | 'q', string | string[] | undefined>;
 export default async function AskPage({ searchParams }: { searchParams: Promise<Query> }) {
   const [user, query, jar] = await Promise.all([requireUser(), searchParams, cookies()]);
   const ids = [query.company ?? []].flat().slice(0, 5);
-  const [context, companies, first] = await Promise.all([askContext(user.id), instrumentsById(ids), ids[0] ? marketService.getCompany(ids[0]) : null]);
+  const [context, companies, first] = await Promise.all([askContext(user.id), instrumentsById(ids, user.id), ids[0] ? marketService.getCompany(ids[0]) : null]);
   return (
     <AskScreen
       key={ids.join()} {...context} conversation={null} board={null} split={readSplit(jar.get(SPLIT_COOKIE)?.value)} companies={companies} question={(typeof query.q === 'string' ? query.q : '').slice(0, 6000)}

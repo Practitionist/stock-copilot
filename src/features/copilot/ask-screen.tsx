@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, LinkButton } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import type { AllowanceView, CompanyView, InstrumentRef, ResolvedBoard } from '@/contracts';
 import { blockAnchor } from '@/features/boards/block-frame';
 import { BoardPane } from '@/features/boards/board-pane';
@@ -9,7 +9,8 @@ import { blockOfChange } from '@/features/boards/changes';
 import { useBoard } from '@/features/boards/use-board';
 import { shortName } from '@/features/company/name';
 import type { UploadConfig } from '@/features/documents/send';
-import { costText, type Depth } from './allowance';
+import { AddReport } from '@/features/documents/add-report';
+import { canAfford, costText, type Depth } from './allowance';
 import type { AskInput, ThreadItem } from './ask-state';
 import { Composer } from './composer';
 import { EXAMPLES } from './examples';
@@ -30,6 +31,7 @@ export interface AskScreenProps {
   split: Split;
   companies: InstrumentRef[];
   suggestions: string[];
+  /** Already in the box. */
   question: string;
   allowance: AllowanceView | null;
   ai: { configured: boolean; reason: string | null };
@@ -37,6 +39,8 @@ export interface AskScreenProps {
   hasPortfolio: boolean;
   /** Companies this person has uploaded a readable document for. */
   uploadedFor: string[];
+  /** Companies whose figures come from this person's own confirmed report. */
+  ownFigures: string[];
   uploads: UploadConfig | null;
   /** The person asked for terms to be explained the first time. */
   plainWords: boolean;
@@ -69,7 +73,7 @@ export function AskScreen(props: AskScreenProps) {
     if ('charged' in event.message && event.message.charged) request<AllowanceView>('/api/billing/allowance').then(setAllowance).catch(() => undefined);
   });
   const { items, running, conversationId } = state;
-  const started = items.length > 0;
+  const started = items.length > 0 || board !== null;
   const factsOnly = !props.ai.configured || !aiConsent;
 
   // Give the conversation its own address without leaving the page, so a reload or a shared tab finds it.
@@ -93,7 +97,7 @@ export function AskScreen(props: AskScreenProps) {
     latest.current?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   }, [lastItem]);
   // An answer is being written in another tab: look again until it is there.
-  const waiting = props.conversation?.waiting === true && !running && items.at(-1)?.content.type === 'question';
+  const waiting = props.conversation?.waiting === true && !running && isOpen(items.at(-1)?.content);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => router.refresh(), 3000);
@@ -111,7 +115,13 @@ export function AskScreen(props: AskScreenProps) {
     if (board) setCompanies([]);
     setDepth('quick');
   };
-  const pick = (q: string) => { setQuestion(q); setSide('chat'); requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(q.length, q.length); }); };
+  const fill = (q: string) => { setQuestion(q); setSide('chat'); requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(q.length, q.length); }); };
+  /** An example or a follow-up asks at once. With none left, or while another answer is on its way, it waits in the box, where the reason is written. */
+  const pick = (q: string) => {
+    if (running || (!factsOnly && allowance !== null && !canAfford(allowance, 'quick'))) return fill(q);
+    setSide('chat');
+    send({ question: q, depth: 'quick', instrumentIds: board ? [] : companies.map((c) => c.id), includePortfolio: false });
+  };
   const show = (to: Side) => { setSide(to); setSeen(control.shown); };
   const showChange = (change: string) => {
     show('board');
@@ -123,16 +133,19 @@ export function AskScreen(props: AskScreenProps) {
       if (el) { el.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); el.focus({ preventScroll: true }); } else document.querySelector('[data-board-scroll]')?.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
     });
   };
-  const thesisHref = (runId: string | null) => { const id = companies[0]?.id ?? board?.companies[0]?.id; return id ? `/theses/new?company=${encodeURIComponent(id)}${runId ? `&run=${encodeURIComponent(runId)}` : ''}` : null; };
+  /** A report confirmed since the answer was written has filled the gap. */
+  const offer = (uncovered: readonly { id: string; name: string }[]) => <AddReport companies={uncovered.filter((c) => !props.ownFigures.includes(c.id) && !board?.companies.some((b) => b.id === c.id && b.coverage))} from={conversationId} uploads={props.uploads !== null} />;
 
   const composer = (
     <Composer
       size={started ? 'thread' : 'start'} question={question} onQuestion={setQuestion} companies={companies.filter((c) => !board?.companies.some((b) => b.id === c.id))} onCompanies={setCompanies} onBoard={board?.companies ?? []}
-      depth={depth} onDepth={setDepth} usePortfolio={usePortfolio} onUsePortfolio={setUsePortfolio} hasPortfolio={props.hasPortfolio} allowance={allowance} factsOnly={factsOnly} uploads={props.uploads}
+      depth={depth} onDepth={setDepth} usePortfolio={usePortfolio} onUsePortfolio={setUsePortfolio} hasPortfolio={props.hasPortfolio} allowance={allowance} factsOnly={factsOnly} uploads={props.uploads} ownFigures={props.ownFigures}
       onUndo={board?.canUndo ? () => void control.step('undo').then((done) => { if (done) setAnnouncement('The last change to the board was undone.'); }) : null}
       running={running !== null} onAsk={submit} onStop={() => { stop(); setAnnouncement('Stopped.'); input.current?.focus(); }} inputRef={input}
     />
   );
+  const answer = items.findLast((i) => i.content.type === 'answer')?.content;
+  const uncovered = answer?.type === 'answer' ? answer.uncovered ?? [] : [];
   const status = <p className="sr-only" role="status" aria-live="polite">{running ? step ?? announcement : announcement}</p>;
 
   if (started) {
@@ -141,8 +154,8 @@ export function AskScreen(props: AskScreenProps) {
         {status}
         <Workspace
           title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
-          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} thesisHref={thesisHref} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} /></>}
-          board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} corner={corner} />}
+          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} /></>}
+          board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} uncovered={uncovered} corner={corner} offer={offer} />}
         />
       </>
     );
@@ -156,7 +169,7 @@ export function AskScreen(props: AskScreenProps) {
       <AiNote ai={props.ai} consent={aiConsent} onConsent={() => setAiConsent(true)} />
       {composer}
       <div className="mt-8">
-        {company ? <Suggestions company={company} uploaded={props.uploadedFor.includes(company.id)} initial={props.companies[0]?.id === company.id ? props.suggestions : null} onPick={pick} />
+        {company ? <Suggestions company={company} own={props.ownFigures.includes(company.id)} uploads={props.uploads !== null} uploaded={props.uploadedFor.includes(company.id)} initial={props.companies[0]?.id === company.id ? props.suggestions : null} onPick={pick} />
           : <Examples onPick={pick} />}
       </div>
       {props.children}
@@ -165,7 +178,6 @@ export function AskScreen(props: AskScreenProps) {
 }
 const firstQuestion = (items: ThreadItem[]) => { const c = items[0]?.content; return c?.type === 'question' ? c.text : 'Conversation'; };
 
-/** Puts the question in the box instead of sending it, because sending can use the allowance. */
 function Examples({ onPick }: { onPick: (q: string) => void }) {
   return (
     <section aria-labelledby="examples">
@@ -197,26 +209,23 @@ function AiNote({ ai, consent, onConsent }: { ai: AskScreenProps['ai']; consent:
   );
 }
 
+/** The server is still at work on what was asked last. */
+const isOpen = (c: ThreadItem['content'] | undefined) => c?.type === 'question' || (c?.type === 'plan' && c.status === 'APPROVED');
+const OWN_QUESTIONS = ['How have sales and profit changed?', 'Where does the money go?'];
 const UPLOAD_QUESTIONS = ['What does the report say about the main risks?', 'What does management say about the year ahead?', 'What does it say about debt and borrowing?'];
 /** Questions raised by the chosen company's own figures. `initial` was worked out on the server. */
-function Suggestions({ company, uploaded, initial, onPick }: { company: InstrumentRef; uploaded: boolean; initial: string[] | null; onPick: (q: string) => void }) {
+function Suggestions({ company, own, uploads, uploaded, initial, onPick }: { company: InstrumentRef; own: boolean; uploads: boolean; uploaded: boolean; initial: string[] | null; onPick: (q: string) => void }) {
   const [loaded, setLoaded] = useState<{ id: string; items: string[] } | null>(null);
   const { id } = company;
   useEffect(() => {
-    if (initial) return;
+    if (initial || own) return;
     const abort = new AbortController();
     request<CompanyView>(`/api/companies/${encodeURIComponent(id)}`, { signal: abort.signal }).then((view) => setLoaded({ id, items: suggestQuestions(view) })).catch(() => { if (!abort.signal.aborted) setLoaded({ id, items: [] }); });
     return () => abort.abort();
-  }, [id, initial]);
+  }, [id, initial, own]);
+  if (own) return <FollowUps title="From the figures you confirmed" headingLevel={2} items={[...OWN_QUESTIONS, ...UPLOAD_QUESTIONS]} onPick={onPick} />;
   if (!company.coverage && uploaded) return <FollowUps title="From the document you uploaded" headingLevel={2} items={UPLOAD_QUESTIONS} onPick={onPick} />;
-  if (!company.coverage) {
-    return (
-      <div className="rounded-lg bg-sunken px-4 py-3">
-        <p>We do not hold figures for {company.name} yet. Upload its annual report and we can answer from that.</p>
-        <LinkButton href={`/documents?company=${encodeURIComponent(company.id)}`} variant="secondary" size="sm" className="mt-2">Upload a report</LinkButton>
-      </div>
-    );
-  }
+  if (!company.coverage) return <AddReport companies={[{ id, name: shortName(company) }]} from={null} uploads={uploads} />;
   const items = initial ?? (loaded?.id === id ? loaded.items : null);
   if (!items) return <p role="status" className="text-ink-soft">Looking at {shortName(company)}&rsquo;s figures</p>;
   return <FollowUps title={`Questions ${shortName(company)}’s figures raise`} headingLevel={2} items={items} onPick={onPick} />;

@@ -50,7 +50,7 @@ export function ScenarioChart({ data, measure: m, name, yours, level }: { data: 
   const said = `${name}, ${m.label.toLowerCase()}: reported years, then ${data.aheadEnds.length} ${data.aheadEnds.length === 1 ? 'year' : 'years'} of assumptions`;
   const none = !isNum(m.now.at(-1)) && !isNum(m.yours.at(-1));
   return (
-    <ChartFrame title={said} hideTitle headingLevel={level} className="border-t-0 pt-0" table={scenarioTable(data, m, yours, said)} source={{ name: data.source.source, url: data.source.sourceUrl, asOf: data.reportedEnds.at(-1) }}
+    <ChartFrame title={said} hideTitle headingLevel={level} className="rounded-none border-0 bg-transparent p-0 sm:p-0" table={scenarioTable(data, m, yours, said)} source={{ name: data.source.source, url: data.source.sourceUrl, asOf: data.reportedEnds.at(-1) }}
       empty={none ? m.why.yours ?? m.why.now : null} note={!isNum(m.now.at(-1)) && m.why.now ? `“${NOW}” is not shown. ${m.why.now}` : !isNum(m.yours.at(-1)) ? m.why.yours : undefined}>
       <Explore label={said} height={HEIGHT} highlight="line" above={caption ? 28 : 8} idleWord="last year shown"
         keys={series.map((s, i) => ({ name: s.name, color: seriesColor(s, i), shape: s.dashed ? 'dashed' as const : 'line' as const }))}

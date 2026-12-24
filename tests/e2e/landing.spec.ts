@@ -1,10 +1,8 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { BRAND } from '../../src/lib/brand.ts';
 import { expect, test, type Page } from '@playwright/test';
+import { accessible } from './privacy.support';
 
 // These need a seeded database: scripts/seed.ts loads HDFC Bank, Infosys, Dr. Reddy's and Apple.
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 const outside = (page: Page) => { const seen: string[] = []; page.on('request', (r) => { if (!/^(data|blob):/.test(r.url()) && new URL(r.url()).hostname !== 'localhost') seen.push(r.url()); }); return seen; };
 
 test('the first screen is a working demo on real figures, and asks nothing of other sites', async ({ page }) => {

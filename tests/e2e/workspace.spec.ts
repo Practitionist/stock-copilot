@@ -1,10 +1,6 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { signUp, still } from './privacy.support';
+import { accessible, signUp } from './privacy.support';
 
-// The axe package resolves its own copy of Playwright's types.
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => { await still(page); expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]); };
 
 test('old links to Home open the question box, and a portfolio is drawn as a map of what was paid', async ({ page }) => {
   test.slow();

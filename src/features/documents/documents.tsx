@@ -12,11 +12,12 @@ import { useToast } from '@/components/ui/toast';
 import type { InstrumentRef } from '@/contracts';
 import { errorText, request } from '@/features/copilot/http';
 import { formatDate } from '@/lib/format';
+import { backToQuestion } from './add-report';
 import { maxMb, sendDocument, type Phase, type UploadConfig } from './send';
 
 const nameOf = (f: File | null) => (f ? f.name.replace(/\.pdf$/i, '').slice(0, 200) : '');
 
-export function UploadForm({ company: initial, config }: { company: InstrumentRef | null; config: UploadConfig }) {
+export function UploadForm({ company: initial, config, from, inDialog }: { company: InstrumentRef | null; config: UploadConfig; /** The conversation that sent the person here. The next step then opens by itself, and leads back to it. */ from?: string | null; /** Without the list of documents beside it. */ inDialog?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [company, setCompany] = useState(initial);
@@ -52,8 +53,9 @@ export function UploadForm({ company: initial, config }: { company: InstrumentRe
     abort.current = new AbortController();
     setPhase({ name: 'sending', percent: 0 });
     try {
-      await sendDocument({ file, title: title.trim() || nameOf(file), instrumentId: company?.id ?? null }, config, setPhase, abort.current.signal);
-      toast({ title: 'Uploaded and read', description: 'You can ask about it now. For charts and ratios, choose “Get its figures” below.' });
+      const id = await sendDocument({ file, title: title.trim() || nameOf(file), instrumentId: company?.id ?? null }, config, setPhase, abort.current.signal);
+      if (from) return router.push(company && !company.coverage ? `/documents/${encodeURIComponent(id)}/figures?from=${encodeURIComponent(from)}` : backToQuestion(from));
+      toast({ title: 'Uploaded and read', description: `You can ask about it now. For charts and ratios, choose “Get its figures” ${inDialog ? 'under More, My documents' : 'below'}.` });
       setFile(null);
       setTitle('');
       if (input.current) input.current.value = '';

@@ -1,14 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { ownAddress, still } from './privacy.support';
+import { accessible, ownAddress } from './privacy.support';
 
 /** The whole promise in one run: ask, check a source, save the reason, and hear when it stops holding. */
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
-// The axe package resolves its own copy of Playwright's types.
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => { await still(page); expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]); };
 
 async function newMember(page: Page): Promise<string> {
   await ownAddress(page);
@@ -55,7 +51,7 @@ function resultArrives(thesisId: string) {
   execFileSync(process.execPath, ['--conditions=react-server', '--import', 'tsx', '--input-type=module', '-e', code], { stdio: 'pipe', timeout: 60_000 });
 }
 
-test('ask, open a source, save a thesis, check it again, get told', async ({ page }) => {
+test('ask, open a source, write down a reason, check it again, get told', async ({ page }) => {
   const name = await newMember(page);
 
   const box = page.getByRole('textbox', { name: 'Your question' });
@@ -64,8 +60,8 @@ test('ask, open a source, save a thesis, check it again, get told', async ({ pag
   await expect(box).toHaveValue('How have revenue and profit\n');
   await box.pressSequentially('changed over the last two years?');
   await box.press('Enter');
-  const save = page.getByRole('link', { name: 'Save as thesis' });
-  await expect(save).toBeVisible({ timeout: 60_000 });
+  const answered = page.getByRole('button', { name: 'Copy with sources' });
+  await expect(answered).toBeVisible({ timeout: 60_000 });
   await expect(page).toHaveURL(/\/ask\/[^?]+$/);
   await expect(page.locator('[data-block]').first()).toBeAttached(); // the board comes in beside the answer
   await expect(page.getByRole('main')).not.toContainText(/\.\.| \| |sec-edgar/);
@@ -78,9 +74,9 @@ test('ask, open a source, save a thesis, check it again, get told', async ({ pag
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
-  await expect(save).toBeVisible(); // the answer is stored
+  await expect(answered).toBeVisible(); // the answer is stored
 
-  await save.click();
+  await page.goto('/theses/new?company=NASDAQ:AAPL');
   await expect(page).toHaveURL(/\/theses\/new/);
   await page.waitForLoadState('networkidle');
   await page.getByLabel(/Why do you own/).fill('It keeps most of what it earns.');
@@ -181,7 +177,7 @@ test('a passage opens the same words, and a refresh keeps a question that is sti
   await box.press('Enter');
   await page.waitForURL(/\/ask\/[0-9a-f-]{36}$/, { timeout: 2000 });
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Save as thesis' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Copy with sources' })).toBeVisible({ timeout: 60_000 });
   // On a phone the board, with quotes of its own, is on the other tab.
   const quotes = page.getByRole('region', { name: 'Chat' }).locator('figure');
   for (let i = 0; i < await quotes.count(); i += 1) {

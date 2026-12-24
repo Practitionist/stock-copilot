@@ -66,7 +66,7 @@ test('a question typed before the page is ready stays, and Enter pressed early s
   await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name: 'How much debt is there?', level: 2 })).toBeVisible();
   // Afterwards Enter and Shift with Enter work as always.
-  await expect(page.getByRole('link', { name: 'Save as thesis' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Copy with sources' })).toBeVisible({ timeout: 30_000 });
   await box.fill('one');
   await box.press('Shift+Enter');
   await expect(box).toHaveValue('one\n');

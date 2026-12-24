@@ -1,5 +1,6 @@
 'use client';
 import { Ellipsis, GripVertical } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
 import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
 import { iconButton } from '@/components/ui/styles';
@@ -8,14 +9,17 @@ import { applyOperations, contentOf } from '@/lib/board/reduce';
 import { cn } from '@/lib/utils';
 import { BlockBody } from './block-body';
 import type { Mark } from './changes';
-import { MeasuresDialog } from './measures-dialog';
+
+const MeasuresDialog = dynamic(() => import('./measures-dialog').then((m) => m.MeasuresDialog));
 
 export const blockAnchor = (id: string) => `block-${id}`;
 export const handleId = (id: string) => `move-${id}`;
 
 export interface BlockFrameProps {
   block: ResolvedBlock; board: ResolvedBoard; index: number; wide: boolean; mark?: Mark;
-  onChange: (operations: BoardOperationInput[]) => void;
+  onChange: (operations: BoardOperationInput[]) => Promise<boolean>;
+  /** Notes said once for the whole board. */
+  without: readonly string[];
   onMove: (blockId: string, to: number) => void;
   /** The block being dragged over the board, and where it would land. */
   drag: { onStart: (id: string) => void; onOver: (index: number) => void; onDrop: (index: number) => void; onEnd: () => void; lifted: boolean; target: boolean };
@@ -40,17 +44,17 @@ function shapes(block: ResolvedBlock, board: ResolvedBoard): { label: string; op
   });
 }
 
-export function BlockFrame({ block, board, index, wide, mark, onChange, onMove, drag }: BlockFrameProps) {
+export function BlockFrame({ block, board, index, wide, mark, without, onChange, onMove, drag }: BlockFrameProps) {
   const [choosing, setChoosing] = useState(false);
   const last = board.blocks.length - 1;
   const items: MenuEntry[] = [
     ...('metricKeys' in block.request ? [{ label: 'Change measures', onSelect: () => setChoosing(true) }] : []),
-    ...shapes(block, board).map((s) => ({ label: s.label, onSelect: () => onChange([s.operation]) })),
+    ...shapes(block, board).map((s) => ({ label: s.label, onSelect: () => void onChange([s.operation]) })),
     { type: 'separator' },
     { label: 'Move up', disabled: index === 0, onSelect: () => onMove(block.id, index - 1) },
     { label: 'Move down', disabled: index === last, onSelect: () => onMove(block.id, index + 1) },
     { type: 'separator' },
-    { label: 'Remove', danger: true, onSelect: () => onChange([{ op: 'removeBlock', blockId: block.id }]) },
+    { label: 'Remove', danger: true, onSelect: () => void onChange([{ op: 'removeBlock', blockId: block.id }]) },
   ];
   const onKeyDown = (e: KeyboardEvent) => {
     const to = { ArrowUp: index - 1, ArrowLeft: index - 1, ArrowDown: index + 1, ArrowRight: index + 1, Home: 0, End: last }[e.key];
@@ -82,8 +86,8 @@ export function BlockFrame({ block, board, index, wide, mark, onChange, onMove, 
         <DropdownMenu triggerClassName={cn(iconButton, '-mr-2')} triggerLabel={`Options for ${block.heading}`} trigger={<Ellipsis aria-hidden className="size-4.5" />} items={items} />
       </header>
       {/* Beside a taller neighbour, the source line keeps to the bottom edge. */}
-      <div className="flex min-w-0 flex-1 flex-col [&>div:last-child:has([aria-label='Show_as'])]:mt-auto"><BlockBody block={block} board={board} /></div>
-      {choosing ? <MeasuresDialog block={block} board={board} onClose={() => setChoosing(false)} onSave={(op) => onChange([op])} /> : null}
+      <div className="flex min-w-0 flex-1 flex-col [&>div:last-child:has([aria-label='Show_as'])]:mt-auto"><BlockBody block={block} board={board} without={without} onScenario={(request) => onChange([{ op: 'updateBlock', blockId: block.id, block: request }])} /></div>
+      {choosing ? <MeasuresDialog block={block} board={board} onClose={() => setChoosing(false)} onSave={(op) => void onChange([op])} /> : null}
     </div>
   );
 }

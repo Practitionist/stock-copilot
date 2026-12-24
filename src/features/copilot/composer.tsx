@@ -39,6 +39,8 @@ export interface ComposerProps {
   allowance: AllowanceView | null;
   /** No AI will write, so nothing is charged and the depth does not matter. */
   factsOnly: boolean;
+  /** Companies with figures from this person's own report. */
+  ownFigures: readonly string[];
   /** Null when documents cannot be uploaded on this site. */
   uploads: UploadConfig | null;
   /** Null when there is nothing to undo. */
@@ -67,7 +69,7 @@ export function Composer(p: ComposerProps) {
   const typed = tokenAt(question, caret);
   // Escape closes the list for this word only.
   const token = typed && closed !== `${typed.kind}${typed.from}` ? typed : null;
-  const { options, status } = useOptions(token, token?.kind === 'action' ? actionsFor(token.query, { report: !p.factsOnly && p.allowance !== null, undo: p.onUndo !== null }) : []);
+  const { options, status } = useOptions(token, token?.kind === 'action' ? actionsFor(token.query, { report: !p.factsOnly && p.allowance !== null, undo: p.onUndo !== null }) : [], p.ownFigures);
   const at = Math.min(active, options.length - 1);
 
   useEffect(() => {
@@ -170,7 +172,7 @@ export function Composer(p: ComposerProps) {
           <LinkButton href="/billing" variant="secondary" size="sm">See plans and top-ups</LinkButton>
         </div>
       ) : null}
-      {p.uploads && uploading ? <Dialog open onOpenChange={setUploading} title="Upload a report" description="Only you can see it. When it has been read you can ask about it here."><UploadForm company={p.companies[0] ?? null} config={p.uploads} /></Dialog> : null}
+      {p.uploads && uploading ? <Dialog open onOpenChange={setUploading} title="Upload a report" description="Only you can see it. When it has been read you can ask about it here."><UploadForm company={p.companies[0] ?? null} config={p.uploads} inDialog /></Dialog> : null}
     </form>
   );
 }

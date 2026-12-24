@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { UNIT_FACTORS, type FigurePart, type InstrumentRef, type Place, type ReportBasisView, type ReportCheck, type ReportEdits, type ReportFiguresView, type UnitName } from '@/contracts';
 import { errorText, request } from '@/features/copilot/http';
+import { backToQuestion } from './add-report';
 import { FigureRow, type Change } from './figure-row';
 import { PageView, type Shown } from './page-view';
 
@@ -19,7 +20,7 @@ const ENTITY = [{ value: 'GENERAL', label: 'A company' }, { value: 'BANK', label
 const placesOf = (p: FigurePart) => [...p.places, ...p.cells.flatMap((c) => c.places)];
 const failedOf = (v: ReportFiguresView) => v.accounts.flatMap((a) => a.checks).filter((c) => c.status === 'FAILED');
 
-export function ReportReview({ initial }: { initial: ReportFiguresView }) {
+export function ReportReview({ initial, from }: { initial: ReportFiguresView; /** The conversation to go back to once the figures are in use. */ from: string | null }) {
   const [view, setView] = useState(initial);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -41,7 +42,7 @@ export function ReportReview({ initial }: { initial: ReportFiguresView }) {
 
   if (view.status === 'NONE' || view.status === 'FAILED') return <Start view={view} onStart={start} />;
   if (view.status === 'READING') return <p role="status" className="border-y border-rule py-6">Looking for the balance sheet, profit and loss and cash flow. This usually takes a few seconds. You can leave this page and come back.</p>;
-  return <Review view={view} busy={busy} url={url} run={run} />;
+  return <Review view={view} busy={busy} url={url} run={run} from={from} />;
 }
 
 function Start({ view, onStart }: { view: ReportFiguresView; onStart: (instrumentId?: string) => void }) {
@@ -59,7 +60,7 @@ function Start({ view, onStart }: { view: ReportFiguresView; onStart: (instrumen
 }
 
 type Run = (work: () => Promise<ReportFiguresView>, failedTitle: string) => Promise<boolean>;
-function Review({ view, busy, url, run }: { view: ReportFiguresView; busy: boolean; url: string; run: Run }) {
+function Review({ view, busy, url, run, from }: { view: ReportFiguresView; busy: boolean; url: string; run: Run; from: string | null }) {
   const pages = useMemo(() => [...new Set(view.tables.flatMap((t) => t.pages))].sort((a, b) => a - b), [view.tables]);
   const [picked, setPicked] = useState<{ key: string; shown: Shown }>(() => ({ key: '', shown: { page: pages[0] ?? 1, places: [], label: 'nothing yet' } }));
   const rowPlaces = useMemo(() => new Map<string, { places: Place[]; label: string }>([...view.spare.map((s) => [s.rowId, { places: s.places, label: s.label }] as const), ...view.accounts.flatMap((a) => a.lines.flatMap((l) => l.parts.map((p) => [p.rowId, { places: placesOf(p), label: p.label }] as const)))]), [view]);
@@ -93,7 +94,7 @@ function Review({ view, busy, url, run }: { view: ReportFiguresView; busy: boole
           <p role="status" className="text-sm">{current ? 'In use for you only.' : inUse ? 'Your latest changes are not in use yet.' : failed.length ? `${failed.length} ${failed.length === 1 ? 'check' : 'checks'} failed.` : 'All checks passed. Not in use yet.'}</p>
           <div className="flex flex-wrap gap-2">
             {inUse ? <Button variant="quiet" size="sm" disabled={busy} onClick={() => run(() => request<ReportFiguresView>(url, { method: 'DELETE' }), 'Not changed')}>Stop using</Button> : null}
-            {current && view.company ? <LinkButton size="sm" href={`/ask?company=${encodeURIComponent(view.company.id)}`}>Ask about {view.company.name}</LinkButton> : <Confirm view={view} failed={failed} busy={busy} onConfirm={() => run(() => request<ReportFiguresView>(`${url}/confirm`, { body: { revision: view.revision, failedChecks: failed.length } }), 'Not confirmed')} />}
+            {current && from ? <LinkButton size="sm" href={backToQuestion(from)}>Back to your question</LinkButton> : current && view.company ? <LinkButton size="sm" href={`/ask?company=${encodeURIComponent(view.company.id)}`}>Ask about {view.company.name}</LinkButton> : <Confirm view={view} failed={failed} busy={busy} onConfirm={() => run(() => request<ReportFiguresView>(`${url}/confirm`, { body: { revision: view.revision, failedChecks: failed.length } }), 'Not confirmed')} />}
           </div>
         </div>
       </div>

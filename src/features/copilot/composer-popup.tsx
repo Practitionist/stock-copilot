@@ -10,7 +10,7 @@ import { request } from './http';
 export type Option = { key: string; label: string; hint: string } & ({ company: InstrumentRef } | { action: Action['id'] });
 
 /** What can be picked for the "@" or "/" being typed. Companies come from the same search as everywhere else. */
-export function useOptions(token: Token | null, actions: readonly Action[]): { options: Option[]; status: string | null } {
+export function useOptions(token: Token | null, actions: readonly Action[], own: readonly string[]): { options: Option[]; status: string | null } {
   const [found, setFound] = useState<{ query: string; items: InstrumentRef[]; failed: boolean }>({ query: '', items: [], failed: false });
   const query = token?.kind === 'company' ? token.query.trim() : '';
   useEffect(() => {
@@ -29,7 +29,7 @@ export function useOptions(token: Token | null, actions: readonly Action[]): { o
   if (found.query !== query) return { options: [], status: 'Searching' };
   // "@Infosys and" is no longer a name being typed, so an empty list closes by itself.
   if (!found.items.length) return { options: [], status: found.failed ? 'Search is not available right now' : query.includes(' ') ? null : 'No company matches that' };
-  return { options: found.items.map((company) => ({ key: company.id, label: shortName(company), hint: `${company.exchange} ${company.symbol}${company.coverage ? '' : ' · no figures yet'}`, company })), status: null };
+  return { options: found.items.map((company) => ({ key: company.id, label: shortName(company), hint: `${company.exchange} ${company.symbol}${own.includes(company.id) ? ' · from your report' : company.coverage ? '' : ' · no figures yet'}`, company })), status: null };
 }
 
 export function OptionList({ id, label, options, status, active, above, onHover, onPick }: { id: string; label: string; options: readonly Option[]; status: string | null; active: number; above: boolean; onHover: (i: number) => void; onPick: (o: Option) => void }) {

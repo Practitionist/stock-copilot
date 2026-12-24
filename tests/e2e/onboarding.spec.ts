@@ -1,10 +1,6 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { ownAddress } from './privacy.support';
+import { accessible, ownAddress } from './privacy.support';
 
-// The axe package resolves its own copy of Playwright's types.
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 test.setTimeout(90_000);
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 async function signUp(page: Page) {

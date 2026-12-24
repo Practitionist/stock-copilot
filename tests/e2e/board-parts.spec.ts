@@ -1,17 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { ResolvedBoard } from '../../src/contracts/index.ts';
-import { ownAddress, post, signUp } from './privacy.support';
+import { accessible, ownAddress, post, signUp } from './privacy.support';
 
-/** Scenario, plan and sharing. They are mounted on /dev/ui/boards, which only our own test servers have, until the workspace screen holds them. */
+/** Scenario, plan and sharing. The plan is shown on /dev/ui/boards, which only our own test servers have, because making one needs an AI key. */
 test.describe.configure({ timeout: 90_000 });
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-/** Checked once labels and dialogs have finished fading in: half way they are pale, whatever their colour. */
-const accessible = async (page: Page) => {
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
-  expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
-};
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
 const COMPANY = 'NSE:INFY';
@@ -19,10 +12,18 @@ async function boardWith(page: Page, ...blocks: object[]): Promise<ResolvedBoard
   const made = await post<ResolvedBoard>(page, '/api/boards', { companyIds: [COMPANY] });
   return post<ResolvedBoard>(page, `/api/boards/${made.id}/operations`, { expectedVersion: made.version, operations: blocks.map((block) => ({ op: 'addBlock', block })) });
 }
-const open = async (page: Page, id: string) => { await page.goto(`/dev/ui/boards?board=${id}`, { waitUntil: 'networkidle' }); await expect(page.getByRole('heading', { level: 1, name: 'Board parts' })).toBeVisible(); };
+const open = (page: Page, board: ResolvedBoard) => page.goto(`/ask/${board.conversationId}?view=board`, { waitUntil: 'networkidle' });
+/** A button of its own on a desktop, inside a menu on a phone. */
+async function openShare(page: Page): Promise<void> {
+  const button = page.getByRole('button', { name: 'Share', exact: true }), menu = page.getByRole('button', { name: 'Share or save this board' });
+  await expect(button.or(menu).filter({ visible: true })).toBeVisible();
+  if (await button.isVisible()) return button.click();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Share' }).click();
+}
 /** Switches the link on and returns its address. */
 async function shareIt(page: Page, button: string | RegExp): Promise<string> {
-  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await openShare(page);
   await page.getByRole('button', { name: button }).click();
   await expect(page.getByText('Copy it now, because it is shown only once.')).toBeVisible();
   return page.getByRole('textbox', { name: 'Link', exact: true }).inputValue();
@@ -31,8 +32,8 @@ async function shareIt(page: Page, button: string | RegExp): Promise<string> {
 test('a scenario is changed on the board and worked out by the server', async ({ page }) => {
   await signUp(page);
   const board = await boardWith(page, { type: 'scenario', companyId: COMPANY, years: 3, assumptions: { operatingMargin: 18 } });
-  await open(page, board.id);
-  const block = page.getByRole('region', { name: 'What if: Infosys' });
+  await open(page, board);
+  const block = page.getByRole('group', { name: 'What if: Infosys' });
   await expect(block.getByText('Your assumptions, not a forecast.')).toBeVisible();
   await expect(block.getByText('Operating margin 18%, for 3 years.', { exact: false }).first()).toBeVisible();
   const margin = block.getByRole('textbox', { name: 'Operating margin' });
@@ -108,7 +109,7 @@ test('a plan is changed and approved once', async ({ page }) => {
 test('a link opens signed out, can be copied to an account, and stops when it is switched off', async ({ page, browser }) => {
   const owner = await signUp(page);
   const board = await boardWith(page, { type: 'tiles', metricKeys: ['revenue', 'operating_margin'] }, { type: 'chart', kind: 'line', metricKeys: ['operating_margin'] }, { type: 'scenario', companyId: COMPANY, years: 3, assumptions: { operatingMargin: 18 } });
-  await open(page, board.id);
+  await open(page, board);
   const address = await shareIt(page, 'Switch the link on');
   await accessible(page);
 
@@ -170,8 +171,8 @@ test('an upload on a board never leaves the account, and the owner is told', asy
   const chunkId = uploadFor(owner.email, SECRET);
   const board = await boardWith(page, { type: 'chart', kind: 'line', metricKeys: ['operating_margin'] }, { type: 'quotes', passages: [{ chunkId, from: 0, to: SECRET.length, of: SECRET.length }] }, { type: 'note', text: `My own view: ${SECRET}` });
   expect(JSON.stringify(board.blocks)).toContain(SECRET);
-  await open(page, board.id);
-  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await open(page, board);
+  await openShare(page);
   const dialog = page.getByRole('dialog', { name: 'Share this board' });
   await expect(dialog.getByRole('heading', { name: 'Left out' })).toBeVisible();
   await expect(dialog.getByText('It quotes a document that only you can read.')).toBeVisible();
@@ -193,4 +194,48 @@ test('an upload on a board never leaves the account, and the owner is told', asy
   await page.goto(`/boards/${board.id}/print`);
   await expect(page.getByText(SECRET).first()).toBeVisible();
   await expect(page.getByText(/This PDF holds your own notes/)).toBeVisible();
+});
+
+test('the whole story: ask, change the board, a what-if, share it, open it signed out, switch it off', async ({ page, browser }) => {
+  await signUp(page);
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  // An example asks at once, and what it costs stays in sight.
+  await expect(page.getByText(/will not use your allowance/)).toBeVisible();
+  await page.getByRole('button', { name: 'Compare the margins of Infosys and Wipro' }).click();
+  await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('button', { name: 'Copy with sources' })).toBeVisible({ timeout: 30_000 });
+  const phone = await page.getByRole('tab', { name: 'Board' }).isVisible();
+  const show = async (side: 'Chat' | 'Board') => { if (phone) await page.getByRole('tab', { name: side }).click(); };
+  const say = async (text: string) => { await show('Chat'); const box = page.getByRole('textbox', { name: 'Your question' }); await box.fill(text); await box.press('Enter'); };
+  await show('Board');
+  await expect(page.getByRole('heading', { level: 1, name: 'Infosys and Wipro: margins' }).or(page.getByText('Infosys and Wipro: margins').first())).toBeVisible();
+  await expect(page.getByText('Operating margin (EBIT): Infosys and Wipro').first()).toBeVisible();
+
+  await say('Remove Wipro');
+  await expect(page.getByText('Removed Wipro').first()).toBeVisible();
+  await say('What if Infosys margins fall to 18%?');
+  await expect(page.getByText(/Added a what-if for Infosys/).first()).toBeVisible();
+  await show('Board');
+  const scenario = page.getByRole('group', { name: 'What if: Infosys' });
+  const margin = scenario.getByRole('textbox', { name: 'Operating margin' });
+  await expect(margin).toHaveValue('18');
+  await margin.fill('16');
+  await margin.press('Enter');
+  await expect(scenario.getByText('Operating margin 16%, for 3 years.')).toBeVisible();
+  await accessible(page);
+  await noSideScroll(page);
+
+  const address = await shareIt(page, 'Switch the link on');
+  const stranger = await (await browser.newContext()).newPage();
+  await ownAddress(stranger);
+  await stranger.goto(address, { waitUntil: 'networkidle' });
+  await expect(stranger.getByText('Operating margin 16%, for 3 years.')).toBeVisible();
+  await expect(stranger.getByRole('heading', { level: 2, name: 'Operating margin (EBIT): Infosys' })).toBeVisible();
+  await expect(stranger.getByRole('main')).not.toContainText('Wipro');
+  await accessible(stranger);
+
+  await page.getByRole('button', { name: 'Switch off' }).click();
+  await expect(page.getByText('The link is off. It no longer opens the board.')).toBeVisible();
+  expect((await stranger.goto(address))!.status()).toBe(404);
+  await stranger.context().close();
 });

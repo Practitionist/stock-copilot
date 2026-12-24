@@ -1,9 +1,6 @@
-import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { signUp } from './privacy.support';
+import { accessible, signUp } from './privacy.support';
 
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 // Charts fade in. The scan is of the page once it has settled.
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 

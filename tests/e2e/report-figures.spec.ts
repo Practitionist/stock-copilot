@@ -1,16 +1,18 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { AxeBuilder } from '@axe-core/playwright';
+import { createServer, type AddressInfo } from 'node:net';
 import { expect, test as base, type Page } from '@playwright/test';
 import { testReports } from '../fixtures/reports/layouts';
-import { post, signUp } from './privacy.support';
+import { accessible, post, signUp } from './privacy.support';
 
 /**
  * From an annual report to a board. The production build stores uploads only in private cloud storage, so this spec
  * starts the same build once more in development mode, which keeps them on this machine.
  */
 const test = base.extend<object, { site: string }>({
-  site: [async ({}, provide, worker) => {
-    const port = Number(process.env.E2E_PORT ?? 3100) + 1 + worker.parallelIndex, url = `http://localhost:${port}`;
+  site: [async ({}, provide) => {
+    // A free one: a fixed number may belong to another program, whose answers would look like ours.
+    const port = await new Promise<number>((resolve) => { const probe = createServer().listen(0, () => { const { port: free } = probe.address() as AddressInfo; probe.close(() => resolve(free)); }); });
+    const url = `http://localhost:${port}`;
     const server: ChildProcess = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(port)], { env: { ...process.env, NODE_ENV: 'development', NEXT_PUBLIC_APP_URL: url, BLOB_READ_WRITE_TOKEN: '', AI_GATEWAY_API_KEY: '' }, stdio: 'ignore' });
     try {
       for (let i = 0; ; i += 1) { if (await fetch(`${url}/api/health`).then((r) => r.ok, () => false)) break; if (i > 60) throw new Error('The test server did not start'); await new Promise((r) => setTimeout(r, 500)); }
@@ -21,8 +23,6 @@ const test = base.extend<object, { site: string }>({
 });
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-const accessible = async (page: Page) => expect((await new AxeBuilder({ page: page as unknown as AxePage }).analyze()).violations).toEqual([]);
 const REPORT = testReports().find((r) => r.name.includes('manufacturing'))!;
 const COMPANY = 'NSE:SUNPHARMA';
 
@@ -98,7 +98,8 @@ test('upload a report, compare it with the page, correct it, confirm it, and see
   await page.waitForLoadState('networkidle');
   await page.getByRole('textbox').last().fill('How did revenue change?');
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/32,553\.5/).first()).toBeVisible({ timeout: 30_000 });
+  await page.getByText('The figures with their sources').click(); // the board shows them, so in the chat they wait behind one line
+  await expect(page.getByText(/32,553\.5/).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 });
 
   // Someone else, signed in on the same site, gets nothing.
   const stranger = await context.browser()!.newContext({ baseURL: new URL(page.url()).origin });
@@ -121,6 +122,54 @@ test('upload a report, compare it with the page, correct it, confirm it, and see
   await expect(page.getByText('Nothing uploaded yet.')).toBeVisible();
   expect((await board()).blocks[0].data).toBeNull();
   expect(errors).toEqual([]);
+});
+
+test('from a question we cannot answer to a report, back to the question, and a shared board without its figures', async ({ page, context }) => {
+  await signUp(page, 'report');
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  const box = page.getByRole('textbox', { name: 'Your question' });
+  await box.fill('Compare the revenue of Sun Pharma and Infosys');
+  await box.press('Enter');
+  const add = page.getByRole('region', { name: 'Chat' }).getByRole('link', { name: 'Add its annual report' });
+  await expect(add).toBeVisible({ timeout: 30_000 });
+  await accessible(page);
+  const asked = new URL(page.url()).pathname;
+  await add.click();
+  await expect(page.getByRole('link', { name: 'Back to your question' })).toHaveAttribute('href', `${asked}?again=1`);
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Report', { exact: true }).setInputFiles({ name: 'Annual report 2025.pdf', mimeType: 'application/pdf', buffer: Buffer.from(REPORT.pdf) });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  // The next step opens by itself.
+  await page.getByRole('button', { name: 'Read the figures' }).click();
+  await page.getByRole('button', { name: 'Confirm all and use' }).click();
+  await expect(page.getByText('In use for you only.')).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: 'Back to your question' }).last().click();
+  await expect(page).toHaveURL(new RegExp(`${asked}\\?again=1$`));
+  await page.waitForLoadState('networkidle');
+
+  // The question waits in the box. Asked again, it has the figures, and nothing asks for the report any more.
+  await expect(box).toHaveValue('Compare the revenue of Sun Pharma and Infosys');
+  await expect(page.getByRole('link', { name: 'Add its annual report' })).toHaveCount(0);
+  await box.press('Enter');
+  await expect(page.getByRole('button', { name: 'Copy with sources' })).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByText(/32,553\.5/).first()).toBeAttached();
+
+  const { boards: [{ id }] } = await (await page.request.get('/api/boards')).json() as { boards: { id: string }[] };
+  let board = await (await page.request.get(`/api/boards/${id}`)).json() as { version: number };
+  board = await post(page, `/api/boards/${id}/operations`, { expectedVersion: board.version, operations: [{ op: 'addBlock', block: { type: 'scenario', companyId: COMPANY, years: 3, assumptions: { revenueGrowth: 7 } } }, { op: 'addBlock', block: { type: 'chart', kind: 'line', metricKeys: ['operating_margin'], companyIds: ['NSE:INFY'] } }] });
+  expect(JSON.stringify(board)).toContain('325535000000');
+  const view = await (await page.request.get(`/api/boards/${id}/share`)).json() as { leftOut: { blockId: string }[] };
+  const made = await post<{ path: string }>(page, `/api/boards/${id}/share`, { expectedVersion: board.version, days: null, leftOut: view.leftOut.map((b) => b.blockId) });
+  expect(view.leftOut.length).toBeGreaterThan(1);
+
+  const outside = await context.browser()!.newContext({ baseURL: new URL(page.url()).origin });
+  const stranger = await outside.newPage();
+  const bodies: Promise<string>[] = [];
+  stranger.on('response', (r) => { if (r.url().startsWith(new URL(page.url()).origin)) bodies.push(r.text().catch(() => '')); });
+  await stranger.goto(made.path, { waitUntil: 'networkidle' });
+  await expect(stranger.getByRole('heading', { level: 2, name: /Operating margin/ })).toBeVisible();
+  for (const text of [...await Promise.all(bodies), await stranger.content()]) expect(text).not.toMatch(/32,553|3,25,535|325535|32553|279164|Annual report 2025|from your report/);
+  await outside.close();
 });
 
 test('a document without statements says so', async ({ page }) => {

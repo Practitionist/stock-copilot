@@ -18,6 +18,13 @@ export function arrange<T extends { type: BlockType }>(blocks: readonly T[]): { 
   return out;
 }
 
+/** Notes that would be repeated under one block after another. They are said once for the whole board. */
+export function sharedNotes(blocks: readonly Pick<ResolvedBlock, 'notes'>[]): string[] {
+  const seen = new Map<string, number>();
+  for (const b of blocks) for (const n of new Set(b.notes)) seen.set(n, (seen.get(n) ?? 0) + 1);
+  return [...seen].flatMap(([note, times]) => (times > 1 ? [note] : []));
+}
+
 export const MOST_LINES = 4;
 export interface Panel { /** Null when there is only one panel and the heading says it all. */ title: string | null; series: BoardSeries[] }
 /**

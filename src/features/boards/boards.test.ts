@@ -5,7 +5,7 @@ import { newBoard } from '../../lib/board/rules.ts';
 import { applyOperations } from '../../lib/board/reduce.ts';
 import { ALPHA, BANK, BETA, DOLLAR } from '../../lib/board/testing.ts';
 import { blockOfChange, marksBetween, preview } from './changes.ts';
-import { arrange, panels, reach } from './layout.ts';
+import { arrange, panels, reach, sharedNotes } from './layout.ts';
 import { starters } from './starters.ts';
 
 const types = (...list: BlockType[]) => arrange(list.map((type) => ({ type }))).map((x) => `${x.block.type}${x.wide ? ' wide' : ''}`);
@@ -25,6 +25,11 @@ describe('how blocks are laid out', () => {
 it('gives a chart that is split into small ones the whole width', () => {
   const split = { type: 'chart' as const, data: { series: ['a', 'b', 'c', 'd', 'e'].map((c) => line(c, 'm')) } };
   assert.deepEqual(arrange([{ type: 'chart' as const }, split, { type: 'chart' as const }]).map((x) => x.wide), [true, true, true]);
+});
+
+it('says once for the board what every chart would repeat', () => {
+  assert.deepEqual(sharedNotes([{ notes: ['years differ', 'own'] }, { notes: ['years differ'] }, { notes: ['years differ', 'two', 'two'] }]), ['years differ']);
+  assert.deepEqual(sharedNotes([{ notes: ['years differ'] }]), []);
 });
 
 describe('a chart with too many lines', () => {
@@ -83,7 +88,7 @@ describe('what changed on a board', () => {
 describe('blocks a person can add by hand', () => {
   const labels = (...list: BoardCompany[]) => starters(newBoard('x', list.map((c) => c.id)), list).map((s) => s.label);
   it('offers only what the companies can have', () => {
-    assert.deepEqual(labels(ALPHA), ['Key figures', 'Sales and profit', 'Margins', 'Where the money went', 'The accounts', 'Share price', 'Accounting checks']);
+    assert.deepEqual(labels(ALPHA), ['Key figures', 'Sales and profit', 'Margins', 'Where the money went', 'The accounts', 'Share price', 'What if', 'Accounting checks']);
     assert.ok(labels(ALPHA, DOLLAR).includes('Side by side'));
     assert.ok(!labels(BANK).includes('Where the money went'));
     assert.deepEqual(labels(), []);

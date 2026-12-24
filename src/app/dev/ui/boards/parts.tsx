@@ -1,13 +1,9 @@
 'use client';
 import { useState } from 'react';
-import { LinkButton } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/shell/theme-toggle';
-import type { BoardOperationInput, PlanMessage, ResolvedBoard } from '@/contracts';
+import type { PlanMessage } from '@/contracts';
 import { PlanCard } from '@/features/boards/plan/plan-card';
-import { ScenarioBlock } from '@/features/boards/scenario/scenario-block';
-import { ShareDialog } from '@/features/boards/share/share-dialog';
 import { useAsk } from '@/features/copilot/use-ask';
-import { request } from '@/features/copilot/http';
 
 const PLAN: PlanMessage = {
   type: 'plan', planId: 'demo-plan', status: 'WAITING', expiresAt: '2099-01-01T00:00:00.000Z',
@@ -18,25 +14,17 @@ const PLAN: PlanMessage = {
 };
 const QUESTION = 'Which of the two depends more on a few large clients?';
 
-/** Mounts the parts the way the workspace does. */
-export function BoardParts({ initial }: { initial: ResolvedBoard | null }) {
-  const [board, setBoard] = useState(initial);
+/** The plan of a full report, the way the workspace shows it. Making a real one needs an AI key. */
+export function BoardParts() {
   const [plan, setPlan] = useState(PLAN);
   const { state, ask } = useAsk({ items: [], conversationId: 'demo-conversation' }, () => undefined);
-  const change = async (...operations: BoardOperationInput[]) => { if (board) setBoard(await request<ResolvedBoard>(`/api/boards/${board.id}/operations`, { body: { expectedVersion: board.version, idempotencyKey: crypto.randomUUID(), operations } })); };
   return (
     <>
-      <div className="flex items-center justify-between"><h1 className="text-3xl">Board parts</h1><ThemeToggle /></div>
+      <div className="flex items-center justify-between"><h1 className="text-3xl">The plan of a report</h1><ThemeToggle /></div>
       <PlanCard message={plan} headingLevel={2} busy={state.running !== null}
         onApprove={(steps) => { setPlan({ ...plan, status: 'APPROVED', plan: { ...plan.plan, steps } }); void ask({ question: QUESTION, depth: 'deep', instrumentIds: [], includePortfolio: false, plan: { id: plan.planId, steps } }); }}
         onDismiss={() => setPlan({ ...plan, status: 'DISMISSED' })} />
       {state.running ? <p>{state.running.steps.at(-1) ?? 'Starting'}</p> : null}
-      {board ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-4"><p className="mr-auto font-semibold">{board.title}</p><ShareDialog boardId={board.id} version={board.version} /><LinkButton href={`/boards/${board.id}/print`} variant="secondary" size="sm">PDF</LinkButton></div>
-          {board.blocks.map((b) => (b.type === 'scenario' ? <ScenarioBlock key={b.id} block={b} onChange={(next) => change({ op: 'updateBlock', blockId: b.id, block: next })} /> : null))}
-        </>
-      ) : <p className="text-ink-soft">Sign in and add ?board=&lt;id&gt; to see a scenario and sharing.</p>}
     </>
   );
 }

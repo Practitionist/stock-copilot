@@ -1,10 +1,10 @@
 'use client';
 import { Check, ChevronRight, Copy, PanelRight } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AnswerView } from '@/components/data/answer-view';
 import { EvidenceSheet } from '@/components/data/evidence-sheet';
 import { AiDisclosure, DataGapNote } from '@/components/data/notes';
-import { Button, LinkButton } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { alignQuotes, splitFacts } from './facts-table';
 import { FactsView } from './facts-view';
@@ -14,8 +14,6 @@ import { answerToText, sourceNumbers, splitGaps, type AnswerMessage } from './an
 export interface AnswerProps {
   message: AnswerMessage;
   question?: string;
-  /** Where "Save as thesis" goes. Null when no company was picked. */
-  thesisHref: string | null;
   /** The person asked for terms to be explained. */
   plainWords: boolean;
   depth?: 'quick' | 'deep';
@@ -24,6 +22,8 @@ export interface AnswerProps {
   steps?: readonly string[];
   /** Shows a change on the board. Null when there is no board to show. */
   onShow: ((change: string) => void) | null;
+  /** Said after the answer, for example how to add a report we lack. */
+  offer?: ReactNode;
 }
 
 const Lead = ({ children }: { children: string }) => <p className="text-sm text-ink-soft">{children}</p>;
@@ -45,7 +45,7 @@ function BoardChanges({ changes, onShow }: { changes: readonly string[]; onShow:
   );
 }
 
-export function AnswerMessageView({ message: stored, question, thesisHref, plainWords, depth, onFollowUp, steps = [], onShow }: AnswerProps) {
+export function AnswerMessageView({ message: stored, question, plainWords, depth, onFollowUp, steps = [], onShow, offer }: AnswerProps) {
   const { outcome } = stored;
   const message = outcome === 'FACTS_ONLY' ? { ...stored, citations: alignQuotes(stored.answer, stored.citations) } : stored;
   const { reframeNote, reason, gaps } = splitGaps(message);
@@ -98,10 +98,10 @@ export function AnswerMessageView({ message: stored, question, thesisHref, plain
       <div className="-mx-2 flex flex-wrap items-center">
         <CopyButton message={message} question={question} />
         {cited.length > 0 ? <EvidenceSheet citations={cited} numbers={Object.fromEntries(numbers)} trigger={<Button variant="quiet" size="sm" className="px-2">All sources ({cited.length})</Button>} /> : null}
-        {thesisHref ? <LinkButton href={thesisHref} variant="quiet" size="sm" className="px-2">Save as thesis</LinkButton> : null}
       </div>
       {/* The facts-only reason already says this. */}
       {reason ? null : <p className="text-[13px] text-ink-faint">{message.charged ? `Used 1 ${depth === 'deep' ? 'full report' : 'quick answer'}` : 'Did not use your allowance'}</p>}
+      {offer}
       <FollowUps title="Ask next" items={answer.followUps} onPick={onFollowUp} />
     </div>
   );
@@ -124,7 +124,7 @@ function CopyButton({ message, question }: { message: AnswerMessage; question?: 
   );
 }
 
-/** Puts the question in the box instead of sending it, because sending uses the allowance. */
+/** One press asks. What it costs is written under the question box. */
 export function FollowUps({ title, items, onPick, headingLevel = 3 }: { title: string; items: readonly string[]; onPick: (q: string) => void; headingLevel?: 2 | 3 }) {
   const Heading = `h${headingLevel}` as const;
   if (items.length === 0) return null;

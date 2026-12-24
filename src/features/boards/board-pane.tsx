@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { iconButton } from '@/components/ui/styles';
 import type { ResolvedBoard } from '@/contracts';
-import { arrange } from './layout';
+import { arrange, sharedNotes } from './layout';
+import { BoardActions } from './board-actions';
 import { BlockFrame, handleId } from './block-frame';
 import { BoardHeader } from './board-header';
 import { BoardSkeleton } from './board-skeleton';
@@ -41,6 +42,7 @@ function StarterGrid({ items, onPick }: { items: readonly Starter[]; onPick: (s:
 }
 
 function Blocks({ control, board }: { control: BoardControl; board: ResolvedBoard }) {
+  const once = sharedNotes(board.blocks);
   const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
   const moved = useRef<string | null>(null);
   // Moving a block takes its handle out of the page for a moment, and the keyboard with it.
@@ -59,15 +61,18 @@ function Blocks({ control, board }: { control: BoardControl; board: ResolvedBoar
     setDrag(null);
   };
   return (
+    <>
+    {once.length ? <ul className="mb-4 max-w-prose space-y-1 text-[13px] text-ink-soft">{once.map((n) => <li key={n}>{n}</li>)}</ul> : null}
     <div className="grid grid-cols-1 gap-4 @3xl:grid-cols-2">
       {arrange(board.blocks).map(({ block, wide }, index) => (
         <BlockFrame
           key={block.id} block={block} board={board} index={index} wide={wide} mark={control.marks[block.id]}
-          onChange={(ops) => void control.change(ops)} onMove={move}
+          without={once} onChange={control.change} onMove={move}
           drag={{ onStart: (id) => setDrag({ id, over: index }), onOver: (over) => setDrag((d) => (d && d.over !== over ? { ...d, over } : d)), onDrop: drop, onEnd: () => setDrag(null), lifted: drag?.id === block.id, target: drag !== null && drag.id !== block.id && drag.over === index }}
         />
       ))}
     </div>
+    </>
   );
 }
 
@@ -78,21 +83,26 @@ export interface BoardPaneProps {
   companyIds: string[];
   /** The first question is being worked on. */
   working: boolean;
+  /** Companies the last question named that we hold no accounts of, for when there is no board. */
+  uncovered: readonly { id: string; name: string }[];
   corner?: ReactNode;
-  actions?: ReactNode;
+  /** How to add the reports of companies we hold no accounts of. */
+  offer: (uncovered: readonly { id: string; name: string }[]) => ReactNode;
 }
-export function BoardPane({ control, conversationId, companyIds, working, corner, actions }: BoardPaneProps) {
+export function BoardPane({ control, conversationId, companyIds, working, uncovered, corner, offer }: BoardPaneProps) {
   const { board } = control;
   const empty = !board?.blocks.length;
+  const lacking = board?.companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: c.short })) ?? uncovered;
   const more = board && !empty ? starters(board.board, board.companies) : [];
   return (
     <>
-      {board ? <BoardHeader board={board} busy={control.busy} onChange={(ops) => void control.change(ops)} onStep={(d) => void control.step(d)} corner={corner} actions={actions} />
+      {board ? <BoardHeader board={board} busy={control.busy} onChange={(ops) => void control.change(ops)} onStep={(d) => void control.step(d)} corner={corner} actions={empty ? null : <BoardActions boardId={board.id} version={board.version} />} />
         : <header className="flex min-h-14 items-center justify-between border-b border-rule bg-paper px-4 sm:px-6"><h2 className="text-lg">Board</h2>{corner}</header>}
       <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-sunken short:overflow-visible" data-board-scroll>
         {empty && working ? <BoardSkeleton words="Your board fills up here as soon as the figures are read." /> : (
           <div className="@container p-4 sm:p-6">
             <Notice control={control} />
+            {lacking.length ? <div className="mx-auto mb-4 empty:hidden">{offer(lacking)}</div> : null}
             {empty ? <EmptyBoard control={control} conversationId={conversationId} companyIds={companyIds} /> : (
               <>
                 <Blocks control={control} board={board} />

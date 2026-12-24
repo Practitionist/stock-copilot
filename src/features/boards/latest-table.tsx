@@ -1,14 +1,14 @@
 import { CompareBar } from '@/components/charts/compare-bar';
 import type { ChartColor } from '@/components/charts/types';
 import { NotAvailable } from '@/components/data/not-available';
-import type { ResolvedBlock, ResolvedBoard } from '@/contracts';
+import type { ResolvedBlock } from '@/contracts';
 import { formatMetric } from '@/lib/format';
-import { Sources, type Names } from './block-body';
+import { Sources, type DrawnBoard, type Names } from './block-body';
 
 type CompareBlock = Extract<ResolvedBlock, { type: 'compare' }>;
 
 /** Companies side by side, one row for each measure, with bars where the row has one scale. */
-export function LatestTable({ block, board, names }: { block: CompareBlock; board: ResolvedBoard; names: Names }) {
+export function LatestTable({ block, board, names }: { block: CompareBlock; board: DrawnBoard; names: Names }) {
   const d = block.data!;
   if (d.over !== 'latest') return null;
   const points = d.rows.flatMap((r) => r.cells.flatMap((c) => (c.point ? [{ companyId: c.companyId, point: c.point }] : [])));
