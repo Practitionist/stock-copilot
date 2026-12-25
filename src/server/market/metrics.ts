@@ -7,7 +7,7 @@ import { checkPeriodSequence, detectRestatements, financeEngine } from '@/server
 import { visibleLicences } from '@/server/policy';
 import { definitionBreakFor, readDefinition, type SeriesBreak } from './definition-breaks';
 import { isIndianFilerSource, PER_SHARE_REASON } from './providers/sec/india';
-import { itemName } from './providers/types';
+import { itemName, missingName } from './providers/types';
 import { isoDay, lockInstrument, parseItems, toDate } from './statements';
 
 /** Stored in MetricValue.inputs. Licence travels with the number so it can be filtered on read. */
@@ -157,7 +157,7 @@ export function pointOf(row: Computed, { entityType, country }: { entityType: En
     : changed ? `The company reports ${changed.items.join(' and ')} under a different definition before ${changed.since}, so the periods cannot be compared.`
     : row.status === 'NOT_APPLICABLE' ? `Not a meaningful measure for ${KIND_NAME[entityType]}.`
     : isIndianFilerSource(source) && missing.some((m) => /sharesOutstanding|eps/.test(m)) ? PER_SHARE_REASON
-    : missing.length > 0 ? `Not enough data. Missing: ${missing.join(', ')}.` : 'Not enough data in the filings we hold.';
+    : missing.length > 0 ? `Not enough data. Missing: ${missing.map(missingName).join(', ')}.` : 'Not enough data in the filings we hold.';
   return { key: row.key, periodType: row.periodType, periodEnd: isoDay(row.periodEnd), value: unlabelled ? null : row.value, currency: isAmount ? currency : null, status: unlabelled ? 'INSUFFICIENT_DATA' : row.status, reason, formulaVersion: row.formulaVersion, provenance: { source, sourceUrl, asOf, licence } };
 }
 
