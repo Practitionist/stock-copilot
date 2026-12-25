@@ -1,30 +1,50 @@
 import 'server-only';
 import { waitText } from '@/lib/wait-text';
-import { db } from '@/server/db';
+import { db, type Tx } from '@/server/db';
 import { AppError } from './errors';
-/** Fixed window in Postgres, so it holds across serverless instances. `cost` is how much of `max` this one uses. */
-export async function rateLimit(key: string, { max, windowSec }: { max: number; windowSec: number }, cost = 1): Promise<void> {
+interface Rule { max: number; windowSec: number }
+/**
+ * Fixed window in Postgres, so it holds across serverless instances. `cost` is how much of `max` this one uses. One
+ * statement decides and counts, and what is refused is not counted. `on` is for a transaction it belongs to.
+ */
+export async function rateLimit(key: string, { max, windowSec }: Rule, cost = 1, on: Tx = db): Promise<void> {
   const now = Date.now();
   const windowStart = now - windowSec * 1000;
-  const rows = await db.$queryRaw<{ count: number; last: bigint }[]>`
-    INSERT INTO better_auth_rate_limits (id, key, count, last_request) VALUES (gen_random_uuid()::text, ${`app:${key}`}, ${cost}, ${now})
+  const counted = await on.$queryRaw<unknown[]>`
+    INSERT INTO better_auth_rate_limits AS l (id, key, count, last_request) VALUES (gen_random_uuid()::text, ${`app:${key}`}, ${cost}, ${now})
     ON CONFLICT (key) DO UPDATE SET
-      count = CASE WHEN better_auth_rate_limits.last_request < ${windowStart} THEN ${cost} ELSE better_auth_rate_limits.count + ${cost} END,
-      last_request = CASE WHEN better_auth_rate_limits.last_request < ${windowStart} THEN ${now} ELSE better_auth_rate_limits.last_request END
-    RETURNING count, last_request AS last`;
-  const [row] = rows;
-  if (row && row.count > max) throw new AppError('RATE_LIMITED', `Too many requests. Please wait ${waitText((Number(row.last) - windowStart) / 1000)} and try again.`);
+      count = CASE WHEN l.last_request < ${windowStart} THEN ${cost} ELSE l.count + ${cost} END,
+      last_request = CASE WHEN l.last_request < ${windowStart} THEN ${now} ELSE l.last_request END
+      WHERE l.last_request < ${windowStart} OR l.count + ${cost} <= ${max}
+    RETURNING 1`;
+  if (counted.length === 0) throw await refusal(key, windowStart, on);
+}
+async function refusal(key: string, windowStart: number, on: Tx): Promise<AppError> {
+  const row = await on.rateLimit.findUnique({ where: { key: `app:${key}` }, select: { lastRequest: true } });
+  return new AppError('RATE_LIMITED', `Too many requests. Please wait ${waitText((Number(row?.lastRequest ?? windowStart) - windowStart) / 1000)} and try again.`);
 }
 
-const TRANSFER_MB = 200;
 /**
  * What one person may make the database and the file store send in an hour, for the few things that send megabytes. The
  * free plan sends 5 GB a month and then stops, for everyone. One thing larger than the limit still fits in a fresh hour.
  */
-export const spendTransfer = (userId: string, bytes: number) => rateLimit(`transfer:${userId}`, { max: TRANSFER_MB, windowSec: 3600 }, Math.min(Math.max(Math.ceil(bytes / 1024 / 1024), 1), TRANSFER_MB));
+const TRANSFER: Rule = { max: 200, windowSec: 3600 };
+const megabytes = (bytes: number) => Math.min(Math.max(Math.ceil(bytes / 1024 / 1024), 1), TRANSFER.max);
+/** Before every read of a stored file. */
+export const spendTransfer = (userId: string, bytes: number, on?: Tx) => rateLimit(`transfer:${userId}`, TRANSFER, megabytes(bytes), on);
+/** Before an upload that will be read back: refuses, without counting anything, what could not be read. */
+export async function assertTransferLeft(userId: string, bytes: number): Promise<void> {
+  const key = `transfer:${userId}`, windowStart = Date.now() - TRANSFER.windowSec * 1000;
+  const full = await db.rateLimit.count({ where: { key: `app:${key}`, lastRequest: { gte: windowStart }, count: { gt: TRANSFER.max - megabytes(bytes) } } });
+  if (full) throw await refusal(key, windowStart, db);
+}
+/** For the download of a person's own data. Apart from the rest: their right to it does not depend on what they uploaded. */
+export const spendExport = (userId: string, bytes: number) => rateLimit(`export-size:${userId}`, TRANSFER, megabytes(bytes));
 
-/** For screens that read a few hundred kilobytes each time: ten a minute for an hour, which only a program reaches. */
-export const limitViews = (userId: string) => rateLimit(`views:${userId}`, { max: 600, windowSec: 3600 });
+/** For screens that read a few hundred kilobytes each time: ten a minute for an hour, which only a program reaches. Says how long to wait, or null. */
+export async function tooManyViews(userId: string): Promise<string | null> {
+  try { await rateLimit(`views:${userId}`, { max: 600, windowSec: 3600 }); return null; } catch (e) { if (e instanceof AppError && e.code === 'RATE_LIMITED') return e.message; throw e; }
+}
 
 const LONGEST_WINDOW_MS = 2 * 86_400_000; // our own limits run for up to a day
 /**

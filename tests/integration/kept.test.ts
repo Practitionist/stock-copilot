@@ -3,15 +3,13 @@ import { kept, nextCache } from '../fixtures/next-cache.ts';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { call, closeDb, signUp, type Person } from './auth.support.ts';
 import { clearMarket, makeInstrument, statementItems } from '../fixtures/market/factories.ts';
-import * as fileRoute from '@/app/api/documents/[id]/file/route';
 import * as measuresRoute from '@/app/api/companies/[id]/measures/route';
 import * as questionsRoute from '@/app/api/companies/[id]/questions/route';
 import { METRICS } from '@/contracts';
 import { db } from '@/server/db';
 import { resetEnvForTests } from '@/server/env';
-import { documentStorage } from '@/server/filings/storage';
 import { marketService } from '@/server/market';
-import { companyFacts, keptMarket } from '@/server/market/kept';
+import { companyFacts, keptMarket, oneReading } from '@/server/market/kept';
 import { getHistory, recomputeMetrics } from '@/server/market/metrics';
 import { saveStatements } from '@/server/market/statements';
 
@@ -42,6 +40,7 @@ describe('a company kept for every reader', () => {
       if (cached) { nextCache(true); await companyFacts(big); }
       assert.deepEqual(await keptMarket.getCompany(big), JSON.parse(JSON.stringify(await marketService.getCompany(big))));
       assert.deepEqual(await keptMarket.getRedFlags(big), await marketService.getRedFlags(big));
+      for (const [k, opts] of [[undefined, {}], [keys, {}], [keys, { periodType: 'QUARTER' as const, limit: 3 }], [keys, { limit: 20 }]] as const) assert.deepEqual(order(await keptMarket.getMetrics(big, k && [...k], opts)), order(await marketService.getMetrics(big, k && [...k], opts)));
       for (const opts of [{}, { periodType: 'QUARTER' as const, limit: 20 }, { limit: 20 }]) assert.deepEqual(await keptMarket.getStatementLines(big, opts), await marketService.getStatementLines(big, opts));
       for (const types of [undefined, ['ANNUAL' as const], ['QUARTER' as const]]) {
         const [mine, [plain]] = [await keptMarket.getHistory([big, 'NSE:NOPE'], keys, types), await getHistory([big], keys, types)];
@@ -58,6 +57,19 @@ describe('a company kept for every reader', () => {
     // Behind its back, the row is gone. What is kept still answers.
     await db.instrument.update({ where: { id: big }, data: { name: 'Another name' } });
     assert.notEqual((await keptMarket.getCompany(big))!.instrument.name, 'Another name');
+  });
+  it('gives one answer one reading: flags and the figures cited for them never come from two loads', async () => {
+    nextCache(true);
+    const reading = oneReading();
+    const flags = await reading.getRedFlags(big);
+    const figure = async (m: Pick<typeof reading, 'getMetrics'>) => (await m.getMetrics(big, ['revenue'], { periodType: 'ANNUAL', limit: 1 }))[0].value;
+    const before = await figure(reading);
+    // New accounts arrive, and what was kept ends, while the answer is being written.
+    await db.metricValue.updateMany({ where: { instrumentId: big, key: 'revenue' }, data: { value: 1 } });
+    kept.clear();
+    assert.deepEqual([await figure(reading), await reading.getRedFlags(big)], [before, flags]);
+    assert.equal(await figure(oneReading()), 1);
+    await recomputeMetrics(big);
   });
   it('fits in what Next keeps, which is 2 MB, and has no reader in it', async () => {
     nextCache(true);
@@ -95,14 +107,4 @@ describe('what a browser is sent about a company', () => {
   it('needs a session', async () => {
     for (const { GET } of [measuresRoute, questionsRoute]) assert.equal((await call(GET as never, new Request('http://localhost:3000/x'), { id: big })).status, 401);
   });
-});
-
-it('one person can have about 200 MB of files read in an hour, whatever the number of requests', async () => {
-  const storageKey = `uploads/${person.id}/big.pdf`;
-  await documentStorage().put(storageKey, new Uint8Array(10), 'application/pdf');
-  // Listed as 90 MB, so the test need not move that much.
-  const { id } = await db.filing.create({ data: { ownerUserId: person.id, type: 'OTHER', title: 'Big', storageKey, byteSize: 90 * 1024 * 1024, externalId: `${person.id}:big`, source: 'upload', licence: 'USER', status: 'INDEXED' } });
-  const read = async () => (await call(fileRoute.GET, person.browser.request('/x'), { id })).status;
-  assert.deepEqual([await read(), await read(), await read()], [200, 200, 429]);
-  await documentStorage().delete(storageKey);
 });

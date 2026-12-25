@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { EmptyState } from '@/components/data/notes';
 import { PageHeader } from '@/components/shell/page-header';
+import { TooManyViews } from '@/components/shell/too-many-views';
 import { SkeletonText } from '@/components/ui/skeleton';
 import { textLink } from '@/components/ui/styles';
 import { ScreenBuilder } from '@/features/screener/builder';
@@ -22,7 +23,7 @@ import { currencyName, formatNumber } from '@/lib/format';
 import { plural } from '@/lib/plural';
 import { amountCurrency, METRIC_BY_KEY, type ScreenQuery } from '@/contracts';
 import { requireUser } from '@/server/auth/session';
-import { limitViews } from '@/server/lib/rate-limit';
+import { tooManyViews } from '@/server/lib/rate-limit';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { conditionFigures, leftOutByCurrency, listSectors, type LeftOut, screenMatches, screenPage, type MatchRow, type PageCompany } from '@/server/screener';
@@ -31,6 +32,8 @@ export const metadata: Metadata = { title: 'Screener' };
 
 export default async function ScreenerPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
+  const wait = await tooManyViews(user.id);
+  if (wait) return <TooManyViews title="Screener" wait={wait} />;
   return (
     <>
       <PageHeader title="Screener" description="A match is a starting point for research, not a recommendation." />
@@ -87,7 +90,6 @@ function Companies({ query, look, found }: { query: ScreenQuery; look: Look; fou
 }
 
 async function Screener({ userId, params }: { userId: string; params: Record<string, string | string[] | undefined> }) {
-  await limitViews(userId);
   const query = queryFromParams(params);
   const look = lookFromParams(params);
   // Nothing is listed until asked for: an unfiltered list would read like a ranking.

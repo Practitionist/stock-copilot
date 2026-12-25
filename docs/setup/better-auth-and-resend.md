@@ -105,7 +105,7 @@ Neon, from Vercel: **Storage → the database → Open in Neon**.
 | `STORAGE_ENDPOINT` | `AWS_ENDPOINT_URL_S3` | `https://<project>.storage.supabase.co/storage/v1/s3` | `https://<account>.r2.cloudflarestorage.com` |
 | `STORAGE_REGION` | `ap-southeast-1` | `ap-south-1` | `auto` |
 
-Before each upload the app makes sure the bucket accepts browsers from this site only. Supabase has no such rule and needs none.
+Before each upload the app makes sure the bucket accepts files from this site's pages and no other's. Previews that share a bucket keep the ten newest addresses. Give production a bucket of its own. Supabase has no such rule: there the signed link alone protects the bucket.
 
 ## Google sign-in
 

@@ -1,4 +1,5 @@
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test';
+import pg from 'pg';
 import { ownAddress, signUp } from './privacy.support';
 
 /** Every refusal by the content policy, from the browser's own event and from its console. */
@@ -122,4 +123,20 @@ test('a signed-in person is never shown the sign-in form, and signing up leads t
   for (const path of ['/login', '/signup']) { await page.goto(path); await expect(page).toHaveURL(/\/welcome/); }
   await page.goto('/');
   await expect(page.getByRole('banner').getByRole('link', { name: 'Open app' })).toBeVisible();
+});
+
+test('someone who opened hundreds of screens in an hour is told how long to wait, not that something broke', async ({ page }) => {
+  const { email } = await signUp(page);
+  const url = new URL(process.env.DATABASE_URL ?? '');
+  if (!['localhost', '127.0.0.1', 'postgres'].includes(url.hostname)) throw new Error('This test only writes to a local database');
+  const db = new pg.Client({ connectionString: url.toString() });
+  await db.connect();
+  await db.query(`INSERT INTO better_auth_rate_limits (id, key, count, last_request) SELECT gen_random_uuid()::text, 'app:views:' || id, 600, $2 FROM better_auth_users WHERE email = $1`, [email, Date.now()]);
+  await db.end();
+  for (const path of ['/portfolio', '/watchlists', '/theses', '/inbox', '/screener']) {
+    await page.goto(path);
+    await expect(page.getByRole('status').filter({ hasText: /^Too many requests\. Please wait .* and try again\.$/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(/wrong/);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  }
 });

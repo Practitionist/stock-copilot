@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { EmptyState } from '@/components/data/notes';
 import { PageHeader } from '@/components/shell/page-header';
+import { TooManyViews } from '@/components/shell/too-many-views';
 import { LinkButton } from '@/components/ui/button';
 import { Pagination } from '@/components/ui/pagination';
 import { SkeletonText } from '@/components/ui/skeleton';
@@ -12,7 +13,7 @@ import { reasonCharts } from '@/features/inbox/reason-charts';
 import { countUnread, followedIds, INBOX_FILTERS, INBOX_PAGE, listNotifications, thesisReasons, upcomingResults, type InboxFilter } from '@/features/inbox/queries';
 import { cn } from '@/lib/utils';
 import { requireUser } from '@/server/auth/session';
-import { limitViews } from '@/server/lib/rate-limit';
+import { tooManyViews } from '@/server/lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Inbox' };
 const LABEL: Record<InboxFilter, string> = { all: 'All', theses: 'Theses', filings: 'Filings', results: 'Results', other: 'Other' };
@@ -20,6 +21,8 @@ type Query = { show?: string; unread?: string; page?: string };
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<Query> }) {
   const [user, query] = await Promise.all([requireUser(), searchParams]);
+  const wait = await tooManyViews(user.id);
+  if (wait) return <TooManyViews title="Inbox" wait={wait} />;
   return (
     <>
       <PageHeader title="Inbox" description="What changed in your theses and the companies you follow. Nothing is emailed." />
@@ -29,7 +32,6 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 }
 
 async function Inbox({ userId, query }: { userId: string; query: Query }) {
-  await limitViews(userId);
   const filter: InboxFilter = query.show && Object.hasOwn(INBOX_FILTERS, query.show) ? (query.show as InboxFilter) : 'all';
   const unreadOnly = query.unread === '1';
   const page = Math.min(Math.max(Number.parseInt(query.page ?? '1', 10) || 1, 1), 500);

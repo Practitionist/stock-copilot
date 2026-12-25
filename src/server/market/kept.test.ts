@@ -13,3 +13,6 @@ it('whole companies are read from the database only by what keeps them', () => {
 it('what keeps them has no way to know who is asking', () => {
   assert.doesNotMatch(readFileSync('src/server/market/kept.ts', 'utf8'), /viewerId|userId|server\/(?:reports|auth|privacy)/);
 });
+it('an answer written by AI takes everything about a company from one reading', () => {
+  assert.match(readFileSync('src/server/ai/index.ts', 'utf8'), /oneReading\(\)/);
+});

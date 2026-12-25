@@ -5,7 +5,7 @@ import type { FilingSummary } from '@/contracts';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
-import { spendTransfer } from '@/server/lib/rate-limit';
+import { assertTransferLeft, spendTransfer } from '@/server/lib/rate-limit';
 import { toFilingSummary } from './list';
 import { documentStorage, FileTooLargeError } from './storage';
 import { incomingFolder, MAX_UPLOAD_BYTES, uploadMode } from './upload-mode';
@@ -32,7 +32,7 @@ export async function issueUploadUrl(userId: string, { pathname, size }: z.infer
   if (!isOwnIncomingPath(userId, pathname)) throw new AppError('FORBIDDEN', 'That upload address is not yours.');
   if (size > MAX_UPLOAD_BYTES) throw new AppError('INVALID_INPUT', TOO_LARGE);
   await assertRoomForUpload(userId);
-  await spendTransfer(userId, size); // the server reads the file back once
+  await assertTransferLeft(userId, size); // counted when it is read back
   const url = await documentStorage().uploadUrl(pathname, size);
   if (!url) throw new Error('This store gives no upload links');
   return { url };
@@ -59,7 +59,7 @@ export async function completeClientUpload(input: { userId: string; pathname: st
   await assertKnownCompany(instrumentId);
   let bytes: Uint8Array | null = null;
   try {
-    bytes = await storage.get(pathname, MAX_UPLOAD_BYTES);
+    bytes = await storage.get(pathname, MAX_UPLOAD_BYTES, (size) => spendTransfer(userId, size));
   } catch (e) {
     if (!(e instanceof FileTooLargeError)) throw e;
     await discard();

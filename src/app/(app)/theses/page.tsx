@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { EmptyState } from '@/components/data/notes';
 import { PageHeader } from '@/components/shell/page-header';
+import { TooManyViews } from '@/components/shell/too-many-views';
 import { LinkButton } from '@/components/ui/button';
 import { SkeletonText } from '@/components/ui/skeleton';
 import { textLink } from '@/components/ui/styles';
@@ -12,7 +13,7 @@ import { reasonHistory } from '@/features/thesis/history';
 import { MarksKey } from '@/features/thesis/reason-marks';
 import { ThesisList } from '@/features/thesis/thesis-list';
 import { requireUser } from '@/server/auth/session';
-import { limitViews } from '@/server/lib/rate-limit';
+import { tooManyViews } from '@/server/lib/rate-limit';
 import { billingService } from '@/server/billing';
 import { listTheses } from '@/server/thesis';
 
@@ -20,7 +21,9 @@ export const metadata: Metadata = { title: 'Theses' };
 
 export default async function ThesesPage() {
   const user = await requireUser();
-  const loading = limitViews(user.id).then(() => Promise.all([listTheses(user.id, { includeArchived: true }), billingService.getAllowance(user.id)]));
+  const wait = await tooManyViews(user.id);
+  if (wait) return <TooManyViews title="Your theses" wait={wait} />;
+  const loading = Promise.all([listTheses(user.id, { includeArchived: true }), billingService.getAllowance(user.id)]);
   return (
     <>
       <PageHeader title="Your theses" description="Why you own each company, checked against every new result." actions={<Suspense fallback={null}><WriteLink loading={loading} /></Suspense>} />

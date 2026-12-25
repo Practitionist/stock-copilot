@@ -172,16 +172,11 @@ export async function getMetrics(id: string, keys?: string[], opts: { periodType
 /** Periods of each measure and kind of period, unless more are asked for. */
 export const PERIODS = 12;
 /** Stored metrics, newest first, as screens see them. */
-export function pointsOf(instrument: { entityType: EntityKind; country: string }, rows: readonly StoredMetric[], limit = PERIODS): MetricPoint[] {
+export const pointsOf = (instrument: { entityType: EntityKind; country: string }, rows: readonly StoredMetric[], limit?: number): MetricPoint[] => newest(rows.flatMap((row) => toPoint(row, instrument) ?? []), limit);
+/** The first `limit` periods of each measure and kind of period. The points come newest first. */
+export function newest(points: readonly MetricPoint[], limit = PERIODS): MetricPoint[] {
   const seen = new Map<string, number>();
-  return rows.flatMap((row) => {
-    const point = toPoint(row, instrument);
-    const k = `${row.key}|${row.periodType}`;
-    const n = seen.get(k) ?? 0;
-    if (!point || n >= limit) return [];
-    seen.set(k, n + 1);
-    return [point];
-  });
+  return points.filter(({ key, periodType }) => { const k = `${key}|${periodType}`, n = seen.get(k) ?? 0; seen.set(k, n + 1); return n < limit; });
 }
 
 /** The latest yearly value of a few measures for many companies at once, in one query. */
@@ -190,13 +185,17 @@ export async function getLatestAnnual(instruments: readonly { id: string; entity
   return new Map(instruments.map((i) => [i.id, rows.filter((r) => r.instrumentId === i.id).flatMap((r) => toPoint(r, i) ?? [])]));
 }
 
-/** Every period of a few measures for many companies at once, newest first, or those of the last `years`. Two queries side by side. */
-export async function getHistory(ids: readonly string[], keys: readonly string[], periodTypes?: readonly ('ANNUAL' | 'QUARTER')[], years?: number) {
+/** Every period of a few measures for many companies at once, newest first, or only the `latest` few of each. Two queries side by side. */
+export async function getHistory(ids: readonly string[], keys: readonly string[], periodTypes: readonly ('ANNUAL' | 'QUARTER')[] = ['ANNUAL', 'QUARTER'], latest = 1000) {
   if (ids.length === 0) return [];
-  const since = years ? { periodEnd: { gte: new Date(Date.now() - years * 366 * 86_400_000) } } : {};
   const [instruments, rows] = await Promise.all([
     db.instrument.findMany({ where: { id: { in: [...ids] } } }),
-    db.metricValue.findMany({ where: { instrumentId: { in: [...ids] }, key: { in: [...keys] }, ...since, ...(periodTypes ? { periodType: { in: [...periodTypes] } } : {}) }, orderBy: { periodEnd: 'desc' } }),
+    // Counted back from each company's own newest period, so one whose accounts are old keeps its history.
+    db.$queryRaw<(StoredMetric & { instrumentId: string })[]>`
+      SELECT instrument_id AS "instrumentId", key, period_type::text AS "periodType", period_end AS "periodEnd", value, status::text AS status, missing, formula_version AS "formulaVersion", inputs, is_latest AS "isLatest"
+      FROM (SELECT *, row_number() OVER (PARTITION BY instrument_id, key, period_type ORDER BY period_end DESC) AS place FROM metric_values
+        WHERE instrument_id = ANY(${[...ids]}::text[]) AND key = ANY(${[...keys]}::text[]) AND period_type::text = ANY(${[...periodTypes]}::text[])) m
+      WHERE place <= ${latest} ORDER BY period_end DESC`,
   ]);
   return instruments.map((instrument) => ({ instrument, points: rows.filter((r) => r.instrumentId === instrument.id).flatMap((r) => toPoint(r, instrument) ?? []) }));
 }

@@ -11,8 +11,11 @@ import { encodePart, signedHeaders, signedLink, type S3Keys } from './s3-sign';
 /** Where uploaded originals live. Callers check ownership first; storage itself knows nothing about users. */
 export interface DocumentStorage {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
-  /** Null when there is no such file. Throws FileTooLargeError past `maxBytes`, whatever size the store reports. */
-  get(key: string, maxBytes?: number): Promise<Uint8Array | null>;
+  /**
+   * Null when there is no such file. Throws FileTooLargeError past `maxBytes`, whatever size the store reports. `before` is
+   * told the size, or the most it can be, and stops the read by throwing. For a caller that does not know the size yet.
+   */
+  get(key: string, maxBytes?: number, before?: (bytes: number) => Promise<void>): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
   /** `folder` must end in a slash, so one person's folder can never match another's. */
   deleteFolder(folder: string): Promise<void>;
@@ -42,6 +45,15 @@ export interface S3Settings extends S3Keys { endpoint: string; bucket: string }
 const LINK_SECONDS = 30 * 60;
 const unescape = (text: string) => text.replace(/&(amp|lt|gt|quot|apos|#(\d+));/g, (_, name: string, code?: string) => (code ? String.fromCodePoint(Number(code)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name]!));
 const tag = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'g'))].map((m) => unescape(m[1]));
+
+const MOST_SITES = 10;
+/** The sites in a rule exactly as allowThisSite writes it: one rule, PUT with a content type, plain addresses. None for any other. */
+function ourRule(xml: string): string[] {
+  const [rule, ...more] = xml.split('<CORSRule>').slice(1);
+  const origins = tag(rule ?? '', 'AllowedOrigin');
+  const same = more.length === 0 && tag(rule ?? '', 'AllowedMethod').join() === 'PUT' && tag(rule ?? '', 'AllowedHeader').join().toLowerCase() === 'content-type';
+  return same && origins.every((o) => /^https:\/\/[a-z\d.-]+(?::\d+)?$|^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(o)) ? origins : [];
+}
 
 /**
  * Any store that speaks S3: Neon, Supabase, Cloudflare R2, Amazon. Uses only what all of them document: put, get, delete
@@ -83,32 +95,39 @@ function s3Storage({ endpoint, bucket, ...keys }: S3Settings): DocumentStorage {
     for (let i = 0; i < keys.length; i += 10) await Promise.all(keys.slice(i, i + 10).map((key) => call('DELETE', file(key))));
   }
   /**
-   * Lets pages of this site, and no other, send files from a browser. Asked before every link, because each preview has a new
-   * address: the rule names whichever site gave out the last link. Some stores have no such rule (Supabase)
-   * or keep it from our key, so not being able to set it does not stop an upload. The signed link is what protects the bucket.
+   * Lets pages of this site send files from a browser. Asked before every link, because each preview has a new address.
+   * Previews may share a bucket, so they keep each other's: the newest ten, read back from the rule this function writes. Any
+   * other rule is replaced. Some stores have no such rule (Supabase) or keep it from our key, so not being able to set it
+   * does not stop an upload. The signed link is what protects the bucket.
    */
   async function allowThisSite(): Promise<void> {
     const rule = new URL(`${base}?cors`);
-    const origins = siteUrls().map((url) => new URL(url).origin);
+    const own = siteUrls().map((url) => new URL(url).origin);
     const now = await send('GET', rule);
+    let recent: string[] = [];
     if (now.problem) {
       const { status } = now.res;
       if (['NoSuchBucket', 'InvalidAccessKeyId', 'SignatureDoesNotMatch'].includes(now.problem) || status === 402 || (status >= 500 && status !== 501)) throw failed('GET', now.problem);
     } else {
-      const xml = await now.res.text();
-      const [allowed, methods] = [tag(xml, 'AllowedOrigin'), tag(xml, 'AllowedMethod')];
-      if (methods.includes('PUT') && allowed.length === origins.length && origins.every((o) => allowed.includes(o))) return;
+      const allowed = ourRule(await now.res.text());
+      if (process.env.PREVIEW_URLS) recent = allowed.filter((o) => o.startsWith('https:'));
+      if (own.every((o) => allowed.includes(o)) && (recent.length > 0 || allowed.length === own.length)) return;
     }
+    const origins = [...own, ...recent.filter((o) => !own.includes(o))].slice(0, MOST_SITES);
     const xml = `<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><CORSRule>${origins.map((o) => `<AllowedOrigin>${o}</AllowedOrigin>`).join('')}<AllowedMethod>PUT</AllowedMethod><AllowedHeader>content-type</AllowedHeader></CORSRule></CORSConfiguration>`;
     const set = await send('PUT', rule, Buffer.from(xml), { 'content-type': 'application/xml', 'content-md5': createHash('md5').update(xml).digest('base64') });
     if (set.problem) log.warn('storage.cors_not_set', { reason: set.problem });
   }
   return {
     put: async (key, bytes, contentType) => { if (!(await call('PUT', file(key), bytes, { 'content-type': contentType }))) throw failed('PUT', 'NoSuchKey'); },
-    get: async (key, maxBytes = Infinity) => {
+    get: async (key, maxBytes = Infinity, before) => {
       const found = await call('GET', file(key));
       if (!found) return null;
-      if (Number(found.headers.get('content-length')) > maxBytes) { await found.body?.cancel(); throw new FileTooLargeError(); }
+      const size = found.headers.get('content-length');
+      try {
+        if (Number(size) > maxBytes) throw new FileTooLargeError();
+        await before?.(size === null ? maxBytes : Number(size));
+      } catch (e) { await found.body?.cancel(); throw e; }
       try { return found.body ? await readStream(found.body, maxBytes) : new Uint8Array(); } catch (e) { throw e instanceof FileTooLargeError ? e : failed('GET', 'CUT_OFF'); }
     },
     delete: (key) => remove([key]),
@@ -137,9 +156,10 @@ function localPath(key: string): string {
 }
 const localStorage: DocumentStorage = {
   put: async (key, bytes) => { const file = localPath(key); await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, bytes); },
-  get: async (key, maxBytes = Infinity) => {
+  get: async (key, maxBytes = Infinity, before) => {
     const bytes = await readFile(localPath(key)).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
     if (bytes && bytes.byteLength > maxBytes) throw new FileTooLargeError();
+    if (bytes) await before?.(bytes.byteLength);
     return bytes;
   },
   delete: async (key) => { await rm(localPath(key), { force: true }); },

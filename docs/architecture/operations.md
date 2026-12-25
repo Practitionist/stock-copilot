@@ -154,16 +154,16 @@ Neon's free plan can take the database back at most 6 hours, and cannot bring ba
 
 What uses up the 5 GB, measured on test data in December 2026:
 
-- **A company's figures: about 0.7 MB,** kept for 10 minutes for everyone (`src/server/market/kept.ts`). The company page, comparisons, boards and reasons share that copy, so opening them again costs a few KB.
-- **An answer: about 20 KB** with a stand-in for the AI model.
+- **A company's figures: about 0.7 MB,** kept for 10 minutes for everyone (`src/server/market/kept.ts`). The company page, comparisons, boards, reasons and AI answers share that copy, so opening them again costs a few KB.
+- **An answer:** a few KB, plus the company's figures when they are not kept yet.
 - **The front page: about 1 MB,** at most once an hour.
-- **A report: its own size about three times:** once to check it, once to read its figures, once to show it beside them. Uploading itself does not count. One person can have about 200 MB of files read in an hour, and the export of their data counts towards it.
+- **A report: its own size about three times:** once to check it, once to read its figures, once to show it beside them. Uploading itself does not count. One person can have about 200 MB of files read in an hour. The download of their own data has a separate limit.
 
 So 5 GB is roughly 7,000 loads of company figures, or 80 reports of 20 MB. Jobs in production also count, and one runs every 15 minutes, which keeps the database awake for a third of the day. Watch the usage page in Neon.
 
 ## Move to Supabase
 
-Do this **before real customers join**. It needs no new code. You need `psql`, `pg_dump` and `pg_restore` at least as new as Neon's Postgres (18 today; a newer tool may read an older server, not the reverse), and [rclone](https://rclone.org).
+Do this **before real customers join**. It needs no new code. You need the Vercel command line, linked to the project, `psql`, `pg_dump` and `pg_restore` at least as new as Neon's Postgres (18 today; a newer tool may read an older server, not the reverse), and [rclone](https://rclone.org).
 
 **1. Prepare Supabase.** Create a project in **Mumbai** (`ap-south-1`) and switch its **Data API off**. In Storage, create a **private** bucket `reports` that takes only `application/pdf`, up to 20 MB. In Storage → S3, switch the S3 connection on and create an access key.
 
@@ -175,7 +175,22 @@ export NEON='<address>&sslrootcert=system'
 export SUPABASE='<address>&sslrootcert=/tmp/supabase.crt'
 ```
 
-**3. Copy the database,** when nobody is using the site. The second command closes the new database to the public web roles before any data arrives. It prints many "no privileges could be revoked" warnings, which are normal.
+**3. Stop all writing.** Nothing may be saved from here until step 8.
+
+Switch every schedule off, wait until no job is running, then close the site. Visitors see Vercel's error page. The last command makes Neon refuse any change, so a job or an old deployment that is still alive fails instead of saving something that is left behind.
+
+```bash
+for name in $(node -p "Object.keys(require('./vercel.json').schedules).join(' ')"); do vercel schedules disable $name; done
+RUNNING="SELECT (SELECT count(*) FROM job_runs WHERE status = 'RUNNING') + (SELECT count(*) FROM ai_runs WHERE status IN ('QUEUED', 'RUNNING', 'VALIDATING')) + (SELECT count(*) FROM report_reads WHERE status = 'READING')"
+psql "$NEON" -Atc "$RUNNING"                # repeat until it prints 0
+vercel project pause
+sleep 300; psql "$NEON" -Atc "$RUNNING"     # five minutes is the longest a request can run. Still 0
+psql "$NEON" -c 'ALTER DATABASE neondb SET default_transaction_read_only = on' -c 'SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid()'
+```
+
+A job whose server died stays `RUNNING`: look in `/admin/jobs` before the site is closed, and let `sweepStuckRuns` close it.
+
+**4. Copy the database.** The second command closes the new database to the public web roles before any data arrives. It prints many "no privileges could be revoked" warnings, which are normal.
 
 ```bash
 psql "$SUPABASE" -c 'CREATE EXTENSION IF NOT EXISTS vector SCHEMA public' -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public'
@@ -184,7 +199,7 @@ pg_dump "$NEON" --format=custom --schema=public --no-owner --no-privileges --fil
 pg_restore --dbname="$SUPABASE" --schema=public --no-owner --no-privileges --single-transaction /tmp/copy.dump
 ```
 
-**4. Check it.** The first command must print nothing. The second must print 0. The third must say the schema is up to date.
+**5. Check it.** The first command must print nothing: `<` marks a count on Neon, `>` one on Supabase. The second must print 0. The third must say the schema is up to date.
 
 ```bash
 COUNT="SELECT relname, (xpath('//n/text()', query_to_xml(format('SELECT count(*) AS n FROM public.%I', relname), false, true, '')))[1] AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY relname COLLATE \"C\""
@@ -193,18 +208,29 @@ psql "$SUPABASE" -Atc "SELECT count(*) FROM pg_class c, unnest(ARRAY['anon', 'au
 DATABASE_URL_UNPOOLED="$SUPABASE" ALLOW_REMOTE_MIGRATION=true npx prisma migrate status
 ```
 
-**5. Copy the files.** Run `rclone config` twice to add `neon` and `supabase`, both of type S3, with the values of the `STORAGE_` settings. Then:
+**6. Copy the files.** Run `rclone config` twice to add `neon` and `supabase`, both of type S3, with the values of the `STORAGE_` settings. Then:
 
 ```bash
 rclone copy neon:reports supabase:reports
 rclone check neon:reports supabase:reports
 ```
 
-**6. Switch.** In Vercel, disconnect the Neon database, so that none of its addresses stay behind. Set `DATABASE_URL` (transaction pooler, port 6543), `DATABASE_URL_UNPOOLED` (session pooler, port 5432) and the five [`STORAGE_` settings](../setup/better-auth-and-resend.md#file-storage). Keep `BETTER_AUTH_SECRET`, so people stay signed in. In the repository, change the region in `vercel.json` to `bom1` (a test names it too), Neon to Supabase in Mumbai on the privacy page and in `src/server/privacy/overview.ts`, and `NOTICE_VERSION`. Deploy.
+**7. Switch.** In Vercel, disconnect the Neon database, so that none of its addresses stay behind. Set `DATABASE_URL` (transaction pooler, port 6543), `DATABASE_URL_UNPOOLED` (session pooler, port 5432) and the five [`STORAGE_` settings](../setup/better-auth-and-resend.md#file-storage). Keep `BETTER_AUTH_SECRET`, so people stay signed in. In the repository, change the region in `vercel.json` to `bom1` (a test names it too), Neon to Supabase in Mumbai on the privacy page and in `src/server/privacy/overview.ts`, and `NOTICE_VERSION`. Run the first check in step 5 once more: still nothing. Then deploy. While a project is paused Vercel does not put a new deployment live by itself: promote it.
 
-**7. Check the site.** `/api/health` says `ok`. Sign in with an account from before the move, open an old board, download an old report, upload a new one and delete it. Run the first check in step 4 again: a count that grew on Neon means someone saved something during the move.
+**8. Open and check at once.** `vercel project resume`. `/api/health` says `ok` and names the new commit. If it names the old one, promote the new deployment. Sign in with an account from before the move, open an old board, download an old report, upload a new one and delete it. From now on `>` lines in the first check are normal, because the new site is in use. A new `<` line would mean that something still writes to Neon. Then switch the schedules on again: the loop of step 3 with `enable`.
 
-**To go back,** put the old settings and region back and deploy. Neon is unchanged, but anything saved on Supabase since then is missing from it. Keep Neon for two weeks, then delete the project. Delete `/tmp/copy.dump` at once: it holds everyone's data.
+**9. Delete the old copy the same day:** the Neon project with its files, and `/tmp/copy.dump`. It holds everyone's data, and nobody's later request to delete theirs reaches it.
+
+### Going back
+
+**Before step 8,** nothing has been saved or deleted on Supabase. Let Neon save again (`psql "$NEON" -c 'SET default_transaction_read_only = off' -c 'ALTER DATABASE neondb RESET default_transaction_read_only'`), put the old settings back, undo the change in the repository (region, privacy page, `src/server/privacy/overview.ts`), give `NOTICE_VERSION` a new value, deploy, promote, resume, and switch the schedules on.
+
+**After step 8, never point the site at the old copy again.** It still holds every account, file and chat that someone has deleted since, and would bring them back. Move again in the other direction instead, with all the steps above, into an **empty** Neon project and bucket. What was deleted stays deleted, and nothing saved since is lost. This command names what the old copy would bring back:
+
+```bash
+GONE="SELECT 'account ' || id FROM better_auth_users UNION ALL SELECT 'document ' || id FROM filings WHERE owner_user_id IS NOT NULL ORDER BY 1"
+comm -23 <(psql "$NEON" -Atc "$GONE" | LC_ALL=C sort) <(psql "$SUPABASE" -Atc "$GONE" | LC_ALL=C sort)
+```
 
 ## Previews
 

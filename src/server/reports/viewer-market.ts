@@ -1,6 +1,7 @@
 import 'server-only';
-import type { MarketService, MetricPoint } from '@/contracts';
+import type { MarketService } from '@/contracts';
 import { keptMarket, type SharedMarket } from '@/server/market/kept';
+import { newest } from '@/server/market/metrics';
 import { ownFigures, withOwn, type OwnFigures } from './private-figures';
 
 /**
@@ -13,14 +14,13 @@ export interface ViewerMarket extends SharedMarket { own(): Promise<ReadonlyMap<
 export function viewerMarket(viewerId: string | null, instrumentIds?: readonly string[], base: MarketService & Partial<SharedMarket> = keptMarket): ViewerMarket {
   let loaded: Promise<ReadonlyMap<string, OwnFigures>> | undefined;
   const own = () => (loaded ??= ownFigures(viewerId, instrumentIds));
-  const newest = (points: readonly MetricPoint[], limit: number) => { const seen = new Map<string, number>(); return points.filter((p) => { const k = `${p.key}|${p.periodType}`, n = seen.get(k) ?? 0; seen.set(k, n + 1); return n < limit; }); };
   return {
     ...base, own,
     async getInstrument(id) { const [i, mine] = await Promise.all([base.getInstrument(id), own()]); return i && withOwn(i, mine); },
     async searchInstruments(q, opts) { const [found, mine] = await Promise.all([base.searchInstruments(q, opts), own()]); return found.map((i) => withOwn(i, mine)); },
     async getMetrics(id, keys, opts = {}) {
       const mine = (await own()).get(id);
-      return mine ? newest(mine.points.filter((p) => (!keys || keys.includes(p.key)) && (!opts.periodType || p.periodType === opts.periodType)), opts.limit ?? 12) : base.getMetrics(id, keys, opts);
+      return mine ? newest(mine.points.filter((p) => (!keys || keys.includes(p.key)) && (!opts.periodType || p.periodType === opts.periodType)), opts.limit) : base.getMetrics(id, keys, opts);
     },
     async getStatementLines(id, opts = {}) {
       const mine = (await own()).get(id);

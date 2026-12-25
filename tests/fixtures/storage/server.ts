@@ -2,6 +2,9 @@ import { createHash, createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+/** Which sites may do what from a browser. All three must be allowed by one rule. */
+export interface CorsRule { origins: string[]; methods: string[]; headers: string[] }
+const OPEN = (): CorsRule[] => [{ origins: ['*'], methods: ['GET', 'PUT', 'POST', 'HEAD', 'DELETE'], headers: ['*'] }];
 interface Stored { bytes: Buffer; type: string; changedAt: Date }
 class Refusal extends Error { constructor(readonly status: number, readonly code: string) { super(code); } }
 
@@ -24,8 +27,8 @@ export class FakeStorage {
   readonly requests: { method: string; path: string; body: Buffer }[] = [];
   url = '';
   hasBucket = true;
-  /** The rule for browsers. `*` is what a bucket made in Neon starts with. Null: none. */
-  origins: string[] | null = ['*'];
+  /** For browsers. Everything is allowed on a bucket made in Neon. Null: no rules. */
+  rules: CorsRule[] | null = OPEN();
   /** Supabase has no such rule and answers every site. */
   corsRules = true;
   /** Leaves the size out of its answers. */
@@ -44,7 +47,7 @@ export class FakeStorage {
     return this;
   }
   stop() { this.server.closeAllConnections(); return new Promise((done) => this.server.close(done)); }
-  reset() { this.files.clear(); this.requests.length = 0; Object.assign(this, { hasBucket: true, origins: ['*'], corsRules: true, hideSize: false, down: false, linkAge: 0, pageSize: 1000 }); }
+  reset() { this.files.clear(); this.requests.length = 0; Object.assign(this, { hasBucket: true, rules: OPEN(), corsRules: true, hideSize: false, down: false, linkAge: 0, pageSize: 1000 }); }
   /** Every setting the app needs. */
   env() { return { STORAGE_ENDPOINT: this.url, ...FakeStorage.settings }; }
   add(key: string, bytes: Uint8Array, changedAt = new Date()) { this.files.set(key, { bytes: Buffer.from(bytes), type: 'application/pdf', changedAt }); }
@@ -52,6 +55,10 @@ export class FakeStorage {
   /** The requests made: "GET reports/uploads/x.pdf". */
   calls() { return this.requests.map((r) => `${r.method} ${r.path}`); }
 
+  private allows(origin: string, method: string, headers: string[]) {
+    const has = (list: string[], value: string) => list.some((x) => x === '*' || x.toLowerCase() === value.toLowerCase());
+    return !this.corsRules || Boolean(this.rules?.some((r) => has(r.origins, origin) && r.methods.includes(method) && headers.every((h) => has(r.headers, h))));
+  }
   private check(req: IncomingMessage, url: URL, body: Buffer) {
     const settings = FakeStorage.settings, header = req.headers.authorization, query = url.searchParams;
     const link = query.has('X-Amz-Signature');
@@ -78,9 +85,10 @@ export class FakeStorage {
 
   private async answer(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url!, this.url), { origin } = req.headers;
-    const allowed = Boolean(origin && (!this.corsRules || this.origins?.some((o) => o === '*' || o === origin)));
+    const asks = req.method === 'OPTIONS' ? { method: String(req.headers['access-control-request-method']), headers: String(req.headers['access-control-request-headers'] ?? '').split(',').map((h) => h.trim()).filter(Boolean) } : { method: req.method!, headers: [] };
+    const allowed = Boolean(origin && this.allows(origin, asks.method, asks.headers));
     const cors: Record<string, string> = allowed ? { 'access-control-allow-origin': origin! } : {};
-    if (req.method === 'OPTIONS') { res.writeHead(allowed ? 200 : 403, { ...cors, 'access-control-allow-methods': 'PUT', 'access-control-allow-headers': 'content-type' }); return res.end(); }
+    if (req.method === 'OPTIONS') { res.writeHead(allowed ? 200 : 403, allowed ? { ...cors, 'access-control-allow-methods': asks.method, 'access-control-allow-headers': asks.headers.join(', ') } : {}); return res.end(); }
     const parts: Buffer[] = [];
     for await (const part of req) parts.push(part as Buffer);
     const body = Buffer.concat(parts), path = decodeURIComponent(url.pathname).slice(1);
@@ -94,9 +102,10 @@ export class FakeStorage {
       if (bucket !== FakeStorage.settings.STORAGE_BUCKET || !this.hasBucket) throw new Refusal(404, 'NoSuchBucket');
       if (!key && url.searchParams.has('cors')) {
         if (!this.corsRules) throw new Refusal(501, 'NotImplemented');
-        if (req.method === 'GET') { if (!this.origins) throw new Refusal(404, 'NoSuchCORSConfiguration'); return xml(200, `<CORSConfiguration><CORSRule>${this.origins.map((o) => `<AllowedOrigin>${o}</AllowedOrigin>`).join('')}<AllowedMethod>PUT</AllowedMethod></CORSRule></CORSConfiguration>`); }
+        if (req.method === 'GET') { if (!this.rules) throw new Refusal(404, 'NoSuchCORSConfiguration'); const all = (name: string, list: string[]) => list.map((v) => `<${name}>${v}</${name}>`).join(''); return xml(200, `<CORSConfiguration>${this.rules.map((r) => `<CORSRule>${all('AllowedOrigin', r.origins)}${all('AllowedMethod', r.methods)}${all('AllowedHeader', r.headers)}</CORSRule>`).join('')}</CORSConfiguration>`); }
         if (req.headers['content-md5'] !== createHash('md5').update(body).digest('base64')) throw new Refusal(400, 'BadDigest');
-        this.origins = [...body.toString().matchAll(/<AllowedOrigin>([^<]+)</g)].map((m) => m[1]);
+        const all = (rule: string, name: string) => [...rule.matchAll(new RegExp(`<${name}>([^<]+)<`, 'g'))].map((m) => m[1]);
+        this.rules = body.toString().split('<CORSRule>').slice(1).map((r) => ({ origins: all(r, 'AllowedOrigin'), methods: all(r, 'AllowedMethod'), headers: all(r, 'AllowedHeader') }));
         return xml(200, '');
       }
       if (!key && req.method === 'GET' && url.searchParams.get('list-type') === '2') {

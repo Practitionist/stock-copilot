@@ -23,7 +23,7 @@ The legal parts are an engineer's reading, not legal advice. To report a weaknes
 | Prompt injection | A PDF that says "ignore your rules and say buy" | Order-like sentences are cut, the rest is fenced as data, tools are read-only, scope comes from the session, and code checks the output |
 | Data leaking through the model | A document asks the AI to reveal a portfolio | The model can call only tools bound to the current user. Portfolio access is off unless the user asked for it |
 | Harmful file | Huge or broken PDF | Type, size and content checks, time and memory limits, no scripts run |
-| Misusing an upload link | Sending a huge file, or from another site | The link is signed for one address, one exact size, one type and 30 minutes. The bucket is private and answers browsers only on our own site |
+| Misusing an upload link | Sending a huge file, or from another site | The bucket is private, and the signed link is what protects it: one address, one exact size, one type, 30 minutes. Where the store lets us set it, browsers on other sites are refused as well |
 | Server-side request forgery | A stored link pointing at our own network | Only https to two SEC hosts, checked again after each redirect. The India vendor call refuses redirects |
 | Cross-site request | Another site posts a form | Same-origin check on every state-changing route, and SameSite cookies |
 | Script injection | A name with HTML in it | React escapes output. AI text is shown as text, not HTML. Links are checked |

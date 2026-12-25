@@ -30,7 +30,7 @@ test('a report goes straight to storage, is read, downloaded and deleted', async
   const sent = store.requests.filter((r) => r.method === 'PUT' && r.path.startsWith('reports/incoming/'));
   expect(sent.map((r) => r.body.equals(REPORT))).toEqual([true]);
   expect(sent[0].path).toMatch(/^reports\/incoming\/[^/]+\/[0-9a-f-]{36}\.pdf$/);
-  expect(store.origins).toEqual([new URL(page.url()).origin]);
+  expect(store.rules).toEqual([{ origins: [new URL(page.url()).origin], methods: ['PUT'], headers: ['content-type'] }]);
   expect(store.keys().map((k) => k.split('/')[0])).toEqual(['uploads']);
   const file = await page.request.get((await page.getByRole('link', { name: 'Download Annual report' }).getAttribute('href'))!);
   expect((await file.body()).equals(REPORT)).toBe(true);

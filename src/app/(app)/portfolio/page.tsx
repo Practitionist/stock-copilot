@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { EmptyState } from '@/components/data/notes';
 import { PageHeader } from '@/components/shell/page-header';
+import { TooManyViews } from '@/components/shell/too-many-views';
 import { buttonClasses } from '@/components/ui/button';
 import { SkeletonText } from '@/components/ui/skeleton';
 import type { PortfolioView } from '@/contracts';
@@ -17,14 +18,13 @@ import { holdingMaps } from '@/features/portfolio/spread';
 import { Summary } from '@/features/portfolio/summary';
 import { Section } from '@/features/settings/parts';
 import { requireUser } from '@/server/auth/session';
-import { limitViews } from '@/server/lib/rate-limit';
+import { tooManyViews } from '@/server/lib/rate-limit';
 import { getPortfolio, listPortfolios } from '@/server/portfolio';
 
 export const metadata: Metadata = { title: 'Portfolio' };
 
 interface Loaded { list: Awaited<ReturnType<typeof listPortfolios>>; portfolio: PortfolioView | null }
 async function load(userId: string, wanted: string | undefined): Promise<Loaded> {
-  await limitViews(userId);
   const list = await listPortfolios(userId);
   const chosen = list.find((x) => x.id === wanted) ?? list[0];
   return { list, portfolio: chosen ? await getPortfolio(userId, chosen.id) : null };
@@ -32,6 +32,8 @@ async function load(userId: string, wanted: string | undefined): Promise<Loaded>
 
 export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
   const [user, { p }] = await Promise.all([requireUser(), searchParams]);
+  const wait = await tooManyViews(user.id);
+  if (wait) return <TooManyViews title="Portfolio" wait={wait} />;
   const loading = load(user.id, p);
   return (
     <>

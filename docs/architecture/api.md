@@ -95,7 +95,7 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
 | `GET /api/privacy` | Session | `PrivacyOverview` |
-| `GET /api/privacy/export` | Session, 5 per hour | Download as JSON |
+| `GET /api/privacy/export` | Session, 5 per hour, about 200 MB an hour | Download as JSON. Uploads and downloads of files do not count towards it |
 | `POST /api/privacy/consents` | Session | Give or withdraw one consent |
 | `POST /api/privacy/requests` | Session, 5 per hour | Correction or grievance |
 | `PUT`, `DELETE /api/privacy/nominee` | Session | Set or remove the nominee |

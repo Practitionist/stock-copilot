@@ -2,7 +2,7 @@ import 'server-only';
 import { getDocumentProxy } from 'unpdf';
 import type { ReadReport } from '@/contracts';
 import { Prisma } from '@/generated/prisma/client';
-import { db } from '@/server/db';
+import { db, type Tx } from '@/server/db';
 import { MAX_PDF_BYTES, MAX_PDF_PAGES } from '@/server/filings/pdf';
 import { documentStorage } from '@/server/filings/storage';
 import { AppError } from '@/server/lib/errors';
@@ -49,8 +49,8 @@ export async function readStatements(bytes: Uint8Array, wanted: readonly number[
 }
 
 /** Takes the reading for this document, unless one is running. Null when it is running or done. */
-async function claim(filingId: string, again: boolean): Promise<number | null> {
-  const [row] = await db.$queryRaw<{ attempts: number }[]>`
+async function claim(on: Tx, filingId: string, again: boolean): Promise<number | null> {
+  const [row] = await on.$queryRaw<{ attempts: number }[]>`
     INSERT INTO report_reads (filing_id, status) VALUES (${filingId}, 'READING')
     ON CONFLICT (filing_id) DO UPDATE SET status = 'READING', error = NULL, started_at = now(), updated_at = now(), attempts = report_reads.attempts + 1
       WHERE (report_reads.status = 'READING' AND report_reads.started_at < ${new Date(Date.now() - LEASE_MS)}) OR (report_reads.status = 'FAILED' AND ${again})
@@ -75,8 +75,12 @@ export async function startReading(userId: string, filingId: string, instrumentI
     await db.filing.updateMany({ where: { id: filingId, ownerUserId: userId, instrumentId: null }, data: { instrumentId } });
   }
   if (company.coverage) throw say('We already have the accounts of this company from its own filings, so charts use those. You can still ask about this document.');
-  await spendTransfer(userId, filing.byteSize ?? MAX_PDF_BYTES);
-  const attempts = await claim(filingId, true);
+  // Together: a request that gets no turn costs nothing, and one that is refused leaves the report as it was.
+  const attempts = await db.$transaction(async (tx) => {
+    const turn = await claim(tx, filingId, true);
+    if (turn !== null && turn <= MAX_ATTEMPTS) await spendTransfer(userId, filing.byteSize ?? MAX_PDF_BYTES, tx);
+    return turn;
+  }, { maxWait: 10_000 });
   if (attempts === null) return;
   if (attempts > MAX_ATTEMPTS) { await finish(filingId, attempts, { status: 'FAILED', error: 'We tried several times and could not read this document. Delete it and upload another copy to try again.' }); return; }
   try {
