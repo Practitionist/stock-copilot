@@ -109,3 +109,13 @@ export function movedToGaps(answer: Answer, evidence: EvidenceIndex): Answer {
   const sections = answer.sections.map((s) => ({ ...s, blocks: s.blocks.filter((b) => b.citationIds.length > 0 || !lacks(b.text)) })).filter((s) => s.blocks.length);
   return moved.length || sections.length !== answer.sections.length || sections.some((s, i) => s.blocks.length !== answer.sections[i].blocks.length) ? { ...answer, sections, gaps: [...answer.gaps, ...moved] } : answer;
 }
+
+/** Adds the figures that a draft called missing and we have, one block for each measure. What a sentence with that source already gives is not said again. */
+export function withHeld(answer: Answer, held: readonly Fact[], all: Iterable<Fact>): Answer {
+  const uses = [{ text: answer.headline, citationIds: answer.headlineCitationIds }, ...answer.sections.flatMap((s) => s.blocks)], known = [...all];
+  const unsaid = held.filter((f) => usable(f) && !uses.some((u) => u.citationIds.includes(f.id) && meant(u.text, [f]).length > 0));
+  const blocks = [...Map.groupBy(unsaid, (f) => f.metricKeys![0]).values()].flatMap((g) => sayFacts(g, { measures: g.length, years: g.length }, known) ?? []);
+  if (!blocks.length) return answer;
+  const title = 'What the numbers show', at = answer.sections.findIndex((s) => s.title === title);
+  return { ...answer, sections: at < 0 ? [...answer.sections, { title, blocks }] : answer.sections.map((s, i) => (i === at ? { ...s, blocks: [...s.blocks, ...blocks] } : s)) };
+}

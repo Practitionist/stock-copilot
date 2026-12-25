@@ -3,7 +3,7 @@ import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, t
 import { readPlainly } from './plain.ts';
 import { findClaimProblems, sentencesOf, seriousWords, stem } from './claims.ts';
 import { missingProblem } from './comparison.ts';
-import { holds, PERIOD, QUARTER, saysTheSame, spanOf } from './missing.ts';
+import { holds, isAt, measureOf, PERIOD, QUARTER, saysTheSame, spanOf } from './missing.ts';
 import { findTerms } from './terms.ts';
 import type { Fact } from './factsheet.ts';
 import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
@@ -282,7 +282,7 @@ function joinPeriods(notes: string[]): string {
   const more = notes.slice(1).flatMap((n) => spanOf(n).ends.map((e) => e.text.replace(/^(?:for|in|of|from|during)\s+/i, '')));
   return more.length ? `${notes[0].replace(/\.$/, '')}${more.map((m, i) => (i === more.length - 1 ? ` and ${m}` : `, ${m}`)).join('')}.` : notes[0];
 }
-const bare = (gap: string) => gap.replace(/^Not in the sources we have:/, '').replace(PERIOD, '');
+const subjectOf = (gap: string) => gap.replace(/^Not in the sources we have:\s*/, '').replace(/\.$/, ''), bare = (gap: string) => subjectOf(gap).replace(PERIOD, '');
 /** What a gap names beside the measure and the company: "by region", "in rupees". */
 function extraWords(subject: string, terms: readonly Spot[], companies: readonly Spot[]): string[] {
   const rest = [...terms, ...companies].sort((a, b) => b.start - a.start).reduce((t, x) => `${t.slice(0, x.start)} ${t.slice(x.end)}`, subject);
@@ -290,6 +290,21 @@ function extraWords(subject: string, terms: readonly Spot[], companies: readonly
 }
 interface Spot { start: number; end: number }
 const GAP_WORDS = new Set('data detail details figure figures information split breakdown number numbers segment region regional quarterly yearly annual history past recent latest filing filings report reports company companies value values share price about from with this that their quarter year years earlier older available'.split(' '));
+
+/** Figures we do have of what a draft calls missing. Only what was asked for, for exactly that company and period. */
+export function heldAfterAll(gaps: readonly string[], evidence: EvidenceIndex, question: string): Fact[] {
+  // Without any figure every note is kept that is about the question. Those are the ones to look at.
+  const blind = { ...evidence, facts: new Map([...evidence.facts].map(([id, f]) => [id, { ...f, value: null }] as const)) }, companiesIn = companyFinder(evidence.companies?.values() ?? []);
+  const have = [...evidence.facts.values()].filter((f) => f.value !== null && !f.derived && f.metricKeys?.length === 1 && f.periodEnd).sort((a, b) => b.periodEnd!.localeCompare(a.periodEnd!)), only = [...new Set(have.map((f) => f.company?.id))];
+  return [...new Set(gaps.flatMap((g) => cleanGap(g, blind, question) ?? []).filter((g) => !isCodeGap(g)).map(subjectOf).flatMap((note) => {
+    const terms = findTerms(note), named = companiesIn(note), { type, ends } = spanOf(note);
+    if (extraWords(bare(note), findTerms(bare(note)), companiesIn(bare(note))).length) return [];
+    return terms.flatMap((t) => (named.length ? [...new Set(named.map((c) => c.id))] : only.length === 1 ? only : []).flatMap((id) => {
+      const mine = have.filter((f) => f.company?.id === id && f.metricKeys![0] === measureOf(t) && (!type || f.periodType === type));
+      return ends.length ? mine.filter((f) => ends.some((e) => isAt(f, type, e))) : (mine.find((f) => type || f.periodType === 'ANNUAL') ?? mine[0] ?? []);
+    }));
+  }))];
+}
 
 /** Cleans what carries no citation: titles from the list, gaps through the template, questions without accusations. */
 export function cleanUncited(answer: Answer, evidence: EvidenceIndex, question = ''): Answer {

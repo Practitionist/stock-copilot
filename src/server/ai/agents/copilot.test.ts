@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Answer } from '../../../contracts/copilot.ts';
 import { APICallError } from 'ai';
 import { NO_ADVICE_NOTE, REFRAME_NOTE } from '../policy/notes.ts';
-import { BANK, EXAMPLE, fakeDeps, US } from '../testing/fixtures.ts';
+import { BANK, EXAMPLE, fakeDeps, NBFC, US } from '../testing/fixtures.ts';
 import { mockRuntime, type Reply } from '../testing/mock-model.ts';
 import { runCopilot, runPlanner } from './copilot.ts';
 import type { CopilotInput } from './session.ts';
@@ -159,6 +159,39 @@ describe('quick answers', () => {
     const [have, lack] = [await run('FY2024'), await run('FY2011')];
     assert.deepEqual([have.answer.gaps, lack.answer.gaps], [[], ['Not in the sources we have: debt to equity for Example Industries for FY2011.']]);
     assert.ok(have.evidence.facts.some((f) => f.metricKeys?.[0] === 'debt_to_equity' && f.periodEnd?.startsWith('2024')));
+  });
+  describe('when the draft calls missing what we have', () => {
+    const lacks = (gaps: string[], over: Partial<Answer> = {}) => ({ json: answer([good], { gaps, ...over }) });
+    const texts = (r: Awaited<ReturnType<typeof runCopilot>>) => r.answer.sections.flatMap((s) => s.blocks);
+    const labels = (r: Awaited<ReturnType<typeof runCopilot>>, ids: string[]) => ids.map((id) => { const c = r.citations.find((x) => x.id === id); return c?.type === 'fact' ? `${c.label} ${c.display}` : 'no source'; });
+    it('says the figure with its source, for the year that was named or the newest', async () => {
+      const said = async (year: string, gap: string, question: string) => { const r = await start([getRoce, lacks([gap])], { question }).result; const b = texts(r).at(-1)!; return [r.outcome, texts(r).length, b.text, ...labels(r, b.citationIds), r.answer.gaps.length, year]; };
+      assert.deepEqual(await said('', 'Debt to equity for Example Industries is not in the sources.', 'What are the ROCE and the debt to equity?'), ['VERIFIED', 2, 'Example Industries’ debt to equity was 0.62 in the year to 31 March 2026.', 'Example Industries: Debt to equity, year to 31 March 2026 0.62', 0, '']);
+      assert.deepEqual(await said('FY2024', 'Debt to equity for Example Industries for FY2024 is not in the sources.', 'What are the ROCE and the debt to equity in FY2024?'), ['VERIFIED', 2, 'Example Industries’ debt to equity was 0.35 in the year to 31 March 2024.', 'Example Industries: Debt to equity, year to 31 March 2024 0.35', 0, 'FY2024']);
+      assert.equal((await said('', 'Net profit for Example Industries is not in the sources.', 'What are the ROCE and the net profit?'))[2], 'Example Industries’ net profit was ₹510 crore in the year to 31 March 2026.');
+    });
+    it('groups a measure of several companies', async () => {
+      const r = await start([getRoce, lacks(['Gross bad loans for Example Bank is not in the sources.', 'Gross bad loans for Example Finance is not in the sources.'])], { question: 'What are the ROCE, and the gross NPA of the two lenders?', named: [BANK, NBFC] }).result;
+      assert.deepEqual([texts(r).length, texts(r).at(-1)!.text, texts(r).at(-1)!.citationIds.length], [2, 'Example Bank’s gross bad loans were 2.1% in the year to 31 March 2026. Example Finance’s gross bad loans were 3.4% in the year to 31 March 2026.', 2]);
+      assert.deepEqual(r.answer.gaps, []);
+    });
+    it('says nothing twice, and nothing that was not asked', async () => {
+      const twice = await start([getRoce, lacks(['ROCE for Example Industries is not in the sources.'])], { question: 'What is the ROCE?' }).result;
+      const headline = await start([getRoce, lacks(['ROCE for Example Industries is not in the sources.'], { sections: [{ title: 'Returns', blocks: [{ text: 'ROCE was 23.1% in the year to 31 March 2025.', citationIds: ['f2'] }] }] })], { question: 'What is the ROCE?' }).result;
+      const unasked = await start([getRoce, lacks(['Debt to equity for Example Industries is not in the sources.', 'ROCE by region for Example Industries is not in the sources.'])], { question: 'What is the ROCE?' }).result;
+      assert.deepEqual([twice, headline, unasked].map((r) => texts(r).length), [1, 1, 1]);
+    });
+    it('keeps the figure when the draft is repaired', async () => {
+      const gap = 'Debt to equity for Example Industries is not in the sources.';
+      const r = await start([getRoce, { json: answer([good, bad], { gaps: [gap] }) }, { json: answer([good]) }], { question: 'What are the ROCE and the debt to equity?' }).result;
+      assert.equal(r.validation.repaired, true);
+      assert.match(texts(r).at(-1)!.text, /debt to equity was 0\.62/);
+    });
+    it('says it among the plain figures too', async () => {
+      const r = await start([{ tools: [{ name: 'resolveCompany', input: { query: 'Example' } }] }, { json: answer([], { headline: '', headlineCitationIds: [], gaps: ['Gross bad loans for Example Bank is not in the sources.'] }) }], { question: 'What are the ROCE of Example Industries and the gross NPA of Example Bank?', named: [EXAMPLE, BANK] }).result;
+      const hits = texts(r).filter((b) => /2\.1%/.test(b.text));
+      assert.deepEqual([r.outcome, hits.length, labels(r, hits[0]?.citationIds ?? []), r.answer.gaps.filter((g) => g.startsWith('Not in'))], ['FACTS_ONLY', 1, ['Example Bank: Gross bad loans, year to 31 March 2026 2.1%'], []]);
+    });
   });
   it('does not call missing what the plain figures show', async () => {
     const r = await start([{ tools: [{ name: 'resolveCompany', input: { query: 'Example' } }] }, { json: answer([], { headline: '', headlineCitationIds: [], gaps: ['ROCE for Example Industries is not in the sources.', 'ROCE for Example Industries for FY2011 is not in the sources.'] }) }], { question: 'What is the ROCE?' }).result;

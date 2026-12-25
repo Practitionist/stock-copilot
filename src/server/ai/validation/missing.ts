@@ -1,3 +1,4 @@
+import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { yearsIn, type CompanySpot } from './comparison.ts';
 import type { Fact } from './factsheet.ts';
 import { sentencesOf } from './sentences.ts';
@@ -32,6 +33,12 @@ const isOf = (f: Fact, terms: readonly Term[], who: ReadonlySet<string>) => f.me
 /** A figure we have of these measures and companies: at that end, or in any period of that kind when no end is named. */
 export const holds = (facts: Iterable<Fact>, terms: readonly Term[], who: ReadonlySet<string>, { type }: Span, end?: End): boolean =>
   [...facts].some((f) => f.value !== null && isOf(f, terms, who) && (end ? isAt(f, type, end) : !type || f.periodType === type));
+
+/** The one measure a word stands for. "Net profit" may also colour a sentence about its growth, but by itself it is the amount. Null when it could be several. */
+export function measureOf({ keys }: Term): string | null {
+  const real = [...keys].filter((k) => METRIC_BY_KEY.has(k)), only = (list: string[]) => { const own = real.filter((k) => list.includes(k)); return own.length === 1 ? own[0] : null; };
+  return real.length === 1 ? real[0] : only(['revenue', 'net_income', 'ocf', 'fcf']) ?? only(['revenue_growth_yoy', 'profit_growth_yoy']);
+}
 
 type Finder = (text: string) => CompanySpot[];
 const sameEnd = (a: End, b: End) => a.year === b.year && a.quarter === b.quarter && (a.month === b.month || a.month === null || b.month === null);
