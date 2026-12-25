@@ -1,6 +1,6 @@
 import { getSessionCookie } from 'better-auth/cookies';
 import { NextResponse, type NextRequest } from 'next/server';
-import { withoutDatabase } from './lib/database-url';
+import { NO_DATABASE, withoutDatabase } from './lib/database-url';
 import { PAGES_WITHOUT_DATA } from './lib/public-pages';
 import { contentSecurityPolicy } from './server/csp';
 
@@ -17,6 +17,8 @@ const WITHOUT_DATA = new Set<string>(PAGES_WITHOUT_DATA);
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const closed = withoutDatabase() && !WITHOUT_DATA.has(pathname);
+  // Answered here, not with the page: Vercel gives 200 when a form is sent to a rewritten page.
+  if (closed && !['GET', 'HEAD'].includes(request.method)) return new NextResponse(`${NO_DATABASE}, so nothing was saved.`, { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
   if (!closed && PRIVATE.test(pathname) && !getSessionCookie(request)) {
     const login = new URL('/login', request.url);
     login.searchParams.set('callbackUrl', pathname + search);

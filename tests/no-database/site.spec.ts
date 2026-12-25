@@ -43,6 +43,14 @@ test('an old sign-in changes nothing', async ({ context, page }) => {
   expect((await page.goto('/'))?.status()).toBe(200);
 });
 
+test('sending a form saves nothing and says so', async ({ request }) => {
+  for (const path of ['/start', '/login', '/companies']) {
+    const response = await request.post(path, { form: { question: 'x' }, maxRedirects: 0 });
+    expect(response.status(), path).toBe(503);
+    expect(await response.text(), path).toBe(`${TITLE}, so nothing was saved.`);
+  }
+});
+
 test('the API gives the usual error, and health does not call this healthy', async ({ request }) => {
   for (const path of ['/api/search?q=apple', '/api/boards', '/api/auth/get-session', '/api/cron/purgeExpired']) {
     const response = await request.get(path);
