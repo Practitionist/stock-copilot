@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutDatabase } from '@/lib/database-url';
 import { AskForm } from '@/features/landing/ask-form';
 import { landingData } from '@/features/landing/data';
 import { Replay } from '@/features/landing/replay';
@@ -23,7 +24,7 @@ export default async function LandingPage() {
           <p className="text-ink-soft sm:text-lg">Type a question in plain English. The copilot fills a board from company filings, and every number opens its source.</p>
         </div>
         {data ? <Replay demos={data.demos} ask={<AskForm id="ask-top" />} /> : (
-          <div className="rounded-xl border border-rule-strong p-4 sm:p-6"><AskForm id="ask-top" className="max-w-2xl" /><p className="mt-4 text-ink-soft">We could not load the example just now, so none is shown. The rest of the site works.</p></div>
+          <div className="rounded-xl border border-rule-strong p-4 sm:p-6"><AskForm id="ask-top" className="max-w-2xl" />{withoutDatabase() ? null : <p className="mt-4 text-ink-soft">We could not load the example just now, so none is shown.</p>}</div>
         )}
       </div>
       {data?.facts.length ? <Section id="sources" title="Every number opens its source" text="A yellow mark means there is a filing behind the number. Pick one to see it."><Sources facts={data.facts} /></Section> : null}

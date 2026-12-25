@@ -38,7 +38,7 @@ Which test covers which requirement is in [traceability.md](../requirements/trac
 
 ## CI
 
-On each pull request (`.github/workflows/ci.yml`): install, validate the schema, type-check, lint, unit tests, migrate an empty Postgres, integration tests, evals on recorded responses, build. A second job runs Playwright. `npm run check:public` runs first and fails on a secret, a private address or a person's details.
+On each pull request (`.github/workflows/ci.yml`): install, validate the schema, type-check, lint, unit tests, migrate an empty Postgres, integration tests, evals on recorded responses, build. A second job runs Playwright: first on a preview build without a database (`npm run test:no-database`), then on the full site. `npm run check:public` runs first and fails on a secret, a private address or a person's details.
 
 ## What CI cannot prove
 

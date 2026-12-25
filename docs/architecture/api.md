@@ -105,7 +105,7 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
-| `GET /api/health` | Public | Is the database reachable and current? 503 if not |
+| `GET /api/health` | Public | Is there a database, reachable and current? 503 if not |
 | `GET /api/search?q=&country=&limit=` | Public, 120 per minute | `InstrumentRef[]` |
 | `GET /api/companies/[id]/measures`, `GET /api/companies/[id]/questions` | Session, 60 per minute | What a reason can be built on, and questions the figures raise. The whole company is never sent |
 

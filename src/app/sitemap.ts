@@ -1,9 +1,8 @@
 import type { MetadataRoute } from 'next';
+import { PUBLIC_PAGES } from '@/lib/public-pages';
 import { siteUrl } from '@/lib/site-url';
-
-const PATHS = ['/', '/companies', '/pricing', '/methodology', '/corrections', '/legal/terms', '/legal/privacy', '/legal/disclaimer', '/legal/data-sources', '/legal/grievance'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = siteUrl();
-  return PATHS.map((path) => ({ url: `${base}${path}` }));
+  return PUBLIC_PAGES.map((path) => ({ url: `${base}${path}` }));
 }

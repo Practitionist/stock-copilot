@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { appDatabaseUrl } from '@/lib/database-url';
+import { appDatabaseUrl, withoutDatabase } from '@/lib/database-url';
 import { siteUrl } from '@/lib/site-url';
 import { missingStorage } from '@/lib/storage-settings';
 
@@ -8,11 +8,14 @@ const blank = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefi
 const optional = z.preprocess(blank, z.string().trim().optional());
 const flag = z.preprocess(blank, z.enum(['true', 'false']).default('false')).transform((v) => v === 'true');
 
+/** Required. Only a preview without a database may leave it out: nobody can sign in there and nothing is saved, so it is never used. */
+const neededForData = (min: number) => z.preprocess((v) => blank(v) ?? (withoutDatabase() ? '' : undefined), z.string().refine((v) => v.length >= min || withoutDatabase(), `needs at least ${min} characters`));
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /** Or one of the names Vercel's Neon or Supabase integration sets. See src/lib/database-url.ts. */
-  DATABASE_URL: z.preprocess(blank, z.string().min(1)),
-  BETTER_AUTH_SECRET: z.preprocess(blank, z.string().min(32)),
+  DATABASE_URL: neededForData(1),
+  BETTER_AUTH_SECRET: neededForData(32),
   NEXT_PUBLIC_APP_URL: z.preprocess(blank, z.url().default('http://localhost:3000')),
   GOOGLE_CLIENT_ID: optional, GOOGLE_CLIENT_SECRET: optional,
   AUTH_EMAIL_ENABLED: flag, RESEND_API_KEY: optional, RESEND_FROM_EMAIL: optional,

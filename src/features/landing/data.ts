@@ -6,6 +6,7 @@ import { blockOfChange } from '@/features/boards/changes';
 import { factFrom } from '@/features/company/figures';
 import { shortName } from '@/features/company/name';
 import { toInstrument } from '@/features/company/queries';
+import { withoutDatabase } from '@/lib/database-url';
 import { db } from '@/server/db';
 import type { ScenarioYear } from '@/server/finance/scenario';
 import { log } from '@/server/lib/log';
@@ -74,8 +75,9 @@ const load = unstable_cache(async (): Promise<LandingData> => {
 }, ['landing-v7'], { revalidate: 3600 });
 
 const WAIT_MS = 5000;
-/** Null when the database is down, empty or slow. The page has a version without figures for that. */
+/** Null when the database is missing, down, empty or slow. The page has a version without figures for that. */
 export async function landingData(): Promise<LandingData | null> {
+  if (withoutDatabase()) return null;
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([load(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Timed out')), WAIT_MS); })]);

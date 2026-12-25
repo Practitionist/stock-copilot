@@ -1,7 +1,7 @@
 name: Preview
 
 # Uses each live Vercel preview like a person would, as soon as Vercel says it is ready. Local tests cannot see a preview
-# whose database or address is wrong; this can.
+# whose database or address is wrong; this can. A preview that has no database yet passes with a warning that says what was not tested.
 on:
   deployment_status:
 

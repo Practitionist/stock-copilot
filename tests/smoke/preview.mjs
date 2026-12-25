@@ -14,6 +14,20 @@ const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 const pass = secret && protocol === 'https:' && hostname.endsWith('.vercel.app') ? { 'x-vercel-protection-bypass': secret } : {};
 const jar = new Map();
 
+const NOT_CONNECTED = 'connected to its database yet';
+/** A preview may be built before it has a database. Then its public pages must open and everything else must say why it does not. */
+async function withoutDatabase() {
+  console.log('This preview has NO DATABASE. Checking its public pages, and that everything else says so.');
+  for (const path of ['/', '/pricing', '/methodology', '/legal/terms']) if (!(await hit(path)).includes(NOT_CONNECTED)) throw new Error(`${path} does not say that there is no database`);
+  for (const path of ['/companies', '/companies/NASDAQ/AAPL', '/screener', '/s/any', '/login', '/signup']) if (!(await hit(path, { want: 503 })).includes(NOT_CONNECTED)) throw new Error(`${path} does not say why it is closed`);
+  await hit('/start', { method: 'POST', body: {}, want: 503 });
+  for (const [path, options] of [['/api/search?q=apple', {}], ['/api/auth/sign-up/email', { method: 'POST', body: { name: 'Smoke Test', email: 'smoke@example.test', password: 'not-a-password' } }]]) {
+    if (JSON.parse(await hit(path, { ...options, want: 503 })).error?.code !== 'UNAVAILABLE') throw new Error(`${path} does not give the usual error`);
+  }
+  if (jar.size) throw new Error('The site kept something it cannot save');
+  console.log(`${process.env.GITHUB_ACTIONS ? '::warning title=No database::' : ''}Only the public pages of this preview work. No database is connected, so companies, search, sign-up and saving were NOT tested. Connect one and deploy again.`);
+}
+
 async function hit(path, { method = 'GET', body, want = 200 } = {}) {
   const res = await fetch(origin + path, {
     method, redirect: 'manual', signal: AbortSignal.timeout(30_000),
@@ -26,18 +40,21 @@ async function hit(path, { method = 'GET', body, want = 200 } = {}) {
   return text;
 }
 
+let connected = true;
 const deadline = Date.now() + (commit ? 10 * 60_000 : 0);
 for (;;) {
   const health = await fetch(`${origin}/api/health`, { headers: pass, redirect: 'manual', signal: AbortSignal.timeout(20_000) }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) })).catch(() => ({ status: 0 }));
   if ([302, 307, 401, 403].includes(health.status)) throw new Error('Vercel keeps this preview private. Create a bypass secret in the project\'s Deployment Protection settings and save it in this repository as VERCEL_AUTOMATION_BYPASS_SECRET.');
   if ((!commit || (health.commit && commit.startsWith(health.commit)))) {
-    if (health.ok && !health.preview && hostname !== 'localhost') throw new Error('This is not a preview. Refusing to create accounts on it.');
+    if ((health.ok || health.database === 'not_set') && !health.preview && hostname !== 'localhost') throw new Error('This is not a preview. Refusing to create accounts on it.');
     if (health.ok) break;
+    if (health.database === 'not_set') { connected = false; break; }
     throw new Error(`The site is up but not working: database ${health.database ?? 'unknown'}`);
   }
   if (Date.now() > deadline) throw new Error('The build for this commit did not appear in 10 minutes. Check the build log on Vercel.');
   await new Promise((r) => setTimeout(r, 15_000));
 }
+if (!connected) { await withoutDatabase(); process.exit(0); }
 console.log('ok  healthy');
 
 for (const path of ['/', '/companies', '/companies/NASDAQ/AAPL', '/pricing', '/methodology', '/login', '/signup']) await hit(path);

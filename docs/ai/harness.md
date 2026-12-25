@@ -53,6 +53,8 @@ Quick answers and deep memos both run inside the request that asked for them. **
 
 The second net matters: on oblique questions such as "has it got legs?" the rules catch well under half. Without AI only the first net is there. A plan shows no note; the report made from it does.
 
+**When the checker changes,** change the page that tells users what it does: `src/app/(public)/methodology/answers`.
+
 ## Evidence ledger
 
 Each run has one ledger. When a tool returns something, the ledger gives it an id: `f1` for a fact, `p1` for a passage. The model may cite only these.

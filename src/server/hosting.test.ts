@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { previewDatabaseUrl, withoutAddress } from '../../scripts/preview-database.mjs';
 import { buildSteps } from '../../scripts/vercel-build.mjs';
+import { withoutDatabase } from '@/lib/database-url';
 import { missingStorage } from '@/lib/storage-settings';
 
 const POSTGRES_URL_NON_POOLING = 'postgresql://u.projectref:p%40ss@db.example.test:5432/db?sslmode=require';
@@ -38,6 +39,17 @@ describe('the build on Vercel', () => {
     assert.equal(config.buildCommand, 'node scripts/vercel-build.mjs');
     assert.ok(buildSteps(PREVIEW).flat().includes('scripts/preview-database.mjs'));
     for (const VERCEL_ENV of ['production', 'development', 'staging', undefined]) assert.deepEqual(buildSteps({ ...PREVIEW, VERCEL_ENV }), [['npm', 'run', 'build']]);
+  });
+  it('leaves the database out only for a preview that was given no address under any name', () => {
+    const none = { VERCEL: '1', VERCEL_ENV: 'preview', DATABASE_URL: ' ' };
+    assert.deepEqual(buildSteps(none), [['npm', 'run', 'build']]);
+    for (const name of ['DATABASE_URL', 'DATABASE_URL_UNPOOLED', 'DIRECT_URL', 'POSTGRES_URL', 'POSTGRES_PRISMA_URL', 'POSTGRES_URL_NON_POOLING']) assert.equal(buildSteps({ ...none, [name]: 'postgresql://u:p@db.example.test/db' }).length, 3, name);
+  });
+  it('never builds a production site without a database', () => {
+    const { status, stderr } = spawnSync(process.execPath, ['scripts/vercel-build.mjs'], { env: { PATH: '', NODE_ENV: 'test', VERCEL: '1', VERCEL_ENV: 'production' }, encoding: 'utf8' });
+    assert.equal(status, 1);
+    assert.match(stderr, /No database address is set/);
+    assert.deepEqual([withoutDatabase({}, false), withoutDatabase({}, true)], [false, true]);
   });
   it('stops before any database is touched when only some storage settings are there, and names the missing ones only', () => {
     const some = { STORAGE_ENDPOINT: 'https://files.example.test', STORAGE_BUCKET: 'reports', STORAGE_REGION: ' ', STORAGE_ACCESS_KEY_ID: 'an-id' };

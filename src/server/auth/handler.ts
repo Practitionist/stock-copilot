@@ -1,4 +1,5 @@
 import 'server-only';
+import { NO_DATABASE, withoutDatabase } from '@/lib/database-url';
 import { waitText } from '@/lib/wait-text';
 import { emailEnabled } from '@/server/email';
 import { accountLimits, getAuth, startedLimits } from './auth';
@@ -8,6 +9,7 @@ const refuse = (status: number, code: string, message: string, headers: Record<s
   Response.json({ code, message, error: { code, message } }, { status, headers: { 'cache-control': 'no-store', ...headers } });
 
 export async function handleAuth(request: Request): Promise<Response> {
+  if (withoutDatabase()) return refuse(503, 'UNAVAILABLE', `${NO_DATABASE}, so nobody can sign in here.`);
   const path = new URL(request.url).pathname.replace(/\/{2,}/g, '/').replace(/^\/api\/auth/, '').replace(/\/+$/, '');
   // Staff actions exist only under /api/admin, where each one is checked and audited.
   if (path === '/admin' || path.startsWith('/admin/')) return refuse(404, 'NOT_FOUND', 'Not found.');

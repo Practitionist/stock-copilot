@@ -13,6 +13,7 @@
     "test": "node --conditions=react-server --import tsx --test --test-concurrency=4 \"src/**/*.test.ts\" \"evals/**/*.test.ts\"",
     "test:integration": "NODE_ENV=test node --conditions=react-server --import tsx --test --test-concurrency=1 \"tests/integration/**/*.test.ts\"",
     "test:e2e": "playwright test --trace off",
+    "test:no-database": "playwright test --trace off -c playwright.no-database.config.ts",
     "eval": "node --conditions=react-server --import tsx evals/run.ts",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "node --conditions=react-server --import tsx scripts/seed.ts"

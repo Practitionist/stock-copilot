@@ -1,8 +1,9 @@
 import 'server-only';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@/generated/prisma/client';
-import { connectionSettings } from '@/lib/database-url';
+import { connectionSettings, NO_DATABASE, withoutDatabase } from '@/lib/database-url';
 import { env } from './env';
+import { AppError } from './lib/errors';
 
 const holder = globalThis as unknown as { __db?: PrismaClient };
 
@@ -15,7 +16,10 @@ const holder = globalThis as unknown as { __db?: PrismaClient };
  * after which Neon's free database sleeps and cuts what is open, so a copy that wakes with it never uses a dead connection.
  * Waking takes Neon a moment: up to 15 seconds is a slow page, longer is an error.
  */
-const create = () => new PrismaClient({ adapter: new PrismaPg({ ...connectionSettings(env().DATABASE_URL), max: 5, idleTimeoutMillis: 60_000, connectionTimeoutMillis: 15_000 }) });
+const create = () => {
+  if (withoutDatabase()) throw new AppError('UNAVAILABLE', `${NO_DATABASE}.`);
+  return new PrismaClient({ adapter: new PrismaPg({ ...connectionSettings(env().DATABASE_URL), max: 5, idleTimeoutMillis: 60_000, connectionTimeoutMillis: 15_000 }) });
+};
 
 /** There is no in-memory fallback: if the database is down, requests fail with UNAVAILABLE. */
 export const db: PrismaClient = new Proxy({} as PrismaClient, {

@@ -1,9 +1,11 @@
 import { ArrowUp } from 'lucide-react';
+import { withoutDatabase } from '@/lib/database-url';
 import { cn } from '@/lib/utils';
 import { QUESTION_MAX } from './questions';
 
 /** A plain form, so it works before any script. /start keeps the question and sends a new visitor through sign-up. */
 export function AskForm({ id, className, label = 'Ask your own question', placeholder = 'For example: how much debt does Wipro have?' }: { id: string; className?: string; label?: string; placeholder?: string }) {
+  if (withoutDatabase()) return <p className={className}>You can ask here once this test site is connected to its database.</p>;
   return (
     <form action="/start" method="post" className={className}>
       <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">{label}</label>
