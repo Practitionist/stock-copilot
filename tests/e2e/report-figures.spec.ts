@@ -25,7 +25,7 @@ async function uploadReport(page: Page, pdf: Uint8Array): Promise<void> {
   await expect(page).toHaveURL(/\/figures$/);
 }
 
-test('upload a report, compare it with the page, correct it, confirm it, and see it on a board', async ({ page, context }) => {
+test('upload a report, compare it with the page, correct it, confirm it, and see it on a board', async ({ page, context, isMobile }) => {
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
@@ -44,6 +44,8 @@ test('upload a report, compare it with the page, correct it, confirm it, and see
   const picture = page.getByRole('img', { name: /Page 4\. Marked: Revenue, 3,25,535 and 2,79,164/ });
   await expect(picture).toBeVisible();
   await expect(page.locator('[data-mark]')).toHaveCount(3);
+  // On a phone the figures and their name do not fit side by side, so the name waits at the edge.
+  if (isMobile) await expect(page.locator('[data-name]')).toHaveText(/Revenue from operations/); else await expect(page.locator('[data-name]')).toHaveCount(0);
   // The marked place holds ink: the page was drawn, and the mark is on the figure.
   await expect.poll(() => picture.evaluate((c: HTMLCanvasElement) => {
     const mark = c.parentElement!.querySelector<HTMLElement>('[data-mark]:last-of-type')!, k = c.width / c.clientWidth;

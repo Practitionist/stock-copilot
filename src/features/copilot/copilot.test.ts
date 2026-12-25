@@ -174,7 +174,8 @@ test('starting a plan marks it, asks nothing new, and gives it back when it coul
 });
 
 test('our own notes stand apart from what is missing', () => {
-  const stored = { ...message, answer: { ...message.answer, gaps: [WHAT_IF_NOTE, LENDER_NOTE, 'Not in the sources we have: capex.'] } };
-  assert.deepEqual(splitGaps(stored), { reframeNote: null, reason: null, notes: [WHAT_IF_NOTE, LENDER_NOTE], gaps: ['Not in the sources we have: capex.'] });
-  assert.match(answerToText(stored), /Borrowings are\.\n\nWhat we could not find\n- Not in the sources we have: capex\./);
+  const MERGED = 'HDFC Bank: not like for like: a merger.';
+  const stored = { ...message, answer: { ...message.answer, gaps: [WHAT_IF_NOTE, LENDER_NOTE, MERGED, 'Not in the sources we have: capex.'] } };
+  assert.deepEqual(splitGaps(stored), { reframeNote: null, reason: null, notes: [WHAT_IF_NOTE, LENDER_NOTE, MERGED], gaps: ['Not in the sources we have: capex.'] });
+  assert.match(answerToText(stored), /Borrowings are\.\nHDFC Bank: not like for like: a merger\.\n\nWhat we could not find\n- Not in the sources we have: capex\./);
 });

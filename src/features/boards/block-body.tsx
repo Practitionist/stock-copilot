@@ -132,13 +132,18 @@ export interface BlockBodyProps {
   /** Of the block's own heading, written by the frame around this. */
   headingLevel?: 2 | 3;
 }
+/** Said in the block itself, however many blocks say it: a figure that misleads is read where it stands. */
+function Cautions({ texts }: { texts: readonly string[] | undefined }) {
+  if (!texts?.length) return null;
+  return <ul className="mt-3 max-w-prose space-y-1 border-l-4 border-warn pl-3 text-sm">{texts.map((t) => { const at = t.indexOf(': ') + 1; return <li key={t}><strong>{t.slice(0, at)}</strong>{t.slice(at)}</li>; })}</ul>;
+}
 /** What is inside a block, or the reason there is nothing. */
 export function BlockBody({ block, board, without = [], onScenario, shared, headingLevel = 3 }: BlockBodyProps) {
   const notes = without === 'all' ? [] : block.notes.filter((n) => !without.includes(n));
   // A what-if says its own notes, next to its assumptions.
   if (block.type === 'scenario') {
     const save = onScenario && (async (request: ScenarioRequest) => { if (!(await onScenario(request))) throw new RequestError('NOT_SAVED', 'This was not saved. The line at the top of the board says why.', 0); });
-    return <Scenario block={block} onChange={save} hideHeading headingLevel={headingLevel} shared={shared} />;
+    return <><Scenario block={block} onChange={save} hideHeading headingLevel={headingLevel} shared={shared} /><Cautions texts={block.cautions} /></>;
   }
   return (
     <>
@@ -148,6 +153,7 @@ export function BlockBody({ block, board, without = [], onScenario, shared, head
           <p className="mt-1 max-w-prose text-sm text-ink-soft">{block.reason ?? 'There is nothing to show here.'}</p>
         </div>
       ) : body(block, board, namesOn(board))}
+      <Cautions texts={block.data === null ? undefined : block.cautions} />
       {notes.length ? <ul className="mt-3 max-w-prose space-y-1 text-[13px] text-ink-soft">{notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
     </>
   );

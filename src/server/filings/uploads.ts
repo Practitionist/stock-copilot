@@ -2,14 +2,15 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import type { FilingSummary } from '@/contracts';
 import { Prisma } from '@/generated/prisma/client';
+import { MAX_UPLOAD_BYTES } from '@/lib/upload-limit';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
-import { spendTransfer } from '@/server/lib/rate-limit';
+import { spendPart, spendTransfer } from '@/server/lib/rate-limit';
 import { removeSourceQuotes } from '@/server/privacy/deleted-source';
 import { cleanText } from './html';
 import { toFilingSummary } from './list';
 import { pdfToChunks } from './pdf';
-import { incomingFolder, MAX_UPLOAD_BYTES, uploadMode } from './upload-mode';
+import { incomingFolder, uploadMode } from './upload-mode';
 import { documentStorage } from './storage';
 
 const MAX_DOCUMENTS = 100;
@@ -84,4 +85,15 @@ export async function readUpload(userId: string, filingId: string): Promise<{ ti
   const bytes = filing?.storageKey ? await documentStorage().get(filing.storageKey) : null;
   if (!filing || !bytes) throw new AppError('NOT_FOUND', 'We could not find that document.');
   return { title: filing.title, bytes };
+}
+
+/** One part of a person's own file, for showing a page without sending all of it. Null when the file has no such part. */
+export async function readUploadPart(userId: string, filingId: string, from: number, last: number): Promise<{ bytes: Uint8Array; size: number } | null> {
+  const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId }, select: { storageKey: true, byteSize: true } });
+  if (!filing?.storageKey || !filing.byteSize) throw new AppError('NOT_FOUND', 'We could not find that document.');
+  if (from > last || from >= filing.byteSize) return null;
+  const to = Math.min(last + 1, filing.byteSize);
+  const bytes = await documentStorage().getPart(filing.storageKey, from, to, (sent) => spendPart(userId, sent));
+  if (!bytes) throw new AppError('NOT_FOUND', 'We could not find that document.');
+  return { bytes, size: filing.byteSize };
 }

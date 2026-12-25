@@ -7,6 +7,7 @@ import { screenQuerySchema } from '@/contracts';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
 import { loadCompany, marketService } from '@/server/market';
+import { keptMarket } from '@/server/market/kept';
 import { ingestMarketData } from '@/server/market/ingest';
 import { resolveProvider } from '@/server/market/providers/router';
 import { setSecFetcher } from '@/server/market/providers/sec/client';
@@ -76,6 +77,15 @@ describe('Indian companies from their US annual reports', () => {
     assert.deepEqual([await at('gross_npa'), await at('casa')], [1.31, 34.75]); // the report states 1.3 percent
     for (const key of ['nim', 'net_npa', 'capital_adequacy']) assert.deepEqual([(await annual('NSE:HDFCBANK', key)).value, (await annual('NSE:HDFCBANK', key)).status], [null, 'INSUFFICIENT_DATA']);
     assert.ok((await marketService.getMetrics('NSE:HDFCBANK', ['roce'])).every((m) => m.status === 'NOT_APPLICABLE'));
+  });
+  it('say beside the growth of HDFC Bank that it merged, wherever it is read from', async () => {
+    const growth = await keptMarket.getMetrics('NSE:HDFCBANK', ['revenue_growth_yoy', 'net_margin'], { periodType: 'ANNUAL' });
+    const said = growth.filter((m) => m.caution).map((m) => `${m.key} ${m.periodEnd.slice(0, 4)}`).sort();
+    assert.deepEqual(said, ['revenue_growth_yoy 2024', 'revenue_growth_yoy 2025']);
+    assert.match(growth.find((m) => m.caution)!.caution!, /the merger with HDFC Ltd in July 2023/);
+    const [shared] = await keptMarket.getHistory(['NSE:HDFCBANK'], ['revenue_cagr_3y'], ['ANNUAL']);
+    assert.ok(shared.points.find((m) => m.periodEnd.startsWith('2025'))!.caution);
+    assert.ok((await keptMarket.getMetrics('NSE:WIPRO', ['revenue_growth_yoy'])).every((m) => !m.caution));
   });
   it('carry the currency of the accounts, which for Infosys is not the share’s', async () => {
     const [infosys, wipro, margin] = [await annual('NSE:INFY', 'revenue'), await annual('NSE:WIPRO', 'revenue'), await annual('NSE:INFY', 'operating_margin')];

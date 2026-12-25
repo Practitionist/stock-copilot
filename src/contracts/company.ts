@@ -1,11 +1,11 @@
 import type { Provenance } from './common.ts';
-import type { MetricDefinition } from './metrics.ts';
+import type { LineItem, MetricDefinition } from './metrics.ts';
 
 export interface InstrumentRef { id: string; exchange: string; symbol: string; name: string; country: 'IN' | 'US'; currency: 'INR' | 'USD'; entityType: 'GENERAL' | 'BANK' | 'NBFC' | 'INSURER'; sector: string | null; coverage: boolean }
 
 /** Null value ALWAYS comes with a reason; the UI shows "Not available" plus that reason. */
 /** `currency`: the accounts' own currency for amounts, null for every other unit. It can differ from the share's (Infosys reports in USD), so always format with this one. */
-export interface MetricPoint { key: string; periodType: 'ANNUAL' | 'QUARTER'; periodEnd: string; value: number | null; currency: string | null; status: 'OK' | 'INSUFFICIENT_DATA' | 'NOT_APPLICABLE'; reason: string | null; formulaVersion: string; provenance: Provenance | null }
+export interface MetricPoint { key: string; periodType: 'ANNUAL' | 'QUARTER'; periodEnd: string; value: number | null; currency: string | null; status: 'OK' | 'INSUFFICIENT_DATA' | 'NOT_APPLICABLE'; reason: string | null; formulaVersion: string; provenance: Provenance | null; /** Why it cannot be compared with the years before it, in plain words: a merger, a restatement, or a jump to look into. */ caution?: string; /** Every break known in the years of its lines, for a comparison over more of them. */ breaks?: { end: string; text: string; items: LineItem[] | null; partYear: boolean }[] }
 export interface MetricSeries { definition: MetricDefinition; latest: MetricPoint | null; history: MetricPoint[] }
 export interface Quote { price: number; currency: string; changePct: number | null; priceType: 'EOD' | 'DELAYED'; provenance: Provenance }
 export interface RedFlag { id: string; severity: 'INFO' | 'WATCH' | 'SERIOUS'; title: string; explanation: string; metricKeys: string[]; periodEnd: string }

@@ -2,16 +2,16 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { FilingSummary } from '@/contracts';
+import { MAX_UPLOAD_BYTES, TOO_LARGE } from '@/lib/upload-limit';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
 import { assertTransferLeft, spendTransfer } from '@/server/lib/rate-limit';
 import { toFilingSummary } from './list';
 import { documentStorage, FileTooLargeError } from './storage';
-import { incomingFolder, MAX_UPLOAD_BYTES, uploadMode } from './upload-mode';
+import { incomingFolder, uploadMode } from './upload-mode';
 import { assertKnownCompany, assertRoomForUpload, ingestUpload } from './uploads';
 
-const TOO_LARGE = 'This file is larger than 20 MB. Please upload a smaller PDF.';
 const notFound = () => new AppError('NOT_FOUND', 'We could not find that upload. Please send the file again.');
 
 /** Only the exact shape we hand out, inside the caller's own folder. No other key, however it is written, gets through. */

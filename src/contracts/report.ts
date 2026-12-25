@@ -23,7 +23,7 @@ export interface ReadTable {
 export interface LineSource { rowId: string; sign: 1 | -1 }
 export type MappedBy = 'RULES' | 'AI' | 'PERSON';
 export interface LineMapping { item: LineItem; sources: LineSource[]; by: MappedBy }
-export interface ReadReport { entityType: EntityKind; tables: ReadTable[]; mapping: Record<ReportBasis, LineMapping[]>; notes: string[] }
+export interface ReadReport { entityType: EntityKind; tables: ReadTable[]; mapping: Record<ReportBasis, LineMapping[]>; notes: string[]; /** The number printed on a page, by its place in the file: "221", or "366-367" for a sheet with two. Only where it can be read. */ printed?: Record<string, string> }
 
 export const UNIT_FACTORS = { rupees: 1, thousand: 1e3, lakh: 1e5, million: 1e6, crore: 1e7, billion: 1e9 } as const;
 export type UnitName = keyof typeof UNIT_FACTORS;
@@ -58,6 +58,7 @@ export interface ReportFiguresView {
   status: ReportStatus; error: string | null; revision: number; /** The revision in use on boards. */ inUse: number | null;
   entityType: EntityKind; notes: string[]; accounts: ReportBasisView[];
   tables: { id: string; kind: ReportStatement; basis: ReportBasis; title: string; pages: number[]; unit: ReadUnit | null; unitName: UnitName | null }[];
+  /** The number printed on a page, by its place in the file. Empty when it cannot be read. */ printed: Record<string, string>;
   /** Printed rows that are not used for anything. */
   spare: { rowId: string; basis: ReportBasis; kind: ReportStatement; label: string; texts: (string | null)[]; places: Place[] }[];
   edits: ReportEdits;
