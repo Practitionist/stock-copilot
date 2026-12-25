@@ -2,6 +2,7 @@
  * Runs in a Vercel preview build, after the database is ready (scripts/preview-database.mjs). Safe to repeat.
  *   1. Makes the file bucket named in STORAGE_BUCKET, if it is not there. A bucket made this way is private.
  *   2. With DEMO_PASSWORD set, makes the demo accounts of src/server/auth/demo.ts, or gives them that password again.
+ *      Without it, takes them out of use.
  */
 import { randomUUID } from 'node:crypto';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
@@ -10,6 +11,7 @@ import { adjustAllowance } from '@/server/admin/customers';
 import { getAuth } from '@/server/auth/auth';
 import { DEMO_ACCOUNTS } from '@/server/auth/demo';
 import { db } from '@/server/db';
+import { eraseUnasked } from '@/server/privacy';
 import { signedHeaders } from '@/server/filings/s3-sign';
 
 /** Amazon makes a bucket in its oldest region unless told otherwise, and refuses to be told that one. Other stores have no regions to name. */
@@ -29,14 +31,20 @@ export async function makeBucket(vars: object = process.env) {
   console.log('File storage: made a private bucket.');
 }
 
+/** The answers this script gives each account it makes. Nobody else can write a key like this, so it also says who made the account. */
+const EXTRAS = [['QUICK', 300], ['DEEP', 10]] as const, extraKey = (unit: string, userId: string) => `demo-${unit}-${userId}`;
+const isOurs = async (userId: string) => (await db.creditGrant.count({ where: { userId, idempotencyKey: { in: EXTRAS.map(([unit]) => `admin:${extraKey(unit, userId)}`) } } })) > 0;
+
 /**
+ * An account that someone else opened with one of these addresses is deleted with all it holds, and a new one is made.
  * Whoever holds the address before we make it a demo account, or knows an older password, must not stay signed in. When
  * nothing changed the sessions are left alone, so a new build does not sign out the people who are looking around.
  */
 export async function makeAccounts(password: string) {
   for (const { email, name, role } of DEMO_ACCOUNTS) {
     const find = () => db.user.findUnique({ where: { email }, select: { id: true, role: true, emailVerified: true, accounts: { where: { providerId: 'credential' }, select: { id: true, password: true } } } });
-    const before = await find();
+    let before = await find();
+    if (before && !(await isOurs(before.id))) { await eraseUnasked({ id: before.id, email }); before = null; }
     if (!before) await getAuth().api.signUpEmail({ body: { email, name, password, consents: { terms: true, ai: true } } as { email: string; name: string; password: string } });
     const user = before ?? await find();
     if (!user) throw new Error('A demo account could not be made.');
@@ -49,15 +57,26 @@ export async function makeAccounts(password: string) {
       ...(hash ? [credential ? db.account.update({ where: { id: credential.id }, data: { password: hash } }) : db.account.create({ data: { id: randomUUID(), accountId: user.id, providerId: 'credential', userId: user.id, password: hash } })] : []),
       ...(unchanged ? [] : [db.session.deleteMany({ where: { userId: user.id } })]),
     ]);
-    for (const [unit, delta] of [['QUICK', 300], ['DEEP', 10]] as const) await adjustAllowance(user.id, user.id, { unit, delta, reason: 'Demo account on a test site', idempotencyKey: `demo-${unit}-${user.id}` });
+    for (const [unit, delta] of EXTRAS) await adjustAllowance(user.id, user.id, { unit, delta, reason: 'Demo account on a test site', idempotencyKey: extraKey(unit, user.id) });
   }
   console.log(`Demo accounts: ${DEMO_ACCOUNTS.length} ready.`);
+}
+
+/** Nobody can sign in to them any more, and they are staff no more. What they hold stays, for when the demo is switched on again. */
+export async function retireAccounts() {
+  const found = await db.user.findMany({ where: { email: { in: DEMO_ACCOUNTS.map((a) => a.email) } }, select: { id: true } }), userId = { in: found.map((u) => u.id) };
+  if (found.length) await db.$transaction([
+    db.account.deleteMany({ where: { userId } }), db.twoFactor.deleteMany({ where: { userId } }),
+    db.user.updateMany({ where: { id: userId }, data: { role: 'investor', twoFactorEnabled: false } }),
+    db.session.deleteMany({ where: { userId } }),
+  ]);
+  console.log(`Demo accounts: DEMO_PASSWORD is not set. ${found.length ? `${found.length} taken out of use.` : 'There are none.'}`);
 }
 
 async function main() {
   if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'preview') throw new Error('This script only runs in a Vercel preview build.');
   await makeBucket();
   const password = process.env.DEMO_PASSWORD?.trim();
-  if (password) await makeAccounts(password); else console.log('Demo accounts: DEMO_PASSWORD is not set.');
+  await (password ? makeAccounts(password) : retireAccounts());
 }
 if (process.argv[1]?.endsWith('preview-demo.ts')) main().then(() => db.$disconnect()).catch(async (e) => { console.error(`Preview extras failed: ${e instanceof Error ? e.message : 'unknown'}`); await db.$disconnect(); process.exitCode = 1; });

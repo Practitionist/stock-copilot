@@ -187,6 +187,11 @@ describe('quick answers', () => {
       assert.equal(r.validation.repaired, true);
       assert.match(texts(r).at(-1)!.text, /debt to equity was 0\.62/);
     });
+    it('does not say beside a figure of a year that there is none', async () => {
+      const r = await start([{ tools: [{ name: 'resolveCompany', input: { query: 'Example' } }] }, { json: answer([], { headline: '', headlineCitationIds: [], gaps: ['ROCE for Example Industries for FY2023 is not in the sources.'] }) }], { question: 'What was the ROCE of Example Industries in FY2023?' }).result;
+      assert.match(JSON.stringify(r.answer.sections), /ROCE was 25\.2% in the year to 31 March 2023/);
+      assert.doesNotMatch(r.answer.gaps.join(), /not for 2023|Not in the sources/);
+    });
     it('says it among the plain figures too', async () => {
       const r = await start([{ tools: [{ name: 'resolveCompany', input: { query: 'Example' } }] }, { json: answer([], { headline: '', headlineCitationIds: [], gaps: ['Gross bad loans for Example Bank is not in the sources.'] }) }], { question: 'What are the ROCE of Example Industries and the gross NPA of Example Bank?', named: [EXAMPLE, BANK] }).result;
       const hits = texts(r).filter((b) => /2\.1%/.test(b.text));

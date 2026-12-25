@@ -5,7 +5,7 @@ import { checkText, HEADLINE, type EvidenceIndex } from './answer.ts';
 import { companyFinder } from './binding.ts';
 import type { Fact } from './factsheet.ts';
 import { extractNumbers, matchesFact, normaliseText } from './grounding.ts';
-import { isAt, notesIn, SAYS_MISSING, saysTheSame, spanOf } from './missing.ts';
+import { clausesOf, gives, isIt, notesIn, SAYS_MISSING, saysTheSame } from './missing.ts';
 import { sentencesOf } from './sentences.ts';
 import { findTerms } from './terms.ts';
 
@@ -36,34 +36,31 @@ export function sayFacts(facts: readonly Fact[], { measures, years }: { measures
   return said.length ? { text: said.map((s) => s.text).join(' '), citationIds: [...new Set(said.flatMap((s) => s.facts.map((f) => f.id)))] } : null;
 }
 
-/** The cited facts that a refused sentence gives a figure of, or says are missing. */
-function meant(sentence: string, cited: readonly Fact[], evidence?: EvidenceIndex): Fact[] {
-  const numbers = extractNumbers(normaliseText(sentence)).filter((n) => n.context === 'value').map((n) => ({ ...n, claimedSign: 0 as const }));
-  const stated = cited.filter((f) => f.value !== null && numbers.some((n) => matchesFact(n, f)));
-  if (!SAYS_MISSING.test(sentence)) return stated;
-  const keys = findTerms(sentence).map((t) => t.keys), about = (f: Fact) => f.metricKeys?.length === 1 && keys.some((k) => k.has(f.metricKeys![0])), { type, ends } = spanOf(sentence), then = (f: Fact) => !ends.length || ends.some((e) => isAt(f, type, e)), empty = cited.filter((f) => f.value === null && about(f) && then(f));
-  if (empty.length || !evidence) return [...stated, ...empty];
+/** The facts behind a refused sentence: what it gives a figure of, under whatever name, and what it says is missing. */
+function meant(sentence: string, cited: readonly Fact[], evidence: EvidenceIndex, find: Finder): Fact[] {
+  const numbers = valuesIn(sentence), stated = cited.filter((f) => f.value !== null && numbers.some((n) => matchesFact({ ...n, claimedSign: 0 }, f)));
+  const owners = new Set(cited.flatMap((f) => f.company?.id ?? [])), lost = clausesOf(sentence, find).filter((c) => c.missing), empty = cited.filter((f) => f.value === null && lost.some((c) => isIt(c, f)));
   // Not cited, but looked up: whatever we know of it is said, also when we do have the figure.
-  const named = new Set(companyFinder(evidence.companies?.values() ?? [])(sentence).map((c) => c.id)), ids = named.size ? named : new Set(cited.flatMap((f) => f.company?.id ?? []));
-  const exact = keys.filter((k) => [...k].filter((x) => !x.startsWith('x:')).length === 1);
-  return [...stated, ...[...evidence.facts.values()].filter((f) => f.company && ids.has(f.company.id) && f.metricKeys?.length === 1 && exact.some((k) => k.has(f.metricKeys![0])) && then(f))];
+  return [...stated, ...(empty.length ? empty : [...evidence.facts.values()].filter((f) => f.company && lost.some((c) => c.key && isIt(c, f) && (c.who.length > 0 || owners.has(f.company!.id)))))];
 }
+const valuesIn = (text: string) => extractNumbers(normaliseText(text)).filter((n) => n.context === 'value');
+type Finder = ReturnType<typeof companyFinder>;
 
 /** Says that something is missing and gives no figure, so nothing else is lost with it. */
-const onlyMissing = (s: string) => SAYS_MISSING.test(s) && findTerms(s).length > 0 && !extractNumbers(normaliseText(s)).some((n) => n.context === 'value' && !/^\d{1,2}$/.test(n.digits));
+const onlyMissing = (s: string) => SAYS_MISSING.test(s) && findTerms(s).length > 0 && !valuesIn(s).some((n) => !/^\d{1,2}$/.test(n.digits));
 type Said = { text: string; citationIds: string[] };
 /** The block with its good sentences kept and the figures of the others said by our code. Null when nothing can be kept. */
-function settleText(block: Said, title: string | undefined, evidence: EvidenceIndex, limits: { measures: number; years: number }, note: (sentence: string) => void): Said | null {
+function settleText(block: Said, title: string | undefined, evidence: EvidenceIndex, limits: { measures: number; years: number }, find: Finder, note: (sentence: string) => void): Said | null {
   const passes = (b: Said) => !checkText({ where: '', ...b, requireCitation: true, title }, evidence).length;
   const cited = block.citationIds.flatMap((id) => evidence.facts.get(id) ?? []);
   const sentences = sentencesOf(block.text), good = sentences.filter((s) => passes({ text: `${s}.`, citationIds: block.citationIds }));
   // What is missing is never lost with the sentence that said so. Whether it is true is seen when the notes are cleaned.
   for (const s of sentences) if (!good.includes(s)) note(s);
-  const kept = good.map((s) => `${s}.`).join(' '), has = (f: Fact) => meant(kept, [f]).length > 0;
-  const rest = [...new Set(sentences.filter((s) => !good.includes(s)).flatMap((s) => meant(s, cited, evidence)))].filter((f) => !has(f));
+  const kept = good.map((s) => `${s}.`).join(' ');
+  const rest = [...new Set(sentences.filter((s) => !good.includes(s)).flatMap((s) => meant(s, cited, evidence, find)))].filter((f) => !gives(kept, f, find));
   const ours = sayFacts(rest, limits, evidence.facts.values());
   if (!ours) return kept && good.length < sentences.length && sentences.every((s) => good.includes(s) || onlyMissing(s)) ? { text: kept, citationIds: block.citationIds } : null;
-  const both = { text: [kept, ours.text].filter(Boolean).join(' '), citationIds: block.citationIds };
+  const both = { text: [kept, ours.text].filter(Boolean).join(' '), citationIds: [...new Set([...block.citationIds, ...ours.citationIds])] };
   return kept && passes(both) ? both : passes(ours) ? ours : null;
 }
 
@@ -71,11 +68,11 @@ function settleText(block: Said, title: string | undefined, evidence: EvidenceIn
 export function settle(answer: Answer, evidence: EvidenceIndex, failed: ReadonlySet<string>, blockKey: (s: number, b: number) => string): Answer {
   const find = companyFinder(evidence.companies?.values() ?? []), notes: string[] = [];
   const note = (sentence: string) => { for (const n of notesIn(sentence, find)) if (![...answer.gaps, ...notes].some((g) => saysTheSame(n, g, find))) notes.push(n); };
-  const head = failed.has(HEADLINE) ? settleText({ text: answer.headline, citationIds: answer.headlineCitationIds }, undefined, evidence, { measures: 4, years: 2 }, note) : null;
+  const head = failed.has(HEADLINE) ? settleText({ text: answer.headline, citationIds: answer.headlineCitationIds }, undefined, evidence, { measures: 4, years: 2 }, find, note) : null;
   const headline = head ?? { text: answer.headline, citationIds: answer.headlineCitationIds };
   const seen = new Set<string>(), told = new Set([...headline.citationIds, ...answer.sections.flatMap((section, s) => section.blocks.flatMap((block, b) => (failed.has(blockKey(s, b)) ? [] : block.citationIds)))]);
   const sections = answer.sections.map((section, s) => ({ ...section, blocks: section.blocks.flatMap((block, b) => {
-    const saved = failed.has(blockKey(s, b)) ? settleText(block, section.title, evidence, { measures: 3, years: 2 }, note) : null, now = saved ?? block;
+    const saved = failed.has(blockKey(s, b)) ? settleText(block, section.title, evidence, { measures: 3, years: 2 }, find, note) : null, now = saved ?? block;
     if (!saved && failed.has(blockKey(s, b)) && sentencesOf(block.text).every(onlyMissing)) return [];
     // Only what we wrote ourselves can say the same thing twice.
     if (seen.has(now.text) || (saved && saved.citationIds.every((id) => told.has(id)))) return [];
@@ -92,9 +89,10 @@ export function leadWithNewest(answer: Answer, evidence: EvidenceIndex, question
   if (/\b(?:19|20)\d\d\b|\bfy\s?'?\d\d|\b(?:before|earlier|previous|first|pehle|pichh?le)\b/i.test(question)) return answer;
   const cited = answer.headlineCitationIds.flatMap((id) => evidence.facts.get(id) ?? []).filter(usable);
   if (!cited.length || cited.length !== answer.headlineCitationIds.length) return answer;
-  const newest = cited.map((f) => [...evidence.facts.values()].filter((o) => usable(o) && o.value !== null && newestFirst(o, f) < 0 && o.periodType === f.periodType && o.company!.id === f.company!.id && o.metricKeys![0] === f.metricKeys![0]).sort(newestFirst)[0] ?? f);
-  if (cited.some((f) => newest.includes(f))) return answer;
-  const ours = sayFacts(newest, { measures: 3, years: 1 }, evidence.facts.values());
+  // Each measure of each company by itself: one that is up to date does not excuse another that is not.
+  const newest = [...Map.groupBy(cited, (f) => `${f.company!.id} ${f.metricKeys![0]} ${f.periodType}`).values()].map((g) => { const [last] = g.sort(newestFirst); return [...evidence.facts.values()].filter((o) => usable(o) && o.value !== null && newestFirst(o, last) < 0 && o.periodType === last.periodType && o.company!.id === last.company!.id && o.metricKeys![0] === last.metricKeys![0]).sort(newestFirst)[0] ?? last; });
+  if (newest.every((f) => cited.includes(f))) return answer;
+  const ours = sayFacts(newest, { measures: 4, years: 1 }, evidence.facts.values());
   return ours ? { ...answer, headline: ours.text, headlineCitationIds: ours.citationIds } : answer;
 }
 
@@ -111,9 +109,9 @@ export function movedToGaps(answer: Answer, evidence: EvidenceIndex): Answer {
 }
 
 /** Adds the figures that a draft called missing and we have, one block for each measure. What a sentence with that source already gives is not said again. */
-export function withHeld(answer: Answer, held: readonly Fact[], all: Iterable<Fact>): Answer {
-  const uses = [{ text: answer.headline, citationIds: answer.headlineCitationIds }, ...answer.sections.flatMap((s) => s.blocks)], known = [...all];
-  const unsaid = held.filter((f) => usable(f) && !uses.some((u) => u.citationIds.includes(f.id) && meant(u.text, [f]).length > 0));
+export function withHeld(answer: Answer, held: readonly Fact[], evidence: EvidenceIndex): Answer {
+  const uses = [{ text: answer.headline, citationIds: answer.headlineCitationIds }, ...answer.sections.flatMap((s) => s.blocks)], known = [...evidence.facts.values()], find = companyFinder(evidence.companies?.values() ?? []);
+  const unsaid = held.filter((f) => usable(f) && !uses.some((u) => u.citationIds.includes(f.id) && gives(u.text, f, find)));
   const blocks = [...Map.groupBy(unsaid, (f) => f.metricKeys![0]).values()].flatMap((g) => sayFacts(g, { measures: g.length, years: g.length }, known) ?? []);
   if (!blocks.length) return answer;
   const title = 'What the numbers show', at = answer.sections.findIndex((s) => s.title === title);
