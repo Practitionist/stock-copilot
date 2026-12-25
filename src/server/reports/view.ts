@@ -2,7 +2,7 @@ import type { LineItem } from '../../contracts/metrics.ts';
 import { UNIT_FACTORS, type FigureLine, type ReadReport, type ReportBasisView, type ReportEdits, type ReportFiguresView, type UnitName } from '../../contracts/report.ts';
 import { checksOf, type OtherReport } from './checks.ts';
 import { accountsOf, cellKey, editedTables, entityOfReport, PER_SHARE } from './figures.ts';
-import { lineName, NAMED, yearLabel } from './names.ts';
+import { lineName, NAMED, REVENUE_OF_LENDER, yearLabel } from './names.ts';
 import { WANTED } from './read/lines.ts';
 
 type Filled = Pick<ReportFiguresView, 'accounts' | 'tables' | 'spare' | 'entityType' | 'notes' | 'edits'>;
@@ -18,7 +18,7 @@ export function viewOf(read: ReadReport, edits: ReportEdits, others: readonly Ot
     const lines = [...a.mapping].sort((x, y) => order(x) - order(y)).map((m): FigureLine => {
       m.sources.forEach((s) => used.add(s.rowId));
       return {
-        item: m.item, ...lineName(m.item), by: m.by, leftOut: a.leftOut.has(m.item), perShare: PER_SHARE.has(m.item), values: a.periods.map((p) => a.items.get(p.end)?.[m.item] ?? null),
+        item: m.item, ...lineName(m.item), ...(m.item === 'revenue' && entityType !== 'GENERAL' ? { label: REVENUE_OF_LENDER } : {}), by: m.by, leftOut: a.leftOut.has(m.item), perShare: PER_SHARE.has(m.item), values: a.periods.map((p) => a.items.get(p.end)?.[m.item] ?? null),
         parts: m.sources.flatMap((s) => {
           const found = rows.get(s.rowId);
           return found ? [{ ...s, label: found.row.label, places: found.row.places, cells: a.periods.map((p) => { const at = found.table.periods.findIndex((x) => x.end === p.end), c = at >= 0 ? found.row.cells[at] : null; return { text: c?.text ?? null, places: c?.places ?? [], column: at >= 0 ? at : null, typed: at >= 0 && edits.cells[cellKey(s.rowId, at)] !== undefined }; }) }] : [];

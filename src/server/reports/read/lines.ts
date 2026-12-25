@@ -99,17 +99,22 @@ function totalAssets(s: Statement): LineSource[] {
 function bank(s: Statement): [LineItem, LineSource[]][] {
   const earned = s.one('income', /^interest (?:earned|income)$/), other = s.one('income', /^other income$/), paid = s.one('income', /^interest (?:expended|expense)$/);
   const deposits = s.one('balance', /^deposits$/), borrowings = s.one('balance', /^borrowings$/), rest = s.one('balance', /^other liabilities and provisions?$|^other liabilities$/);
-  const own = s.all('balance', /^(?:equity )?(?:share )?capital$|^reserves and surplus$|^employees?'? stock options?.*outstanding|^share (?:application money|warrants)/);
+  // The group accounts of a bank that owns an insurer also show what is owed to those who hold its policies.
+  const insured = s.all('balance', /^(?:liabilities (?:to|towards|for) )?policy ?holders'?(?: funds?| liabilities)?$|^liabilities on (?:insurance )?policies in force$/);
+  const OWN = /^(?:equity )?(?:share )?capital$|^reserves and surplus$|^employees?'? stock options?.*outstanding|^share (?:application money|warrants)/;
+  const own = s.all('balance', OWN), known = new Set([deposits, borrowings, rest, ...insured]);
+  // A row on this side that we do not know may be a debt or the owners' money, so the sum is not made.
+  const unknown = s.all('balance', /./, /liabilities(?: >.*)?$/, /(?:^|> )assets/).filter((r) => !known.has(r) && !OWN.test(r.name) && !MINORITY.test(r.name) && !/^(?:grand )?total\b|^contingent|^bills for collection/.test(r.name));
   const cash = [s.one('balance', /^cash and balances with (?:the )?reserve bank/), s.one('balance', /^balances? with banks/)];
   const shares = s.all('income', /minority interest|non-? ?controlling interest/).length > 0;
   const group = s.one('income', /^(?:consolidated )?(?:net )?profit.*attributable to (?:the )?(?:group|shareholders|equity)|^consolidated (?:net )?profit for the year$/, undefined, /brought forward/);
   return [
     // Net of the interest it pays, as for every other bank we hold, so that a margin means the same.
     ['revenue', whole([earned, other, paid], [...plus(earned, other), ...minus(paid)])],
-    ['interestIncome', plus(earned)], ['interestExpense', plus(paid)],
+    ['interestIncome', plus(earned)], ['interestExpense', plus(paid)], ['netInterestIncome', whole([earned, paid], [...plus(earned), ...minus(paid)])],
     ['netIncome', plus(group ?? (shares ? undefined : s.one('income', /^(?:net )?profit(?: ?\/? ?\(loss\))? for the (?:year|period)$/, undefined, NOT_PROFIT)))], ['eps', basicEps(s)],
     ['deposits', plus(deposits)], ['borrowings', plus(borrowings)], ['totalDebt', plus(borrowings)], ['netAdvances', plus(s.one('balance', /^(?:loans and )?advances$/))], ['securities', plus(s.one('balance', /^investments$/))], ['ppeNet', plus(s.one('balance', /^fixed assets$|^property,? plant and equipment$/))],
-    ['cashAndEquivalents', whole(cash, plus(...cash))], ['totalAssets', totalAssets(s)], ['totalLiabilities', whole([deposits, borrowings, rest], plus(deposits, borrowings, rest))],
+    ['cashAndEquivalents', whole(cash, plus(...cash))], ['totalAssets', totalAssets(s)], ['totalLiabilities', unknown.length ? [] : whole([deposits, borrowings, rest], plus(deposits, borrowings, rest, ...insured))],
     ['shareholdersEquity', own.some((r) => /capital$/.test(r.name)) && own.some((r) => /^reserves/.test(r.name)) ? plus(...own) : []], ['minorityInterest', plus(s.one('balance', MINORITY))],
     ...cashItems(s, PROPERTY),
   ];
@@ -135,7 +140,7 @@ const FORMATS: Record<Kind, (s: Statement) => [LineItem, LineSource[]][]> = { GE
 /** What we look for in each kind of accounts, so that a gap can be named. */
 export const WANTED: Record<Kind, readonly LineItem[]> = {
   GENERAL: ['revenue', 'ebit', 'depreciation', 'interestExpense', 'pretaxIncome', 'taxExpense', 'netIncome', 'eps', 'receivables', 'inventory', 'currentAssets', 'ppeNet', 'cashAndEquivalents', 'totalAssets', 'currentLiabilities', 'longTermDebt', 'totalDebt', 'totalLiabilities', 'shareholdersEquity', 'operatingCashFlow', 'capex'],
-  BANK: ['revenue', 'interestIncome', 'interestExpense', 'netIncome', 'eps', 'deposits', 'borrowings', 'netAdvances', 'securities', 'ppeNet', 'cashAndEquivalents', 'totalAssets', 'totalLiabilities', 'shareholdersEquity', 'operatingCashFlow', 'capex'],
+  BANK: ['revenue', 'interestIncome', 'interestExpense', 'netInterestIncome', 'netIncome', 'eps', 'deposits', 'borrowings', 'netAdvances', 'securities', 'ppeNet', 'cashAndEquivalents', 'totalAssets', 'totalLiabilities', 'shareholdersEquity', 'operatingCashFlow', 'capex'],
   NBFC: ['revenue', 'interestIncome', 'interestExpense', 'provisions', 'depreciation', 'pretaxIncome', 'taxExpense', 'netIncome', 'eps', 'netAdvances', 'securities', 'borrowings', 'cashAndEquivalents', 'ppeNet', 'totalAssets', 'totalLiabilities', 'shareholdersEquity', 'operatingCashFlow', 'capex'],
 };
 

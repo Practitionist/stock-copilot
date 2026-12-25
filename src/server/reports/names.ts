@@ -9,8 +9,10 @@ const NAMES: Partial<Record<LineItem, [label: string, plain: string]>> = {
   totalAssets: ['Total assets', 'Everything the company owns'], cashAndEquivalents: ['Cash', 'Cash and what can be turned into cash at once'], currentLiabilities: ['Current liabilities', 'Bills due within a year'], longTermDebt: ['Long-term debt', 'Borrowing due after more than a year'], totalDebt: ['Total debt', 'All borrowing, without leases'],
   totalLiabilities: ['Total liabilities', 'Everything the company owes'], shareholdersEquity: ['Shareholders’ money', 'Share capital and reserves'], minorityInterest: ['Owners of part of its subsidiaries', 'Also called non-controlling interests'],
   operatingCashFlow: ['Cash from operations', 'Cash the business actually brought in'], capex: ['Spent on buildings and equipment', 'Cash paid for property, plant and equipment'],
-  interestIncome: ['Interest earned', 'Interest on loans and investments'], provisions: ['Set aside for bad loans', 'Impairment charged in the year'], netAdvances: ['Loans', 'After money set aside'], deposits: ['Deposits', 'Money customers keep with it'], borrowings: ['Borrowing', 'Debt other than deposits'],
+  interestIncome: ['Interest earned', 'Interest on loans and investments'], netInterestIncome: ['Net interest income', 'Interest earned less interest paid'], provisions: ['Set aside for bad loans', 'Impairment charged in the year'], netAdvances: ['Loans', 'After money set aside'], deposits: ['Deposits', 'Money customers keep with it'], borrowings: ['Borrowing', 'Debt other than deposits'],
 };
+/** Banks print a total of all they earned. We take away the interest they pay, so the name has to say it. */
+export const REVENUE_OF_LENDER = 'Revenue after interest paid';
 export const lineName = (item: LineItem): { label: string; plain: string } => { const [label, plain] = NAMES[item] ?? [item, '']; return { label, plain }; };
 export const NAMED = Object.keys(NAMES) as LineItem[];
 export const yearLabel = (end: string): string => `FY${Date.parse(end) && Number(end.slice(5, 7)) > 3 ? Number(end.slice(0, 4)) + 1 : end.slice(0, 4)}`;

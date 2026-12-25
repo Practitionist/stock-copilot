@@ -3,7 +3,7 @@ import { widthOf, type Draw, type Page } from './pdf.ts';
 export interface Row { label: string; note?: string; /** In printed units. Null prints a dash. */ values?: (number | null)[]; indent?: number; bold?: boolean; /** Decimals of this row only, as for earnings per share. */ decimals?: number }
 export interface Style {
   /** Indian grouping (1,23,456) or western (123,456). */ grouping: 'indian' | 'western'; decimals: 0 | 2; align: 'right' | 'left'; size: number; gap: number;
-  labelX: number; /** Longer labels go on another line. */ labelWidth: number; /** Where the figures stand when a label takes several lines. */ figuresOn: 'first' | 'last'; noteX: number | null; columns: number[];
+  labelX: number; /** Longer labels go on another line. */ labelWidth: number; /** Where the figures stand when a label takes several lines. */ figuresOn: 'first' | 'last' | 'middle'; noteX: number | null; columns: number[];
   /** Figures drawn in two pieces, or with the bracket apart. */ pieces: boolean;
 }
 export const STYLE: Style = { grouping: 'indian', decimals: 0, align: 'right', size: 8, gap: 12, labelX: 45, labelWidth: 250, figuresOn: 'last', noteX: 335, columns: [450, 540], pieces: false };
@@ -37,12 +37,12 @@ export function print(st: Statement, style: Partial<Style> = {}, at: { y?: numbe
     line();
   }
   for (const r of st.rows) {
-    const parts = wrap(r.label, s.labelWidth, size), on = s.figuresOn === 'first' ? 0 : parts.length - 1;
+    const parts = wrap(r.label, s.labelWidth, size), on = s.figuresOn === 'first' ? 0 : parts.length - 1, up = s.figuresOn === 'middle' ? (parts.length - 1) * s.gap / 2 : 0;
     for (const [i, text] of (parts.length ? parts : ['']).entries()) {
       if (text) out.push({ x: dx + s.labelX + (r.indent ?? 0) * 10, y, text, size, bold: r.bold });
       if (i === on) {
-        if (r.note && s.noteX !== null) out.push({ x: dx + s.noteX, y, text: r.note, size });
-        r.values?.forEach((v, c) => out.push(...cell(figure(v, s, r.decimals), dx + s.columns[c], y, s)));
+        if (r.note && s.noteX !== null) out.push({ x: dx + s.noteX, y: y - up, text: r.note, size });
+        r.values?.forEach((v, c) => out.push(...cell(figure(v, s, r.decimals), dx + s.columns[c], y - up, s)));
       }
       line();
     }

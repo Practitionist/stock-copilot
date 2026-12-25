@@ -21,13 +21,27 @@ const turnOf = ([a, b]: readonly number[]): Turn => (((Math.round(Math.atan2(b, 
 /** From page points to upright reading position for text that runs in direction `turn`. */
 const upright = (x: number, y: number, turn: Turn): [number, number] => (turn === 0 ? [x, -y] : turn === 90 ? [y, x] : turn === 180 ? [-x, y] : [-y, -x]);
 
-/** Words of a page. Landscape tables are often printed sideways, so the direction most of the text runs in is taken as upright. */
-export function wordsOf({ page, items }: PageText): Word[] {
-  const shown = items.filter((i) => i.str.length <= MOST_LETTERS && i.str.trim() !== '' && i.transform.every(Number.isFinite) && Number.isFinite(i.width));
+const readable = (items: readonly TextItem[]) => items.filter((i) => i.str.length <= MOST_LETTERS && i.str.trim() !== '' && i.transform.every(Number.isFinite) && Number.isFinite(i.width));
+/** The direction most letters run in, and the others. */
+function turnsOf(shown: readonly TextItem[]): Turn[] {
   const weight = new Map<Turn, number>();
   for (const i of shown) { const t = turnOf(i.transform); weight.set(t, (weight.get(t) ?? 0) + i.str.trim().length); }
-  const turn = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
-  const pieces = shown.filter((i) => turnOf(i.transform) === turn).flatMap((i): Word[] => {
+  return [...weight].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+}
+/** Lines that run across the direction of the page. Some reports print the title and the unit up the side of the table. */
+export function sideTexts({ page, items }: PageText): string[] {
+  const shown = readable(items);
+  return turnsOf(shown).slice(1).flatMap((turn) => linesOf(piecesOf(page, shown.filter((i) => turnOf(i.transform) === turn), turn))).map((l) => textOf(l.words)).slice(0, MOST_SIDE_LINES);
+}
+const MOST_SIDE_LINES = 20;
+
+/** Words of a page. Landscape tables are often printed sideways, so the direction most of the text runs in is taken as upright. */
+export function wordsOf({ page, items }: PageText): Word[] {
+  const shown = readable(items), turn = turnsOf(shown)[0] ?? 0;
+  return linesOf(piecesOf(page, shown.filter((i) => turnOf(i.transform) === turn), turn)).flatMap((l) => l.words);
+}
+function piecesOf(page: number, items: readonly TextItem[], turn: Turn): Word[] {
+  return items.flatMap((i): Word[] => {
     const [a, b, , , x, y] = i.transform;
     const size = Math.hypot(a, b) || i.height || 8;
     const along = [a / size, b / size];
@@ -42,7 +56,6 @@ export function wordsOf({ page, items }: PageText): Word[] {
       return { text: m[0], x0, x1, y: y0, h: size, place: { page, box: [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))] } };
     });
   });
-  return linesOf(pieces).flatMap((l) => l.words);
 }
 
 const glue = (a: Word, b: Word): Word => ({ text: a.text + b.text, x0: a.x0, x1: b.x1, y: a.y, h: Math.max(a.h, b.h), place: placeAround([a, b])[0] });

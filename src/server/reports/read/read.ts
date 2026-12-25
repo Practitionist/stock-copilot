@@ -1,6 +1,7 @@
 import type { ReadReport, ReadTable, ReportBasis, ReportStatement } from '../../../contracts/report.ts';
-import { panelsOf, wordsOf, type PageText } from './layout.ts';
+import { panelsOf, sideTexts, wordsOf, type PageText } from './layout.ts';
 import { entityOf, mapLines, plainLabel } from './lines.ts';
+import { yearLabel } from '../names.ts';
 import { readTable, type RawTable } from './table.ts';
 
 /** Rows that only this statement has. They tell a real statement from a page that mentions one. */
@@ -31,12 +32,13 @@ export function readReport(pages: readonly PageText[]): ReadReport {
   let quarters = false;
   for (const page of [...pages].sort((a, b) => a.page - b.page)) {
     // The heading of a page belongs to both halves when two tables stand side by side.
+    const sides = sideTexts(page);
     for (const lines of panelsOf(wordsOf(page))) {
-      const t = readTable(lines, page.page);
+      const t = readTable(lines, page.page, sides);
       if (!t || t.rows.length < 3) continue;
       if (t.partYear) { quarters = true; open = null; continue; }
       const near: boolean = open !== null && page.page - open.pages.at(-1)! <= 1;
-      const goesOn: boolean = open !== null && near && !isComplete(open.kind, open.table) && (t.kind === null ? signs(open.kind, t) >= 1 : t.kind === open.kind && (t.basis === null || t.basis === open.basis || !open.stated)) && (t.periods.length ? sameDays(t, open.table) : t.columns === open.table.columns);
+      const goesOn: boolean = open !== null && near && !isComplete(open.kind, open.table) && (t.kind === null ? signs(open.kind, t) >= 1 : t.kind === open.kind && (t.basis === null || t.basis === open.basis || !open.stated)) && t.international === open.table.international && (t.periods.length ? sameDays(t, open.table) : t.columns === open.table.columns);
       if (open && goesOn) {
         open.table = { ...open.table, unit: open.table.unit ?? t.unit, rows: [...open.table.rows, ...inherit(open.table, t)] };
         if (!open.pages.includes(page.page)) open.pages.push(page.page);
@@ -50,6 +52,13 @@ export function readReport(pages: readonly PageText[]): ReadReport {
     }
   }
 
+  // Some companies print the group accounts twice, under Indian rules and under IFRS, with different figures. One set is read, never a mix.
+  for (const basis of ['CONSOLIDATED', 'STANDALONE'] as const) {
+    const own = found.filter((f) => f.basis === basis), other = own.filter((f) => f.table.international);
+    if (!other.length || other.length === own.length) continue;
+    for (const f of other) found.splice(found.indexOf(f), 1);
+    notes.push(`The report also has accounts under international rules (IFRS), from page ${other[0].pages[0]}. We read the ones under Indian rules.`);
+  }
   const chosen: typeof found = [];
   for (const basis of ['CONSOLIDATED', 'STANDALONE'] as const) for (const kind of ['balance', 'income', 'cash'] as const) {
     const all = found.filter((f) => f.kind === kind && f.basis === basis).sort((a, b) => b.score - a.score || a.pages[0] - b.pages[0]);
@@ -63,10 +72,17 @@ export function readReport(pages: readonly PageText[]): ReadReport {
     rows: table.rows.slice(0, 200).map((r, n) => ({ id: `t${i + 1}r${n + 1}`, label: r.label.slice(0, 200), under: r.under.map((u) => u.slice(0, 120)), places: r.places, cells: r.cells })),
   }));
   shareUnits(tables, notes);
+  notes.push(...takeovers(tables));
   if (quarters) notes.push('We skipped a table with quarterly or half-yearly columns. We read full years only.');
   const entityType = entityOf(tables);
   const mapping = Object.fromEntries((['CONSOLIDATED', 'STANDALONE'] as const).map((b) => [b, entityType === 'INSURER' ? [] : mapLines(tables.filter((t) => t.basis === b), entityType)])) as ReadReport['mapping'];
   return { entityType, tables, mapping, notes };
+}
+/** Accounts that take in another company in the middle of the row of years say so in their own rows. */
+function takeovers(tables: readonly ReadTable[]): string[] {
+  const years = new Map<string, string>();
+  for (const t of tables) for (const r of t.rows) if (/\b(?:on|upon|through|pursuant to) (?:the )?(?:amalgamation|merger)\b/.test(plainLabel(r.label))) t.periods.forEach((p, i) => { if (r.cells[i]?.value && !years.has(p.end)) years.set(p.end, r.label); });
+  return [...years].map(([end, label]) => `In ${yearLabel(end)} the company took over another business (“${label}”). Growth in that year is not like for like.`);
 }
 const KIND_NAME = { balance: 'balance sheet', income: 'profit and loss statement', cash: 'cash flow statement' } as const;
 const BASIS_NAME = { CONSOLIDATED: 'group', STANDALONE: 'company alone' } as const;

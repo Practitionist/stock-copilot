@@ -47,7 +47,10 @@ export function PageView({ filingId, shown, pages, onPage }: { filingId: string;
       const p = await file.pdf.getPage(page);
       const one = p.getViewport({ scale: 1 });
       // A wide page with two tables has type of the same size, so it is not squeezed into the frame.
-      const scale = (Math.max(room, 1) / Math.min(one.width, 620)) * (zoom ?? startZoom(room));
+      const full = Math.max(room, 1) / Math.min(one.width, 620), marked = places.filter((x) => x.page === page).flatMap(({ box }) => [one.convertToViewportPoint(box[0], box[1])[0], one.convertToViewportPoint(box[2], box[3])[0]]);
+      // On a wide screen a label and its figures should both be seen, so a page opens a little smaller when they stand far apart.
+      const together = marked.length && room >= 400 ? (room - 24) / (Math.max(...marked) - Math.min(...marked)) : Infinity;
+      const scale = zoom ? full * zoom : Math.max(full, Math.min(full * startZoom(room), together));
       const view = p.getViewport({ scale });
       const dense = Math.min(window.devicePixelRatio || 1, Math.sqrt(MOST_PIXELS / (view.width * view.height)));
       if (gone) return;
