@@ -22,7 +22,7 @@ export function isOwnIncomingPath(userId: string, pathname: string): boolean {
 export const uploadRequestSchema = z.object({ pathname: z.string().max(300) });
 
 /**
- * A link that takes one PDF of up to 20 MB at this address, once. The store checks type and size as well, and ends the
+ * A link that takes one PDF of up to 20 MB at this address. The store checks type and size as well, and ends the
  * link after two hours, which cannot be shortened. When the file has arrived, the browser calls /complete.
  * Reading a file frees its address, so until then the link could send one more. The nightly clean-up takes that one.
  */

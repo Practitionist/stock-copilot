@@ -28,6 +28,7 @@ it('the build log names neither the server, the project nor the password', () =>
   const text = withoutAddress('schema "public" at "db.example.test:5432", u.projectref, projectref, p@ss, p%40ss: 5 migrations found', POSTGRES_URL_NON_POOLING);
   assert.ok(!/example|projectref|ss[,:]/.test(text), text);
   assert.match(text, /5 migrations found/);
+  assert.equal(withoutAddress('password 50%, done', 'postgresql://u:50%@db.example.test/db'), 'password [hidden], done', 'a password that is not URL-encoded');
 });
 
 describe('the build on Vercel', () => {

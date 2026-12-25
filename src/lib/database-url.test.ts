@@ -31,10 +31,17 @@ describe('which address is used', () => {
     assert.equal(migrationDatabaseUrl({ POSTGRES_URL_NON_POOLING: SESSION, POSTGRES_URL: POOLED }), SESSION);
     assert.equal(migrationDatabaseUrl({}), undefined);
   });
+  it('an address that is not needed may be nonsense', () => {
+    assert.equal(migrationDatabaseUrl({ DATABASE_URL_UNPOOLED: SESSION, POSTGRES_URL: 'nonsense' }), SESSION);
+    assert.equal(migrationDatabaseUrl({ POSTGRES_URL_NON_POOLING: DIRECT, POSTGRES_PRISMA_URL: 'nonsense', POSTGRES_URL: POOLED }), SESSION);
+  });
   it('a pooled Supabase address becomes its session one', () => assert.equal(migrationDatabaseUrl({ DATABASE_URL: POOLED }), SESSION));
   it('the direct address, which needs IPv6, is replaced by the pooler, or refused without naming it', () => {
     assert.equal(migrationDatabaseUrl({ POSTGRES_URL_NON_POOLING: DIRECT, POSTGRES_PRISMA_URL: POOLED }), SESSION);
     assert.throws(() => migrationDatabaseUrl({ POSTGRES_URL_NON_POOLING: DIRECT }), (e: Error) => /IPv6/.test(e.message) && !/projectref|secret/.test(e.message));
+    const other = POOLED.replaceAll('projectref', 'otherproject');
+    assert.equal(migrationDatabaseUrl({ DATABASE_URL_UNPOOLED: DIRECT, POSTGRES_PRISMA_URL: other, POSTGRES_URL: POOLED }), SESSION);
+    for (const wrong of [other, POOLED.replace('/postgres?', '/another?')]) assert.throws(() => migrationDatabaseUrl({ DATABASE_URL_UNPOOLED: DIRECT, POSTGRES_PRISMA_URL: wrong }), /IPv6/);
     assert.throws(() => migrationDatabaseUrl({ DATABASE_URL: '//secret' }), (e: Error) => /not valid/.test(e.message) && !/secret/.test(String(e.stack)));
   });
 });

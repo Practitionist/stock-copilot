@@ -37,7 +37,7 @@ flowchart TB
     B[("Storage<br/>uploaded documents")]
   end
   Browser --> W
-  Browser -->|one-time upload link| B
+  Browser -->|upload link| B
   W --> P
   W --> B
   W --> GW["AI Gateway"]
