@@ -125,5 +125,7 @@ describe('text without a citation', () => {
     assert.deepEqual(clean([], ['Why is the promoter under criminal investigation?', 'What changed in cash?', 'Fraud is likely.']).followUps, ['What changed in cash?']);
     assert.equal(gapSubject('Quarterly ROCE is not available.'), 'Quarterly ROCE');
     assert.equal(gapSubject('Margins fell.'), null);
+    assert.equal(gapSubject('CASA ratio for Dr. Reddy’s is not in the sources.'), 'CASA ratio for Dr. Reddy’s');
+    assert.equal(gapSubject('Revenue is up. Profit is not in the sources.'), null);
   });
 });

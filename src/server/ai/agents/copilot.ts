@@ -12,14 +12,15 @@ import type { PromptRef } from '../runtime/port.ts';
 import type { AiDeps } from '../types.ts';
 import { GROUNDING_VALIDATOR_VERSION } from '../validation/grounding.ts';
 import { companyFinder } from '../validation/binding.ts';
+import type { Fact } from '../validation/factsheet.ts';
 import { sentencesOf } from '../validation/sentences.ts';
 import { parseComparison } from '../validation/comparison.ts';
 import { blockKey, NEUTRAL_HEADLINE, cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
 import { withoutDefinitions, withoutDenial } from '../validation/explain.ts';
-import { leadWithNewest, movedToGaps, SAYS_MISSING, settle } from '../validation/settle.ts';
+import { isAt, SAYS_MISSING, spanOf, type Span } from '../validation/missing.ts';
+import { leadWithNewest, movedToGaps, settle } from '../validation/settle.ts';
 import { findTerms } from '../validation/terms.ts';
 import { tidyDraft } from '../validation/tidy.ts';
-import { addMetrics } from '../tools/market-tools.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
@@ -72,6 +73,9 @@ function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {
   };
 }
 
+/** What two searches of one run found. The ids of the second would clash, and nothing here is cited by id. */
+const together = (a: EvidenceIndex, b: EvidenceIndex): EvidenceIndex => ({ ...a, facts: new Map([...a.facts, ...[...b.facts].map(([id, f]) => [`b:${id}`, f] as const)]), companies: new Map([...(a.companies ?? []), ...(b.companies ?? [])]) });
+
 /** Facts and passages chosen by rules. Used when AI is off, over budget, failing, or could not support its answer. */
 export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { code: string; text: string }, session?: CopilotSession, /** What the AI could at least say is missing. */ draft?: Answer): Promise<CopilotOutcome> {
   // "And its margin?" names nobody. The model had looked somebody up, or the board shows who it is about.
@@ -79,7 +83,8 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
   const aside = looked.length ? (await Promise.all(looked.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null) : input.recent?.length ? input.recent.slice(-1) : input.board?.onBoard ?? [];
   const { answer, ledger } = await buildFactsOnly({ aside, question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
   // Written entirely by code, so it skips the clean-up meant for model text.
-  if (draft && session) answer.gaps.splice(1, 0, ...cleanUncited({ ...draft, headline: '', headlineCitationIds: [], sections: [] }, session.ledger, input.question).gaps);
+  // The figures shown here count too: what they give is not missing.
+  if (draft && session) answer.gaps.splice(1, 0, ...cleanUncited({ ...draft, headline: '', headlineCitationIds: [], sections: [] }, together(session.ledger, ledger), input.question).gaps);
   // A what-if that the model put on the board stays there, so what it is gets said here too.
   if (input.board?.whatIf) answer.gaps.splice(1, 0, WHAT_IF_NOTE);
   const final = input.reframe ? withReframe(answer, answer.sections.some((s) => s.title.startsWith('Went ')) ? FACTS_REFRAME_NOTE : NO_ADVICE_NOTE, FACTS_FOLLOW_UPS) : answer;
@@ -170,15 +175,26 @@ function withoutExplaining(answer: Answer, { ledger, input }: CopilotSession): A
 }
 /** "Its ROCE is not available", said without looking. We look, so that what is said of it is true. */
 async function lookUpMissing(answer: Answer, { ledger }: CopilotSession, deps: AiDeps): Promise<void> {
-  const find = companyFinder(ledger.companies.values()), wanted = new Map<string, Set<string>>();
+  const find = companyFinder(ledger.companies.values()), wanted = new Map<string, { id: string; key: string; span: Span }>();
   for (const { text, citationIds } of [...usesOf(answer), ...answer.gaps.map((g) => ({ text: g, citationIds: [] as string[] }))]) for (const sentence of sentencesOf(text).filter((s) => SAYS_MISSING.test(s))) {
     const named = find(sentence).map((c) => c.id), cited = citationIds.flatMap((id) => ledger.facts.get(id)?.company?.id ?? []), one = [...new Set([...ledger.facts.values()].flatMap((f) => f.company?.id ?? []))];
-    const ids = named.length ? named : cited.length ? cited : one.length === 1 ? one : [];
+    const ids = named.length ? named : cited.length ? cited : one.length === 1 ? one : [], span = spanOf(sentence);
     const keys = findTerms(sentence).flatMap((t) => { const real = [...t.keys].filter((k) => METRIC_BY_KEY.has(k)); return real.length === 1 ? real : []; });
-    for (const id of new Set(ids)) for (const k of keys) if (![...ledger.facts.values()].some((f) => f.company?.id === id && f.metricKeys?.length === 1 && f.metricKeys[0] === k)) wanted.set(id, (wanted.get(id) ?? new Set()).add(k));
+    for (const id of new Set(ids)) for (const key of keys) {
+      const have = [...ledger.facts.values()].filter((f) => f.company?.id === id && f.metricKeys?.length === 1 && f.metricKeys[0] === key);
+      if (span.ends.length ? span.ends.some((e) => !have.some((f) => isAt(f, span.type, e))) : !have.some((f) => !span.type || f.periodType === span.type)) wanted.set(`${id} ${key} ${span.type} ${span.ends.map((e) => e.text).join()}`, { id, key, span });
+    }
   }
-  await Promise.all([...wanted].slice(0, 4).map(async ([id, keys]) => { const instrument = await deps.market.getInstrument(id); if (instrument) await addMetrics({ deps, ledger }, instrument, [...keys].slice(0, 6), 'ANNUAL', 1); }));
+  await Promise.all([...wanted.values()].slice(0, MOST_LOOK_UPS).map(async ({ id, key, span }) => {
+    // One look-up more or less must not cost the reader the answer. Without it the sentence is refused as before.
+    try {
+      const instrument = await deps.market.getInstrument(id), points = instrument ? await deps.market.getMetrics(id, [key], { periodType: span.type ?? 'ANNUAL', limit: span.ends.length ? 40 : 1 }) : [];
+      const facts = points.sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).map((p) => ({ p, at: span.ends.some((e) => isAt({ periodEnd: p.periodEnd, periodType: p.periodType, company: { country: instrument!.country } } as Fact, span.type, e)) }));
+      for (const { p, at } of facts) if (at || p === facts[0].p) ledger.addMetric(instrument!, p);
+    } catch { /* told apart by what is still missing */ }
+  }));
 }
+const MOST_LOOK_UPS = 12;
 
 /** An answer that only says what we lack is not worth an allowance. */
 const saysSomething = (a: Answer, evidence: EvidenceIndex) => usesOf(a).some((u) => u.citationIds.some((id) => evidence.passages.has(id) || (evidence.facts.get(id)?.value ?? null) !== null));

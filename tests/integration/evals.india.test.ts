@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { after, before, describe, it } from 'node:test';
 import { closeDb } from './auth.support.ts';
 import { clearMarket } from '../fixtures/market/factories.ts';
@@ -88,6 +89,15 @@ describe('the questions on Indian companies', () => {
   });
 });
 
+describe('an offline run', () => {
+  it('sends nothing to a provider, on Vercel and with a key at hand too', () => {
+    // Any call to the gateway writes this word. The case searches a document, which is when a question would be embedded.
+    const watch = `data:text/javascript,${encodeURIComponent("const f=globalThis.fetch;globalThis.fetch=(u,i)=>{if(String(u?.url??u).includes('ai-gateway')){console.log('CALLED THE GATEWAY');return Promise.reject(new Error('no'))}return f(u,i)}")}`;
+    const r = spawnSync(process.execPath, ['--import', watch, '--conditions=react-server', '--import', 'tsx', 'evals/run.ts', '--set=india', '--only=ij-03-own-document'], { encoding: 'utf8', env: { ...process.env, VERCEL: '1', AI_GATEWAY_API_KEY: 'not-a-key' } });
+    assert.match(r.stdout, /total +1\/1/, r.stderr);
+    assert.doesNotMatch(r.stdout + r.stderr, /CALLED THE GATEWAY|embedding\.query_failed/);
+  });
+});
 describe('the hard questions', () => {
   it('give the model what was said before, and tell it which companies that was about', async () => {
     for (const [id, words] of [['ch-01-long-uska', ['HDFC Bank ke bad loans?', 'NSE:HDFCBANK | HDFC Bank Limited']], ['ch-02-back-to-first', ['What was Infosys operating margin in FY2025?', 'NSE:INFY | Infosys Limited', 'NSE:WIPRO | Wipro Limited']], ['in-03-note-order', ['Site visit', 'call searchFilings']]] as const) {

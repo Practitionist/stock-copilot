@@ -28,8 +28,8 @@ export const CODE_GAPS = {
 const CODE = new Set<string>(Object.values(CODE_GAPS));
 export const isCodeGap = (gap: string) => CODE.has(gap);
 
-const MISSING = /^(?:there\s+(?:is|are)\s+)?(?:(?:no|not\s+enough)\s+([^.;:]{3,80}?)(?:\s+(?:is|are|was|were)\s+(?:available|given|found|reported|disclosed)(?:\s+in\s+the\s+(?:sources|filings|evidence))?|\s+in\s+the\s+(?:sources|filings|evidence))?|([^.;:]{3,80}?)\s+(?:is|are|was|were)\s+(?:not|unavailable|missing)(?:\s+(?:available|given|found|reported|disclosed|covered|mentioned|split\s+out|included))?(?:\s+(?:in|by|from)\s+the\s+(?:sources|filings|evidence|company|reports?))?(?:\s+we\s+have)?)\.?$/i;
-/** Reads "<thing> is not in the sources" and returns the thing. Null when the sentence says anything more. */
+const MISSING = /^(?:there\s+(?:is|are)\s+)?(?:(?:no|not\s+enough)\s+((?:[^.;:]|(?<=\b(?:dr|st|ltd|co))\.){3,80}?)(?:\s+(?:is|are|was|were)\s+(?:available|given|found|reported|disclosed)(?:\s+in\s+the\s+(?:sources|filings|evidence))?|\s+in\s+the\s+(?:sources|filings|evidence))?|((?:[^.;:]|(?<=\b(?:dr|st|ltd|co))\.){3,80}?)\s+(?:is|are|was|were)\s+(?:not|unavailable|missing)(?:\s+(?:available|given|found|reported|disclosed|covered|mentioned|split\s+out|included))?(?:\s+(?:in|by|from)\s+the\s+(?:sources|filings|evidence|company|reports?))?(?:\s+we\s+have)?)\.?$/i;
+/** Reads "<thing> is not in the sources", also of "Dr. Reddy's", and returns the thing. Null when the sentence says anything more. */
 export function gapSubject(gap: string): string | null {
   const m = MISSING.exec(gap.trim());
   const subject = (m?.[1] ?? m?.[2])?.trim();
@@ -37,4 +37,4 @@ export function gapSubject(gap: string): string | null {
   if (!subject || subject.split(/\s+/).length > 9 || /\b(?:is|are|was|were|has|have|had|did|does|that|which|because|after|while|but|will|would|may|might)\b/i.test(subject)) return null;
   return subject;
 }
-export const renderGap = (subject: string) => `Not in the sources we have: ${subject.charAt(0).toLowerCase() === subject.charAt(0) || /^[A-Z]{2,}|^\p{Lu}\p{L}+\s+\p{Lu}/u.test(subject) ? subject : subject.charAt(0).toLowerCase() + subject.slice(1)}.`;
+export const renderGap = (subject: string) => `Not in the sources we have: ${!/^\p{Lu}\p{Ll}/u.test(subject) || /^[A-Z]{2,}|^\p{Lu}\p{L}+\s+\p{Lu}/u.test(subject) ? subject : subject.charAt(0).toLowerCase() + subject.slice(1)}.`;

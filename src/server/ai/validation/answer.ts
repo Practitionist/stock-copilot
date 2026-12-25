@@ -2,7 +2,8 @@ import type { Answer } from '../../../contracts/copilot.ts';
 import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, type BindingCandidate, type Company } from './binding.ts';
 import { readPlainly } from './plain.ts';
 import { findClaimProblems, sentencesOf, seriousWords, stem } from './claims.ts';
-import { missingProblem, yearsIn } from './comparison.ts';
+import { missingProblem } from './comparison.ts';
+import { holds, PERIOD, QUARTER, saysTheSame, spanOf } from './missing.ts';
 import { findTerms } from './terms.ts';
 import type { Fact } from './factsheet.ts';
 import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
@@ -245,38 +246,43 @@ export function trimAnswer(answer: Answer, evidence: EvidenceIndex): TrimResult 
   };
 }
 
-const MONTH_NAME = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
-const PERIOD = new RegExp(`\\s*\\b(?:(?:for|in|of|from|during)\\s+)?(?:the\\s+)?(?:(?:financial\\s+|full\\s+)?(?:years?|quarters?|three\\s+months|period)\\s+)?(?:(?:to|ended|ending)\\s+)?(?:(?:\\d{1,2}\\s+)?${MONTH_NAME}\\s+)?(?:fy\\s?'?(?:20)?\\d\\d(?:[-–/]\\d\\d)?|20\\d\\d(?:[-–/]\\d\\d)?)\\b`, 'gi');
 /** We know few Hindi words for measures, so a question with some is not taken to be about the others only. */
 const HINGLISH = /\b(?:hai|hain|ka|ki|ke|kya|kitn[aei]|kais[aei]|aur|tha|thi|the(?=\?)|mein|raha|rahi|nahi)\b/i;
 /** "Revenue in Europe" is revenue by region. */
 const PARTS_OF = /^(?:region|segment|split|breakdown|geograph|countr)/i, ASKS_PART = /\b(?:region|segment|division|countr|geograph)|\bin\s+(?!FY|Q\d)\p{Lu}\p{Ll}/u;
-const QUARTER = /\bquarter|\bthree\s+months\b/i;
 const general = (words: string) => new Set(words.split(' ').map(stem));
 /** Words that ask for nothing by themselves. */
 const LOOSE_WORDS = general('data detail details figure figures information number numbers history past recent latest filing filings report reports reported company companies value values about from with this that their quarter quarterly year years annual earlier older newest available ratio reason reasons cause causes explanation what which bank limited share');
 /** A gap may name only things the question or the evidence already mentions, so it cannot introduce a new idea. It is shown only when it is about what was asked, and true. */
 function cleanGap(gap: string, evidence: EvidenceIndex, question: string): string | null {
   if (isCodeGap(gap)) return gap;
-  const periods = (gap.match(PERIOD) ?? []).map((p) => p.trim()), subject = gapSubject(gap.replace(PERIOD, ''));
+  const span = spanOf(gap), subject = gapSubject(gap.replace(PERIOD, '').replace(/(?:\s*,|\s+(?:and|or))+(?=\s+(?:is|are)\b)/i, ''));
   if (!subject || !isSafeUncited(subject, evidence) || seriousWords(subject).length) return null;
-  const terms = findTerms(subject), companiesIn = companyFinder(evidence.companies?.values() ?? []), who = new Set(companiesIn(subject).map((c) => c.id)), years = yearsIn(periods.join(' '));
+  const terms = findTerms(subject), companiesIn = companyFinder(evidence.companies?.values() ?? []), who = new Set(companiesIn(subject).map((c) => c.id));
   const known = new Set(`${question} ${[...(evidence.companies?.values() ?? [])].map((c) => c.name).join(' ')} ${[...evidence.facts.values()].map((f) => f.label).join(' ')} ${[...evidence.passages.values()].map((p) => p.text).join(' ')}`.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem));
   const fresh = (subject.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !known.has(stem(w)) && !GAP_WORDS.has(w));
   if (fresh.length > 1) return null;
-  const quarter = QUARTER.test(gap), extra = extraWords(subject, terms, companiesIn(subject));
-  // "Its net profit is not in the sources" beside the net profit.
-  const held = (y?: number) => terms.some((t) => [...evidence.facts.values()].some((f) => f.value !== null && f.metricKeys?.length === 1 && t.keys.has(f.metricKeys[0]) && (!who.size || (f.company && who.has(f.company.id))) && (!quarter || f.periodType === 'QUARTER') && (y === undefined || f.periodEnd?.startsWith(String(y)))));
-  if (periods.length ? !terms.length || (!extra.length && years.some((y) => held(y))) : terms.length > 0 && !extra.length && held()) return null;
+  const quarter = span.type === 'QUARTER', extra = extraWords(subject, terms, companiesIn(subject));
+  // Only a figure of exactly that takes it away: "Its net profit is not in the sources" beside the net profit.
+  const facts = evidence.facts.values().toArray(), open = extra.length ? span.ends : span.ends.filter((e) => !holds(facts, terms, who, span, e));
+  if (span.ends.length ? !terms.length || !open.length : terms.length > 0 && !extra.length && holds(facts, terms, who, span)) return null;
   if (question) {
     const asked = new Set(question.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem)), topics = findTerms(question);
     const sameTopic = terms.some((t) => topics.some((q) => [...t.keys].some((k) => q.keys.has(k))));
     if (extra.some((w) => !asked.has(stem(w)) && !(PARTS_OF.test(w) && ASKS_PART.test(question))) || (terms.length > 0 && topics.length > 0 && !sameTopic && !HINGLISH.test(question)) || (!terms.length && !extra.length && !(quarter && QUARTER.test(question)) && !(who.size > 0 && ![...evidence.facts.values()].some((f) => f.value !== null && f.company && who.has(f.company.id))))) return null;
   }
-  const whole = `${subject}${periods.length ? ` ${periods.join(' ')}` : ''}`;
+  // Nobody asked for a year and we have none of them: one note without a year says it all.
+  const ends = question && !spanOf(question).ends.length && span.type === 'ANNUAL' && !extra.length && !holds(facts, terms, who, { type: null, ends: [] }) ? [] : open;
+  const whole = `${subject}${ends.length ? ` ${/^(?:for|in|of|from|during)\b/i.test(ends[0].text) ? '' : 'for '}${ends.map((e) => e.text).join(' and ')}` : ''}`;
   // A company keeps its capital letter.
   return companiesIn(subject)[0]?.start === 0 ? `Not in the sources we have: ${whole}.` : renderGap(whole);
 }
+/** The same thing missing for several years is one note: "for FY2024, FY2025 and FY2026". */
+function joinPeriods(notes: string[]): string {
+  const more = notes.slice(1).flatMap((n) => spanOf(n).ends.map((e) => e.text.replace(/^(?:for|in|of|from|during)\s+/i, '')));
+  return more.length ? `${notes[0].replace(/\.$/, '')}${more.map((m, i) => (i === more.length - 1 ? ` and ${m}` : `, ${m}`)).join('')}.` : notes[0];
+}
+const bare = (gap: string) => gap.replace(/^Not in the sources we have:/, '').replace(PERIOD, '');
 /** What a gap names beside the measure and the company: "by region", "in rupees". */
 function extraWords(subject: string, terms: readonly Spot[], companies: readonly Spot[]): string[] {
   const rest = [...terms, ...companies].sort((a, b) => b.start - a.start).reduce((t, x) => `${t.slice(0, x.start)} ${t.slice(x.end)}`, subject);
@@ -288,9 +294,10 @@ const GAP_WORDS = new Set('data detail details figure figures information split 
 /** Cleans what carries no citation: titles from the list, gaps through the template, questions without accusations. */
 export function cleanUncited(answer: Answer, evidence: EvidenceIndex, question = ''): Answer {
   const companiesIn = companyFinder(evidence.companies?.values() ?? []), missing = [answer.headline, ...answer.sections.flatMap((s) => s.blocks.map((b) => b.text))].flatMap(sentencesOf).filter((s) => /\b(?:is|are) not (?:available|in the sources)\b/.test(s));
-  // Said in the answer already.
-  const said = (gap: string) => missing.some((s) => { const [a, b] = [findTerms(gap), findTerms(s)], who = companiesIn(gap)[0]?.id; return a.length > 0 && !QUARTER.test(gap) && a.every((t) => b.some((x) => [...t.keys].some((k) => x.keys.has(k)))) && (!who || companiesIn(s).some((c) => c.id === who)); });
-  const kept = [...new Set(answer.gaps.flatMap((g) => cleanGap(g, evidence, question) ?? []))].filter((g) => isCodeGap(g) || !said(g));
+  // Said in the answer already: the same measure, company and period, and whatever else was asked for, such as "by region".
+  const said = (gap: string) => missing.some((s) => { const inIt = new Set(s.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem)); return saysTheSame(gap, s, companiesIn) && extraWords(bare(gap), findTerms(bare(gap)), companiesIn(bare(gap))).every((w) => inIt.has(stem(w))); });
+  const cleaned = [...new Set(answer.gaps.flatMap((g) => cleanGap(g, evidence, question) ?? []))].filter((g) => isCodeGap(g) || !said(g));
+  const kept = [...Map.groupBy(cleaned, (g) => (isCodeGap(g) ? g : `${spanOf(g).type === 'QUARTER'} ${bare(g).toLowerCase()}`)).values()].map(joinPeriods);
   const names = [...(evidence.companies?.values() ?? [])].map((c) => c.name);
   return {
     ...answer,

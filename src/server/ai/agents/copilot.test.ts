@@ -14,6 +14,7 @@ const answer = (blocks: Answer['sections'][0]['blocks'], over: Partial<Answer> =
 const good = { text: 'ROCE was 21.4%, against 23.1% a year earlier.', citationIds: ['f1', 'f2'] };
 const bad = { text: 'ROCE will reach 30%.', citationIds: ['f1'] };
 
+const plainInput = (question: string): CopilotInput => ({ allowEmbedding: false, runId: 'r', userId: 'u', question, depth: 'quick', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined });
 function start(replies: Parameters<typeof mockRuntime>[0], over: Partial<CopilotInput> = {}, options: Parameters<typeof mockRuntime>[1] = {}) {
   const mock = mockRuntime(replies, options);
   const stages: string[] = [];
@@ -140,6 +141,30 @@ describe('quick answers', () => {
     const { result, mock } = start([getRoce, { json: answer([good]) }], { instruments: [], recent: [BANK, EXAMPLE], ownDocuments: ['My note'], question: 'And its ROCE?' });
     await result;
     for (const words of [EXAMPLE.id, 'about the last one only', 'Earlier answers are not evidence', 'My note', 'call searchFilings']) assert.ok(mock.primary.seen[0].includes(words), words);
+  });
+  it('answers about the company a question names, not the last one spoken of', async () => {
+    const brief = async (over: Partial<CopilotInput>) => { const { result, mock } = start([getRoce, { json: answer([good]) }], { recent: [BANK], ...over }); await result; return mock.primary.seen[0]; };
+    for (const over of [{ instruments: [], named: [EXAMPLE] }, { instruments: [EXAMPLE] }]) { const b = await brief(over); assert.ok(b.includes('answer about that one') && !b.includes('about the last one only')); }
+  });
+  it('keeps the answer when a look-up for what is missing fails', async () => {
+    const deps = fakeDeps(), { getMetrics } = deps.market;
+    deps.market = { ...deps.market, getMetrics: async (id, keys, o) => { if (keys?.includes('gross_margin')) throw new Error('gone'); return getMetrics(id, keys, o); } };
+    const { runtime } = mockRuntime([getRoce, { json: answer([good], { gaps: ['Gross margin for Example Industries is not in the sources.'] }) }]);
+    const r = await runCopilot(plainInput('What are the ROCE and gross margin?'), { ...deps, runtime });
+    assert.deepEqual([r.outcome, r.answer.sections[0].blocks[0].text, r.answer.gaps], ['VERIFIED', good.text, ['Not in the sources we have: gross margin for Example Industries.']]);
+  });
+  it('looks for the year that is said to be missing', async () => {
+    const missing = (year: string) => ({ json: answer([good], { gaps: [`Debt to equity for Example Industries for ${year} is not in the sources.`] }) });
+    const run = async (year: string) => (await start([getRoce, missing(year)], { question: `ROCE, and debt to equity in ${year}?` }).result);
+    const [have, lack] = [await run('FY2024'), await run('FY2011')];
+    assert.deepEqual([have.answer.gaps, lack.answer.gaps], [[], ['Not in the sources we have: debt to equity for Example Industries for FY2011.']]);
+    assert.ok(have.evidence.facts.some((f) => f.metricKeys?.[0] === 'debt_to_equity' && f.periodEnd?.startsWith('2024')));
+  });
+  it('does not call missing what the plain figures show', async () => {
+    const r = await start([{ tools: [{ name: 'resolveCompany', input: { query: 'Example' } }] }, { json: answer([], { headline: '', headlineCitationIds: [], gaps: ['ROCE for Example Industries is not in the sources.', 'ROCE for Example Industries for FY2011 is not in the sources.'] }) }], { question: 'What is the ROCE?' }).result;
+    assert.equal(r.outcome, 'FACTS_ONLY');
+    assert.match(JSON.stringify(r.answer.sections), /ROCE/);
+    assert.deepEqual(r.answer.gaps.filter((g) => g.startsWith('Not in the sources')), ['Not in the sources we have: ROCE for Example Industries for FY2011.']);
   });
   it('cannot cite evidence it never fetched', async () => {
     const r = await start([{ json: answer([good]) }]).result;

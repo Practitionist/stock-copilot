@@ -52,6 +52,9 @@ export async function currentVisitor(): Promise<{ user: SessionUser | null; unsu
   try { return { user: (await currentIdentity())?.user ?? null, unsure: false }; } catch { return { user: null, unsure: true }; }
 }
 
+/** Whether the person was given a staff role that does nothing until they turn on two-step sign-in. */
+export const waitsForTwoFactor = async (): Promise<boolean> => (await currentIdentity())?.needsTwoFactor ?? false;
+
 /** For pages and server actions: redirects to /login when signed out, to the role's home when the role is wrong. */
 export async function requireUser(roles?: readonly Role[]): Promise<SessionUser> {
   // Loaded here because next/navigation cannot be imported by the node:test runner.
