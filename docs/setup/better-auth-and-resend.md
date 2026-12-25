@@ -28,7 +28,7 @@ Nothing else is needed to start. Without an AI key the copilot returns facts and
 
 ## Environment variables
 
-All of them are read and validated in `src/server/env.ts`. Blank means unset. Secrets have no fallback.
+All of them are read and validated in `src/server/env.ts`. Blank means unset. Secrets have no fallback. A Vercel preview may leave out the database and `BETTER_AUTH_SECRET` together: it then opens [without a database](../architecture/operations.md#previews).
 
 ### Required
 

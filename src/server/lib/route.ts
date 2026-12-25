@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { Role, SessionUser } from '@/contracts';
+import { NO_DATABASE, withoutDatabase } from '@/lib/database-url';
 import { getIdentity, type Identity } from '@/server/auth/session';
 import { clientIp } from './client-ip';
 import { AppError } from './errors';
@@ -20,6 +21,7 @@ export function route<B extends z.ZodType, A extends Access, P extends Record<st
     const requestId = randomUUID();
     return requestContext.run({ requestId }, async () => {
       try {
+        if (withoutDatabase()) throw new AppError('UNAVAILABLE', `${NO_DATABASE}, so this does not work here.`);
         if (!['GET', 'HEAD'].includes(req.method)) assertSameOrigin(req);
         const identity = await getIdentity(req.headers);
         const user = identity?.user ?? null;

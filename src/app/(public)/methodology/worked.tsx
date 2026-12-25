@@ -54,7 +54,7 @@ export function Worked({ spec, example }: { spec: Spec; example: Example | null 
           </p>
         </div>
       ) : (
-        <p className="self-center border-y border-dashed border-rule-strong py-6 text-sm text-ink-soft">No worked example just now: we hold no company with every figure this needs. The formula is: {FORMULAS[spec.key]}</p>
+        <p className="self-center border-y border-dashed border-rule-strong py-6 text-sm text-ink-soft">No worked example just now. The formula is: {FORMULAS[spec.key]}</p>
       )}
     </article>
   );

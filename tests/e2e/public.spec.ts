@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { still } from './privacy.support';
 
-for (const path of ['/', '/pricing', '/methodology', '/corrections', '/legal/terms', '/legal/privacy', '/legal/disclaimer', '/legal/data-sources', '/legal/grievance', '/login', '/signup']) {
+for (const path of ['/', '/pricing', '/methodology', '/methodology/answers', '/corrections', '/legal/terms', '/legal/privacy', '/legal/disclaimer', '/legal/data-sources', '/legal/grievance', '/login', '/signup']) {
   test(`${path} loads, fits the screen and passes accessibility checks`, async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));

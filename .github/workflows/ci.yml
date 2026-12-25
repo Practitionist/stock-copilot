@@ -67,5 +67,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Twelve real companies from recorded SEC responses, so the company and ask journeys run without a network.
       - run: npm run db:migrate && npm run db:seed -- --recorded
+      # A preview that has no database yet. It runs first on purpose: the journeys after it show that nothing it kept stays.
+      - run: npm run test:no-database
       - run: npm run build
       - run: npm run test:e2e

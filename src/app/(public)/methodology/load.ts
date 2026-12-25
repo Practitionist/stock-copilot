@@ -1,5 +1,6 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
+import { withoutDatabase } from '@/lib/database-url';
 import { db } from '@/server/db';
 import { log } from '@/server/lib/log';
 import { marketService } from '@/server/market';
@@ -47,12 +48,15 @@ const loadCompanies = unstable_cache(async (): Promise<{ companies: ExampleCompa
   return { companies, covered: { IN: count('IN'), US: count('US') } };
 }, ['methodology-v1'], { revalidate: 600 });
 
+const NONE: Examples = { general: SPECS.map(() => null), lender: LENDER_SPECS.map(() => null), covered: null };
+
 export async function loadExamples(): Promise<Examples> {
+  if (withoutDatabase()) return NONE;
   try {
     const { companies, covered } = await loadCompanies();
     return { general: SPECS.map((s) => buildExample(s, companies)), lender: LENDER_SPECS.map((s) => buildExample(s, companies)), covered };
   } catch (error) {
     log.error('methodology.examples_failed', { error: String(error) });
-    return { general: SPECS.map(() => null), lender: LENDER_SPECS.map(() => null), covered: null };
+    return NONE;
   }
 }

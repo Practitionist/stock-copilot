@@ -38,7 +38,7 @@ export default async function PricingPage() {
       ) : null}
 
       {catalogue === null ? (
-        <EmptyState className="mt-8" title="Plans could not be loaded">Nothing is being charged. Please try again in a moment.</EmptyState>
+        <EmptyState className="mt-8" title="Plans could not be loaded">Nothing is being charged. Please try again later.</EmptyState>
       ) : catalogue.plans.length === 0 ? (
         <EmptyState className="mt-8" title="Plans are not published yet">Check back soon. Nothing is being charged.</EmptyState>
       ) : <PlanCompare plans={catalogue.plans} canBuy={catalogue.canBuy} signedIn={Boolean(user)} />}

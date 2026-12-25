@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -14,7 +15,7 @@ export function DataGapNote({ gaps, title = 'What we could not find', className 
 
 /** Pass policy AI_DISCLOSURE from a server component (or the message's own disclosure). */
 export function AiDisclosure({ text, className }: { text: string; className?: string }) {
-  return <p className={cn('border-t border-rule pt-2 text-[13px] text-ink-faint', className)}>{text}</p>;
+  return <p className={cn('border-t border-rule pt-2 text-[13px] text-ink-faint', className)}>{text} <Link href="/methodology/answers" className="underline underline-offset-4 hover:text-ink">How we check answers</Link></p>;
 }
 
 export function EmptyState({ title, children, action, headingLevel = 2, className }: { title: string; children?: ReactNode; action?: ReactNode; headingLevel?: 2 | 3; className?: string }) {
