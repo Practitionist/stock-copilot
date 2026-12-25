@@ -13,6 +13,8 @@ describe('the check before publishing', () => {
       [join('rzp', '_live_', 'a'.repeat(14)), 'a payment key'], [join('postgresql://u:pw', '@ep-cool-name-1.aws.db.com/main'), 'a database address with a password'],
       [join('write to someone', '@gmail.com'), 'an email address'], [join('https://x.', 'netlify', '.app'), 'a private web address'], [join('see https://www.', 'notion', '.so/abc'), 'a private web address'],
       [join('http://192', '.168.1.4/'), 'a private network address'], [join('"/', 'home/someone/app"'), 'a folder on someone’s computer'],
+      [join('sb', '_secret_', 'a'.repeat(31)), 'an API key'],
+      [join('https://', 'a'.repeat(20), '.supabase', '.co'), 'a private web address'],
     ];
     for (const [text, problem] of cases) assert.ok(what(`first line\n${text}`).includes(problem), problem);
     assert.deepEqual(problemsIn('a.md', `ok\n${cases[6][0]}`, []), [[2, 'an email address']]);

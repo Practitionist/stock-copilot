@@ -3,21 +3,21 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
-import { getPayloadFromClientToken } from '@vercel/blob/client';
 import { call, closeDb, ORIGIN, signUp, type Person } from './auth.support.ts';
 import { clearMarket, makeFiling, makeInstrument, makePdf, vector } from '../fixtures/market/factories.ts';
+import { FakeStorage } from '../fixtures/storage/server.ts';
 import * as documentRoute from '@/app/api/documents/[id]/route';
 import * as fileRoute from '@/app/api/documents/[id]/file/route';
 import * as completeRoute from '@/app/api/documents/complete/route';
 import * as documentsRoute from '@/app/api/documents/route';
-import * as tokenRoute from '@/app/api/documents/upload-token/route';
+import * as linkRoute from '@/app/api/documents/upload-token/route';
 import { db } from '@/server/db';
 import { env, resetEnvForTests } from '@/server/env';
 import { deleteAllUploads, filingService } from '@/server/filings';
+import { purgeExpiredRecords } from '@/server/privacy';
 import { setQueryEmbedderForTests } from '@/server/filings/embeddings';
 import { indexFiling } from '@/server/filings/process';
 import { secFetch, SecRefusedError, setSecFetcher } from '@/server/market/providers/sec/client';
-import { FileTooLargeError, setDocumentStorageForTests } from '@/server/filings/storage';
 import { marketService } from '@/server/market';
 
 let asha: Person, ravi: Person, company: string;
@@ -93,59 +93,82 @@ describe('uploads', () => {
 });
 
 describe('uploads straight to storage', () => {
-  /** Stands in for Vercel Blob: remembers files, can lie about their size, and counts what is read. */
-  class FakeBlob {
-    files = new Map<string, Uint8Array>(); reads: string[] = []; reportedSize: number | null = null;
-    async put(key: string, bytes: Uint8Array) { this.files.set(key, bytes); }
-    async size(key: string) { const f = this.files.get(key); return f ? (this.reportedSize ?? f.byteLength) : null; }
-    async get(key: string, max = Infinity) { this.reads.push(key); const f = this.files.get(key) ?? null; if (f && f.byteLength > max) throw new FileTooLargeError(); return f; }
-    async delete(key: string) { this.files.delete(key); }
-    async deleteFolder(folder: string) { for (const k of this.files.keys()) if (k.startsWith(folder)) this.files.delete(k); }
-  }
-  let blob: FakeBlob;
-  const setToken = (v?: string) => { if (v) process.env.BLOB_READ_WRITE_TOKEN = v; else delete process.env.BLOB_READ_WRITE_TOKEN; resetEnvForTests(); };
-  beforeEach(() => { blob = new FakeBlob(); setDocumentStorageForTests(blob); setToken('vercel_blob_rw_teststore_testsecret'); });
-  afterEach(() => { setDocumentStorageForTests(null); setToken(); });
+  const store = new FakeStorage();
+  const useStore = (on: boolean) => { for (const [name, value] of [['SUPABASE_URL', store.url], ['SUPABASE_SECRET_KEY', FakeStorage.KEY]]) { if (on) process.env[name] = value; else delete process.env[name]; } resetEnvForTests(); };
+  before(() => store.start());
+  after(() => store.stop());
+  beforeEach(() => { store.reset(); store.bucket = { public: false, file_size_limit: 20_971_520, allowed_mime_types: ['application/pdf'] }; useStore(true); });
+  afterEach(() => useStore(false));
   const pathFor = (p: Person) => `incoming/${p.id}/${randomUUID()}.pdf`;
-  const askToken = (p: Person, pathname: string) => call(tokenRoute.POST, p.browser.request('/x', 'POST', { type: 'blob.generate-client-token', payload: { pathname, multipart: true, clientPayload: null } }));
+  const askLink = (p: Person, pathname: string) => call(linkRoute.POST, p.browser.request('/x', 'POST', { pathname }));
+  /** What the browser does with the link. */
+  const send = (url: string, bytes: Uint8Array, type = 'application/pdf') => fetch(url, { method: 'PUT', headers: { 'content-type': type }, body: Buffer.from(bytes) });
   const complete = (p: Person, pathname: string, extra = {}) => call(completeRoute.POST, p.browser.request('/x', 'POST', { pathname, title: 'Annual report', ...extra }));
 
   it('tells the screen which way to upload', async () => {
     const mode = async () => (await call(documentsRoute.GET, asha.browser.request('/x'))).body.upload;
-    assert.deepEqual(await mode(), { mode: 'blob', maxBytes: 20_971_520, available: true, pathPrefix: `incoming/${asha.id}/` });
-    setToken();
+    assert.deepEqual(await mode(), { mode: 'storage', maxBytes: 20_971_520, available: true, pathPrefix: `incoming/${asha.id}/` });
+    useStore(false);
     assert.deepEqual(await mode(), { mode: 'direct', maxBytes: 20_971_520, available: true, pathPrefix: `incoming/${asha.id}/` });
-    assert.equal((await askToken(asha, pathFor(asha))).status, 503);
+    assert.equal((await askLink(asha, pathFor(asha))).status, 503);
   });
 
-  it('gives a token for one PDF at one address in the caller’s own folder', async () => {
+  it('gives a link for one PDF at one address in the caller’s own folder, once', async () => {
     const pathname = pathFor(asha);
-    const r = await askToken(asha, pathname);
-    assert.equal(r.status, 200);
-    const allowed = getPayloadFromClientToken(r.body.clientToken as string);
-    assert.deepEqual([allowed.pathname, allowed.allowedContentTypes, allowed.maximumSizeInBytes, allowed.allowOverwrite, allowed.addRandomSuffix, allowed.ttlDays, allowed.onUploadCompleted], [pathname, ['application/pdf'], 20_971_520, false, false, 1, undefined]);
-    assert.ok(allowed.validUntil <= Date.now() + 30 * 60_000);
+    const link = await askLink(asha, pathname);
+    assert.equal(link.status, 200);
+    const url = link.body.url as string;
+    assert.ok(url.startsWith(`${store.url}/storage/v1/object/upload/sign/documents/${pathname}?token=`));
+    assert.ok(!JSON.stringify(link.body).includes(FakeStorage.KEY));
+    assert.equal((await send(url.replace(pathname, pathFor(asha)), pdf('elsewhere'))).status, 400, 'another address');
+    assert.equal((await send(url, pdf('page'), 'text/html')).status, 400, 'another type');
+    assert.equal((await send(url, new Uint8Array(20_971_521))).status, 400, 'over 20 MB');
+    assert.deepEqual(store.keys(), []);
+    assert.equal((await send(url, pdf('first'))).status, 200);
+    assert.equal((await send(url, pdf('second'))).status, 400, 'a second file');
+    assert.deepEqual([...store.files.values()].map((f) => f.bytes.equals(Buffer.from(pdf('first')))), [true]);
+
+    const late = (await askLink(asha, pathFor(asha))).body.url as string;
+    store.expireLinks();
+    assert.equal((await send(late, pdf('late'))).status, 400, 'an expired link');
+
     const id = randomUUID();
-    for (const bad of [pathFor(ravi), `uploads/${asha.id}/${id}.pdf`, `incoming/${asha.id}/../${ravi.id}/${id}.pdf`, `incoming/${asha.id}/sub/${id}.pdf`, `incoming/${asha.id}/${id}.html`, `incoming/${asha.id}x/${id}.pdf`, `/incoming/${asha.id}/${id}.pdf`]) assert.equal((await askToken(asha, bad)).status, 403, bad);
-    // The storage callback is not a way in either.
-    assert.equal((await call(tokenRoute.POST, asha.browser.request('/x', 'POST', { type: 'blob.upload-completed', payload: { blob: { pathname } } }))).status, 400);
+    store.requests.length = 0;
+    for (const bad of [pathFor(ravi), `uploads/${asha.id}/${id}.pdf`, `incoming/${asha.id}/../${ravi.id}/${id}.pdf`, `incoming/${asha.id}/sub/${id}.pdf`, `incoming/${asha.id}/${id}.html`, `incoming/${asha.id}x/${id}.pdf`, `/incoming/${asha.id}/${id}.pdf`]) assert.equal((await askLink(asha, bad)).status, 403, bad);
+    assert.deepEqual(store.requests, []);
+  });
+
+  it('says so when storage is down, and keeps the file for another try', async () => {
+    const pathname = pathFor(asha);
+    store.add(pathname, pdf('patience'));
+    store.down = true;
+    for (const r of [await askLink(asha, pathFor(asha)), await complete(asha, pathname)]) {
+      assert.equal(r.status, 503);
+      assert.match(r.body.error!.message, /could not reach the file store/);
+      assert.ok(!JSON.stringify(r.body).includes(store.url));
+    }
+    store.down = false;
+    const r = await complete(asha, pathname);
+    assert.equal(r.status, 201);
+    await filingService.deleteUpload(asha.id, (r.body.document as { id: string }).id);
+    assert.deepEqual(store.keys(), []);
   });
 
   it('turns a finished upload into one document, however often and however fast it is asked', async () => {
     const pathname = pathFor(asha);
-    blob.files.set(pathname, pdf('heliotrope'));
+    store.add(pathname, pdf('heliotrope'));
     const all = await Promise.all([1, 2, 3].map(() => complete(asha, pathname, { instrumentId: company })));
     assert.deepEqual(all.map((r) => r.status), [201, 201, 201]);
     const ids = [...all, await complete(asha, pathname)].map((r) => (r.body.document as { id: string }).id);
     assert.equal(new Set(ids).size, 1);
     assert.equal(await db.filing.count({ where: { ownerUserId: asha.id, id: ids[0] } }), 1);
-    assert.deepEqual([...blob.files.keys()].map((k) => k.split('/')[0]), ['uploads'], 'the waiting copy is removed');
+    assert.deepEqual(store.keys().map((k) => k.split('/')[0]), ['uploads'], 'the waiting copy is removed');
     assert.equal((await filingService.search({ query: 'heliotrope', viewerId: asha.id, allowEmbedding: true })).length, 2);
     assert.deepEqual(await filingService.search({ query: 'heliotrope', viewerId: ravi.id, allowEmbedding: true }), []);
 
     // The same file again, sent to a new address.
     const second = pathFor(asha);
-    blob.files.set(second, pdf('heliotrope'));
+    store.add(second, pdf('heliotrope'));
     for (let i = 0; i < 2; i += 1) assert.equal(((await complete(asha, second)).body.document as { id: string }).id, ids[0]);
     await filingService.deleteUpload(asha.id, ids[0]);
     assert.equal((await complete(asha, pathname)).status, 404);
@@ -153,10 +176,10 @@ describe('uploads straight to storage', () => {
 
   it('never touches another person’s upload', async () => {
     const pathname = pathFor(asha);
-    blob.files.set(pathname, pdf('secretive'));
+    store.add(pathname, pdf('secretive'));
     for (const path of [pathname, `incoming/${ravi.id}/../${asha.id}/${pathname.split('/')[2]}`]) assert.equal((await complete(ravi, path)).status, 404);
-    assert.deepEqual(blob.reads, []);
-    assert.ok(blob.files.has(pathname));
+    assert.deepEqual(store.calls(), []);
+    assert.ok(store.files.has(pathname));
     assert.equal(await db.filing.count({ where: { ownerUserId: ravi.id, title: 'Annual report' } }), 0);
     assert.equal((await complete(asha, pathFor(asha))).status, 404, 'nothing was sent');
   });
@@ -165,25 +188,34 @@ describe('uploads straight to storage', () => {
     const huge = new Uint8Array(20_971_521); huge.set(new TextEncoder().encode('%PDF-'));
     for (const [bytes, reported, message] of [[new TextEncoder().encode('<script>'), null, /not a PDF/], [huge, null, /20 MB/], [huge, 100, /20 MB/]] as const) {
       const pathname = pathFor(asha);
-      blob.reportedSize = reported;
-      blob.files.set(pathname, bytes);
+      store.reportedSize = reported;
+      store.add(pathname, bytes);
       const r = await complete(asha, pathname);
       assert.equal(r.status, 400);
       assert.match(r.body.error!.message, message);
-      assert.equal(blob.files.size, 0);
+      assert.equal(store.files.size, 0);
     }
-    blob.reportedSize = null;
+    store.reportedSize = null;
     const pathname = pathFor(asha);
-    blob.files.set(pathname, pdf('keepme'));
+    store.add(pathname, pdf('keepme'));
     assert.equal((await complete(asha, pathname, { instrumentId: 'NSE:NOPE' })).status, 400);
-    assert.ok(blob.files.has(pathname), 'a wrong company is not the file’s fault');
+    assert.ok(store.files.has(pathname), 'a wrong company is not the file’s fault');
   });
 
   it('account erasure also removes files that were never finished', async () => {
     const [mine, theirs] = [pathFor(ravi), pathFor(asha)];
-    blob.files.set(mine, pdf('a')); blob.files.set(theirs, pdf('b'));
+    store.add(mine, pdf('a')); store.add(theirs, pdf('b'));
     await deleteAllUploads(ravi.id);
-    assert.deepEqual([...blob.files.keys()], [theirs]);
+    assert.deepEqual(store.keys(), [theirs]);
+  });
+  it('are deleted by the nightly job when nobody finished them within a day', async () => {
+    const [old, recent] = [pathFor(asha), pathFor(ravi)];
+    const kept = `uploads/${asha.id}/kept.pdf`;
+    store.add(old, pdf('a'), new Date(Date.now() - 25 * 3_600_000)); store.add(recent, pdf('b'), new Date(Date.now() - 23 * 3_600_000)); store.add(kept, pdf('c'), new Date(0));
+    assert.equal((await purgeExpiredRecords()).uploads, 1);
+    assert.deepEqual(store.keys().sort(), [recent, kept].sort());
+    store.down = true;
+    await assert.rejects(purgeExpiredRecords(), /file store/);
   });
 });
 

@@ -1,7 +1,7 @@
 # ADR-0001: Host on Vercel, with Workflow and Schedules for jobs
 
 - **Status:** Accepted
-- **Date:** 2026-12-24
+- **Date:** 2026-12-24. Changed 2026-12-25: the database and files moved from Neon and Vercel Blob to Supabase, which has a Mumbai region
 
 ## Context
 
@@ -11,8 +11,8 @@ The app needs streaming answers that run for up to a minute, memos that run for 
 
 - Host the Next.js app on Vercel.
 - Use Vercel Workflow for multi-step jobs, and Schedules to start them.
-- Store documents in Vercel Blob. Call models through the AI Gateway.
-- Keep all state in Postgres on Neon, with no in-memory fallback. If the database is down, a request fails and says so.
+- Store documents in Supabase Storage. Call models through the AI Gateway.
+- Keep all state in Postgres on Supabase, in Mumbai, with no in-memory fallback. If the database is down, a request fails and says so.
 - A preview brings its own database up to date while it is built. A production build never touches data.
 
 ## Alternatives considered

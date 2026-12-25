@@ -19,6 +19,7 @@
 import crypto from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
 import pg from 'pg';
+import { appDatabaseUrl, connectionSettings, isLocalDatabase } from '../src/lib/database-url.ts';
 import { generateTemporaryPassword } from './lib/password.mjs';
 
 const ROLES = ['investor', 'business_admin', 'staff_engineer'];
@@ -27,9 +28,7 @@ class UsageError extends Error {}
 
 /** A stray DATABASE_URL in a shell must never change a real account by accident. */
 function assertDatabaseAllowed(url) {
-  let host;
-  try { host = new URL(url).hostname; } catch { throw new UsageError('DATABASE_URL is not a valid address.'); }
-  if (['localhost', '127.0.0.1', '[::1]', 'postgres'].includes(host) || process.env.ALLOW_REMOTE_USER_ADMIN === 'true') return;
+  if (isLocalDatabase(url) || process.env.ALLOW_REMOTE_USER_ADMIN === 'true') return;
   throw new UsageError('DATABASE_URL points at a remote database. Set ALLOW_REMOTE_USER_ADMIN=true for this one command to confirm.');
 }
 
@@ -73,9 +72,10 @@ async function main() {
   const [command, rawEmail, role] = process.argv.slice(2);
   if (!COMMANDS.includes(command) || !rawEmail) throw new UsageError('Choose a command and an email.');
   if (command === 'set-role' && !ROLES.includes(role)) throw new UsageError(`Unknown role "${role ?? ''}".`);
-  if (!process.env.DATABASE_URL) throw new UsageError('DATABASE_URL is not set.');
-  assertDatabaseAllowed(process.env.DATABASE_URL);
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const url = appDatabaseUrl(process.env);
+  if (!url) throw new UsageError('DATABASE_URL is not set.');
+  assertDatabaseAllowed(url);
+  const client = new pg.Client(connectionSettings(url));
   await client.connect();
   try {
     await client.query('BEGIN');

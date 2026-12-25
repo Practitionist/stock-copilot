@@ -2,26 +2,32 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { previewDatabaseUrl } from '../../scripts/preview-database.mjs';
+import { previewDatabaseUrl, withoutAddress } from '../../scripts/preview-database.mjs';
 import { buildSteps } from '../../scripts/vercel-build.mjs';
 
-const DATABASE_URL = 'postgresql://u:p@ep-x-pooler.example.test/db?sslmode=require';
-const PREVIEW = { VERCEL: '1', VERCEL_ENV: 'preview', DATABASE_URL };
+const POSTGRES_URL_NON_POOLING = 'postgresql://u.projectref:p%40ss@db.example.test:5432/db?sslmode=require';
+const PREVIEW = { VERCEL: '1', VERCEL_ENV: 'preview', POSTGRES_URL_NON_POOLING };
 
 describe('the preview database script', () => {
   it('accepts only a Vercel preview build with a database of its own', () => {
-    assert.equal(previewDatabaseUrl(PREVIEW), 'postgresql://u:p@ep-x.example.test/db?sslmode=require');
+    assert.equal(previewDatabaseUrl(PREVIEW), POSTGRES_URL_NON_POOLING);
     for (const env of [{}, { ...PREVIEW, VERCEL_ENV: 'production' }, { ...PREVIEW, VERCEL_ENV: 'development' }, { ...PREVIEW, VERCEL_ENV: undefined }, { ...PREVIEW, VERCEL: undefined }]) assert.throws(() => previewDatabaseUrl(env), /only runs in a Vercel preview/);
-    assert.throws(() => previewDatabaseUrl({ ...PREVIEW, DATABASE_URL: '' }), /not set for previews/);
+    assert.throws(() => previewDatabaseUrl({ ...PREVIEW, POSTGRES_URL_NON_POOLING: '' }), /address is set for previews/);
   });
   it('stops before touching anything when it is run anywhere else, and prints no address', () => {
     for (const VERCEL_ENV of ['production', '']) {
-      const { status, stderr, stdout } = spawnSync(process.execPath, ['scripts/preview-database.mjs'], { env: { PATH: process.env.PATH, NODE_ENV: 'test', VERCEL: '1', VERCEL_ENV, DATABASE_URL }, encoding: 'utf8' });
+      const { status, stderr, stdout } = spawnSync(process.execPath, ['scripts/preview-database.mjs'], { env: { PATH: process.env.PATH, NODE_ENV: 'test', VERCEL: '1', VERCEL_ENV, POSTGRES_URL_NON_POOLING }, encoding: 'utf8' });
       assert.equal(status, 1);
       assert.match(stderr, /only runs in a Vercel preview/);
       assert.ok(!`${stdout}${stderr}`.includes('example.test'));
     }
   });
+});
+
+it('the build log names neither the server, the project nor the password', () => {
+  const text = withoutAddress('schema "public" at "db.example.test:5432", u.projectref, projectref, p@ss, p%40ss: 5 migrations found', POSTGRES_URL_NON_POOLING);
+  assert.ok(!/example|projectref|ss[,:]/.test(text), text);
+  assert.match(text, /5 migrations found/);
 });
 
 describe('the build on Vercel', () => {
@@ -31,8 +37,8 @@ describe('the build on Vercel', () => {
     assert.ok(buildSteps(PREVIEW).flat().includes('scripts/preview-database.mjs'));
     for (const VERCEL_ENV of ['production', 'development', 'staging', undefined]) assert.deepEqual(buildSteps({ ...PREVIEW, VERCEL_ENV }), [['npm', 'run', 'build']]);
   });
-  it('runs in Singapore, with no job more often than the free plan allows', () => {
-    assert.deepEqual(config.regions, ['sin1']);
+  it('runs in Mumbai, next to the database, with no job more often than the free plan allows', () => {
+    assert.deepEqual(config.regions, ['bom1']);
     for (const [name, { schedule, path }] of Object.entries(config.schedules)) {
       assert.equal(path, `/api/cron/${name}`);
       const minute = schedule.split(' ')[0];

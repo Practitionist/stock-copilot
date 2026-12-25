@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "node scripts/vercel-build.mjs",
   "regions": [
-    "sin1"
+    "bom1"
   ],
   "schedules": {
     "refreshCoverage": {

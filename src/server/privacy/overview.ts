@@ -7,7 +7,7 @@ import { listConsents } from './consent';
 import { USER_TABLES, countTables, type CategoryId, type UserTable } from './inventory';
 import { RETENTION, yearsFor } from './retention';
 
-const HOST = ['Vercel (hosting)', 'Neon (database)'];
+const HOST = ['Vercel (hosting)', 'Supabase (database and files)'];
 const untilDeleted = 'Until you delete it or your account.';
 const CATEGORIES: Record<CategoryId, Omit<DataCategory, 'id' | 'count' | 'retention'>> = {
   account: { label: 'Account and sign-in', purpose: 'To let you in and keep your account safe', canDelete: false, processors: [...HOST, 'Google (if you sign in with it)', 'Resend (account emails, when switched on)'] },

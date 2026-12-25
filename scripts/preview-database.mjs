@@ -5,25 +5,33 @@
  * A database that holds tables but no migration history is refused by Prisma itself.
  */
 import { spawnSync } from 'node:child_process';
+import { migrationDatabaseUrl } from '../src/lib/database-url.ts';
 
-/** The direct address of a preview's database, or an error. Migrations need a session, which Neon's pooler does not give. */
+/** The session address of a preview's database, or an error. */
 export function previewDatabaseUrl(env) {
   if (env.VERCEL !== '1' || env.VERCEL_ENV !== 'preview') throw new Error('This script only runs in a Vercel preview build.');
-  if (!env.DATABASE_URL) throw new Error('DATABASE_URL is not set for previews.');
-  const url = new URL(env.DATABASE_URL);
-  url.hostname = url.hostname.replace('-pooler.', '.');
-  return url.toString();
+  const url = migrationDatabaseUrl(env);
+  if (!url) throw new Error('No database address is set for previews.');
+  return url;
 }
 
-function run(command, args, extra) {
-  const { status } = spawnSync(command, args, { stdio: 'inherit', env: { ...process.env, ...extra } });
+/** Prisma names the server it talks to. The build log should not. */
+export function withoutAddress(text, address) {
+  const { host, hostname, username, password } = new URL(address);
+  const parts = [address, host, hostname, password, decodeURIComponent(password), ...(username.includes('.') ? [username, username.split('.')[1]] : [])];
+  return parts.filter(Boolean).reduce((t, part) => t.replaceAll(part, '[hidden]'), text);
+}
+
+function run(command, args, url, extra) {
+  const { status, stdout, stderr } = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...extra } });
+  console.log(withoutAddress(`${stdout ?? ''}${stderr ?? ''}`, url));
   if (status !== 0) throw new Error(`${args.slice(0, 3).join(' ')} failed`);
 }
 
 function main() {
   const url = previewDatabaseUrl(process.env);
-  run('npx', ['prisma', 'migrate', 'deploy'], { DATABASE_URL_UNPOOLED: url, ALLOW_REMOTE_MIGRATION: 'true' });
-  run('npm', ['run', 'db:seed', '--', '--recorded'], { PREVIEW_SEED: 'true', DATABASE_URL: url, NODE_ENV: 'development', BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || 'unused-by-the-seed-script-but-required' });
+  run('npx', ['prisma', 'migrate', 'deploy'], url, { DATABASE_URL_UNPOOLED: url, ALLOW_REMOTE_MIGRATION: 'true' });
+  run('npm', ['run', 'db:seed', '--', '--recorded'], url, { PREVIEW_SEED: 'true', DATABASE_URL: url, NODE_ENV: 'development', BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || 'unused-by-the-seed-script-but-required' });
 }
 
 if (process.argv[1]?.endsWith('preview-database.mjs')) {

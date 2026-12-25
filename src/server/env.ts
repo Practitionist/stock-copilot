@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { appDatabaseUrl } from '@/lib/database-url';
 import { siteUrl } from '@/lib/site-url';
 
 /** Every environment read goes through here. A blank variable counts as unset. No secret has a fallback. */
@@ -8,6 +9,7 @@ const flag = z.preprocess(blank, z.enum(['true', 'false']).default('false')).tra
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  /** Or one of the names Vercel's Supabase integration sets. See src/lib/database-url.ts. */
   DATABASE_URL: z.preprocess(blank, z.string().min(1)),
   BETTER_AUTH_SECRET: z.preprocess(blank, z.string().min(32)),
   NEXT_PUBLIC_APP_URL: z.preprocess(blank, z.url().default('http://localhost:3000')),
@@ -22,7 +24,9 @@ const schema = z.object({
   AI_DAILY_BUDGET_USD: z.preprocess(blank, z.coerce.number().positive().default(10)),
   AI_USER_DAILY_BUDGET_USD: z.preprocess(blank, z.coerce.number().positive().default(1)),
   RAZORPAY_KEY_ID: optional, RAZORPAY_SECRET: optional, RAZORPAY_WEBHOOK_SECRET: optional,
-  BLOB_READ_WRITE_TOKEN: optional, CRON_SECRET: optional,
+  /** Uploaded files. Both, or they are kept on this machine (never in production). The secret key opens everything: server only. */
+  SUPABASE_URL: z.preprocess(blank, z.url().optional()), SUPABASE_SECRET_KEY: optional,
+  CRON_SECRET: optional,
   LANGFUSE_PUBLIC_KEY: optional, LANGFUSE_SECRET_KEY: optional, LANGFUSE_BASE_URL: optional, SENTRY_DSN: optional,
   INDIA_VENDOR_BASE_URL: optional, INDIA_VENDOR_API_KEY: optional, INDIA_VENDOR_LICENCE_REF: optional,
   /** SEBI Research Analyst registration. Unset = research-tool mode. See src/server/policy.ts. */
@@ -35,7 +39,7 @@ let cached: Env | undefined;
 
 export function env(): Env {
   if (cached) return cached;
-  const parsed = schema.safeParse({ ...process.env, NEXT_PUBLIC_APP_URL: siteUrl() });
+  const parsed = schema.safeParse({ ...process.env, DATABASE_URL: appDatabaseUrl(process.env), NEXT_PUBLIC_APP_URL: siteUrl() });
   if (!parsed.success) throw new Error(`Invalid environment: ${parsed.error.issues.map((i) => `${i.path.join('.')} (${i.message})`).join(', ')}`);
   return (cached = parsed.data);
 }

@@ -70,9 +70,12 @@ export async function deleteAllUploads(userId: string): Promise<number> {
   const filings = await db.filing.findMany({ where: { ownerUserId: userId }, select: { id: true } });
   for (const f of filings) await deleteUpload(userId, f.id);
   // Files sent to storage but never finished have no row; they are found by folder.
-  if (uploadMode().mode === 'blob') await documentStorage().deleteFolder(incomingFolder(userId));
+  if (uploadMode().mode === 'storage') await documentStorage().deleteFolder(incomingFolder(userId));
   return filings.length;
 }
+
+/** Storage keeps a file that was sent but never finished for ever, so the nightly job removes it after a day. */
+export const purgeAbandonedUploads = async (now: Date): Promise<number> => (uploadMode().mode === 'storage' ? documentStorage().purgeIncoming(new Date(now.getTime() - 86_400_000)) : 0);
 
 export async function readUpload(userId: string, filingId: string): Promise<{ title: string; bytes: Uint8Array }> {
   const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId } });
