@@ -22,6 +22,8 @@ export interface CopilotInput {
   history: { role: 'user' | 'assistant'; content: string }[];
   /** Companies the question names, also those we have no accounts of. */
   named?: InstrumentRef[];
+  /** Set when it compares many companies at once. Their figures are fetched and drawn before a model is asked. */
+  many?: { companies: InstrumentRef[]; /** The one the question is about. */ focus: InstrumentRef | null };
   /** Companies of the conversation in the order they came up, when the question names none. */
   recent?: InstrumentRef[];
   /** The person's own documents this question goes to first, oldest first. */

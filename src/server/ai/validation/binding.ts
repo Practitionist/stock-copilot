@@ -297,7 +297,7 @@ export function findBindingProblems(text: string, candidates: readonly BindingCa
 }
 
 export interface CitedSource { id: string; /** Undefined when we do not know whose it is, as for a calculation over several companies. */ companyIds?: ReadonlySet<string>; /** Empty for a fact. */ passage: string }
-const PEERS = /\b(?:peers?|rivals?|competitors?|others?|another|both|each|either|(?:two|three|four|five)\s+(?:companies|banks|lenders))\b/i;
+const PEERS = /\b(?:peers?|rivals?|competitors?|others?|another|both|each|either|(?:two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+(?:(?:private|public)(?:\s+sector)?\s+)?(?:companies|banks|lenders))\b/i;
 /** Words that show the sentence is still about the company whose document it is. */
 const OWN_VOICE = /\b(?:the\s+(?:company|bank|firm|group|filing|report|document)|it|its|management)\b/i;
 

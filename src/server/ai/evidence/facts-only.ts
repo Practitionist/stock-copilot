@@ -38,8 +38,8 @@ function pickCompany(phrase: string, hits: readonly InstrumentRef[]): Instrument
 }
 
 /** More than a board holds, so that we can say who was left out. */
-const MOST_FOUND = 8;
-const MOST_LOOKED_UP = 30;
+const MOST_FOUND = BOARD_LIMITS.companies + 3;
+const MOST_LOOKED_UP = 40;
 /** Finds the companies named in the question, in the order they are written. Only strong matches count: showing the wrong company's figures is worse than showing none. */
 export async function companiesInQuestion(question: string, market: AiDeps['market']): Promise<InstrumentRef[]> {
   // A name does not run across a comma, so a list of companies stays a list.
@@ -115,7 +115,20 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
 
   const sections: Answer['sections'] = [];
   let overview = false;
-  for (const instrument of instruments) {
+  // Many companies are read measure by measure, in order. Company by company nobody could compare them.
+  const many = instruments.length >= 5;
+  if (many) {
+    const keys = [...new Set(instruments.flatMap((i) => { const { asked } = topicMetrics(question, i.entityType); return asked.length ? asked : overviewMetrics(i.entityType).filter((k) => METRIC_BY_KEY.get(k)?.unit !== 'currency'); }))].slice(0, 5);
+    const facts: Known[] = [];
+    for (const i of instruments) facts.push(...(await addMetrics({ deps, ledger }, i, keys, 'ANNUAL', 1)).facts.filter((f) => f.value !== null));
+    for (const k of keys) {
+      const d = METRIC_BY_KEY.get(k)!, low = d.higherIsBetter === false, mine = facts.filter((f) => f.metricKeys?.[0] === k).sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!));
+      if (mine.length) sections.push({ title: `${d.label}, ${low ? 'lowest' : 'highest'} first`, blocks: mine.map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
+      const absent = instruments.filter((i) => !mine.some((f) => f.company!.id === i.id));
+      if (absent.length) gaps.push(`${d.label} is not available for ${list(absent.map(nameOf))}.`);
+    }
+  }
+  for (const instrument of many ? [] : instruments) {
     const topic = topicMetrics(question, instrument.entityType);
     const owes = asksWhatLenderOwes(question, instrument.entityType);
     if (owes) {

@@ -1,4 +1,5 @@
 import 'server-only';
+import { WITHOUT_ACCOUNTS } from './held';
 import { reportEditsSchema, type ReadReport, type ReportEdits, type ReportFiguresView } from '@/contracts';
 import { displayName } from '@/lib/company-name';
 import type { Prisma } from '@/generated/prisma/client';
@@ -7,7 +8,7 @@ import { financeEngine } from '@/server/finance';
 import { AppError } from '@/server/lib/errors';
 import { toDate } from '@/server/market/statements';
 import { changesIn } from './read/read';
-import { accountsOf, BASES, entityOfReport, NO_EDITS } from './figures';
+import { accountsOf, BASES, editedTables, entityOfReport, NO_EDITS } from './figures';
 import { otherReports } from './private-figures';
 import { LEASE_MS } from './reading';
 import { failedChecks, viewOf } from './view';
@@ -35,7 +36,7 @@ async function viewFrom(userId: string, f: Loaded): Promise<ReportFiguresView> {
   const died = r?.status === 'READING' && Date.now() - r.startedAt.getTime() > LEASE_MS;
   const shown = r && (r.status === 'REVIEW' || r.status === 'CONFIRMED') && r.read ? viewOf(r.read as unknown as ReadReport, editsOf(r.edits), i ? await otherReports(userId, i.id, f.id) : []) : null;
   return {
-    filingId: f.id, title: f.title, company: i && { id: i.id, name: displayName(i.name), covered: i.coverage }, status: !r ? 'NONE' : died ? 'FAILED' : r.status, error: died ? STOPPED : r?.error ?? null, revision: r?.revision ?? 0, inUse: r?.confirmedRevision ?? null,
+    filingId: f.id, title: f.title, company: i && { id: i.id, name: displayName(i.name), covered: i.coverage && !(await db.instrument.count({ where: { AND: [{ id: i.id }, WITHOUT_ACCOUNTS] } })) }, status: !r ? 'NONE' : died ? 'FAILED' : r.status, error: died ? STOPPED : r?.error ?? null, revision: r?.revision ?? 0, inUse: r?.confirmedRevision ?? null,
     ...(shown ?? { entityType: 'GENERAL', notes: [], accounts: [], tables: [], printed: {}, spare: [], edits: NO_EDITS }),
   };
 }
@@ -60,7 +61,7 @@ export async function confirmReport(userId: string, filingId: string, input: { r
   const read = r.read as unknown as ReadReport, edits = editsOf(r.edits), entityType = entityOfReport(read, edits);
   const view = await viewFrom(userId, f), failed = failedChecks(view.accounts);
   if (failed !== input.failedChecks) throw new AppError('CONFLICT', 'The checks changed since you looked. Load the page again.', { failed });
-  const changes = changesIn(read.tables);
+  const changes = changesIn(editedTables(read, edits));
   const data = accountsOf(read, edits).flatMap((a) => {
     const kept = a.periods.filter((p) => Object.keys(a.items.get(p.end)!).length > 0);
     return kept.map((p) => ({ filingId, basis: a.basis, periodEnd: toDate(p.end), reportEnd: toDate(a.periods[0].end), entityType, currency: a.currency, items: json(a.items.get(p.end)), integrity: json([...financeEngine.checkIntegrity(a.items.get(p.end)!), ...changes.filter((c) => c.basis === a.basis && c.end === p.end).map((c) => ({ rule: c.kind, detail: c.label })), ...(p.restated ? [{ rule: 'restated', detail: '' }] : [])]),

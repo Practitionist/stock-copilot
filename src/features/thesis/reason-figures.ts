@@ -17,7 +17,7 @@ export interface ReasonFigures {
   /** Ends and step of a draggable limit: a little beyond the figures, in round numbers. */
   range: { min: number; max: number; step: number };
 }
-const FINEST: Record<UnitKind, number> = { percent: 0.1, ratio: 0.01, score: 0.01, days: 1, count: 1, currency: 1e5 };
+const FINEST: Record<UnitKind, number> = { percent: 0.1, finePercent: 0.01, ratio: 0.01, score: 0.01, days: 1, count: 1, currency: 1e5 };
 
 function rangeOf(values: readonly (number | null)[], unit: UnitKind): ReasonFigures['range'] {
   const known = real(values);

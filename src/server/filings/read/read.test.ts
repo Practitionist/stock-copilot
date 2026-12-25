@@ -47,6 +47,15 @@ describe('who speaks', () => {
   it('finds no speakers where nobody speaks', () => { assert.ok(read(RESULTS).chunks.every((c) => c.section === null)); assert.equal(speakerOf('Part II, Item 7. Management’s Discussion'), null); });
 });
 
+describe('text made to be slow', () => {
+  it('is read in good time, whatever is on the lines', () => {
+    const lines = ['Aa '.repeat(4000), `${'a'.repeat(9000)}:`, 'A'.repeat(9000), 'Mr. '.repeat(3000), '9 '.repeat(5000), 'the and of '.repeat(1500), 'quarter ended '.repeat(900), 'Moderator:', 'from the line of '.repeat(700), '•'.repeat(5000)];
+    const start = Date.now(), { details, chunks } = readDocument(Array.from({ length: 60 }, (_, i) => ({ page: i + 1, lines })), TODAY);
+    openingOf(details.type, chunks);
+    assert.ok(Date.now() - start < 8000, `${Date.now() - start} ms`);
+  });
+});
+
 describe('what a document is', () => {
   it('works out the kind, the company, the period and the date', () => {
     assert.deepEqual(recognise(pages(CALL), TODAY), { type: 'TRANSCRIPT', company: 'Example Pumps Limited', periodEnd: '2026-09-30', date: '2026-10-21' });

@@ -1,6 +1,7 @@
 import type { Answer, Passage } from '../../../contracts/index.ts';
 import { DOCUMENT_TYPE_NAMES, type AskedDocument } from '../../../contracts/document.ts';
 import { longDate } from '../evidence/format.ts';
+import { groupIn } from '../evidence/groups.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import { choosePassages } from '../evidence/passages.ts';
 import { pieces } from '../evidence/sentences.ts';
@@ -21,7 +22,9 @@ export const describeDocuments = (documents: readonly AskedDocument[]): string =
 
 /** Words for the document itself and the people in it. Every page has them, so they find nothing. */
 const OF_DOCUMENTS = /^(?:call|document|transcript|presentation|slide|release|report|page|management|analyst|mention|tone|buy|sell|hold|baare|bola|bole|kaha)/;
-const termsOf = (question: string, documents: readonly AskedDocument[]) => searchTerms(question, documents.flatMap((d) => d.companyName ?? [])).filter((t) => !OF_DOCUMENTS.test(t.word));
+/** "Margins, against all private sector banks" looks for margins. */
+const OF_GROUP = /^(?:private|pvt|sector|bank|lender|indian)/;
+const termsOf = (question: string, documents: readonly AskedDocument[]) => searchTerms(question, documents.flatMap((d) => d.companyName ?? [])).filter((t) => !OF_DOCUMENTS.test(t.word) && !(groupIn(question, []) && OF_GROUP.test(t.word)));
 /** "Thank you. Please go ahead." carries nothing. A short question does. */
 const isTalk = (p: Passage) => p.text.length < 60 && !/[\d?]/.test(p.text);
 const useful = (p: Passage) => !isTalk(p) && speakerOf(p.section)?.role !== 'moderator';

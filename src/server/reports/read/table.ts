@@ -1,12 +1,12 @@
 import type { Place, ReadCell, ReadPeriod, ReadUnit, ReportBasis, ReportStatement } from '../../../contracts/report.ts';
-import { basisNamed, closeUp, isInternational, isPartYear, isRestated, namesMonth, periodEnd, statementNamed, unitIn } from './headings.ts';
+import { basisNamed, closeUp, isPartYear, isRestated, namesMonth, periodEnd, standardNamed, statementNamed, unitIn } from './headings.ts';
 import { placeAround, startsWithWords, textOf, type Line, type Word } from './layout.ts';
 import { mayBePage } from './printed.ts';
 import { isAmount, isFigureLike, isYear, parseFigure } from './numbers.ts';
 
 /** One statement, or part of one, as found on one panel of a page. */
 export interface RawRow { label: string; under: string[]; places: Place[]; cells: (ReadCell | null)[] }
-export interface RawTable { page: number; title: string | null; kind: ReportStatement | null; basis: ReportBasis | null; unit: ReadUnit | null; /** Empty when the columns carry no year, as on a second page. */ periods: ReadPeriod[]; columns: number; partYear: boolean; /** Under IFRS, not the rules Indian law asks for. */ international: boolean; rows: RawRow[] }
+export interface RawTable { page: number; title: string | null; kind: ReportStatement | null; basis: ReportBasis | null; unit: ReadUnit | null; /** Empty when the columns carry no year, as on a second page. */ periods: ReadPeriod[]; columns: number; partYear: boolean; /** The rules the page says its accounts follow. Null when it does not say. */ standard: 'IFRS' | 'INDIAN' | null; rows: RawRow[] }
 
 interface Column { x0: number; x1: number; words: Word[] }
 const HEADING_LINES = 14;
@@ -86,20 +86,22 @@ export function readTable(printed: readonly Line[], page: number, sides: readonl
   const running = [printed.slice(0, 3).map((l) => textOf(l.words)), printed.slice(-2).map((l) => textOf(l.words)), sides, printed.map((l) => textOf(l.words)).filter((t) => /^(?:the\s+|see\s+)?accompanying\s+notes/i.test(t))].map((t) => t.filter((x) => /financial\s+statements?/i.test(x)).join(' '));
   return {
     page, title: name, kind: title?.kind ?? aside?.kind ?? null, basis: [name ?? '', ...running].reduce<ReportBasis | null>((b, t) => b ?? basisNamed(t), null), unit: unitOf(lines, title?.from ?? 0, first) ?? sides.reduce<ReadUnit | null>((u, t) => u ?? unitIn(t), null), partYear: isPartYear(heads.join(' ')),
-    international: [name ?? '', ...running, ...heading.slice(0, HEADING_LINES).map((l) => textOf(l.words))].some(isInternational),
+    standard: standardNamed([name ?? '', ...running, ...heading.slice(0, HEADING_LINES).map((l) => textOf(l.words))]),
     periods: dated.map(({ end, restated }) => ({ end, restated })), columns: used.length,
     rows: rowsOf(lines.slice(headingsFrom(lines, first, slots[0].from)), used, notes, page),
   };
 }
 
-/** The one statement named beside the table. Two different ones are not chosen between. */
+/** The one statement named beside the table. Two different ones, or the same of the group and of the company alone, are not chosen between. */
 function besideTable(sides: readonly string[]): { text: string; kind: ReportStatement } | null {
   const named = sides.flatMap((text) => { const kind = statementNamed(text); return kind ? [{ text: closeUp(text), kind }] : []; });
-  return new Set(named.map((n) => n.kind)).size === 1 ? named[0] : null;
+  return new Set(named.map((n) => `${n.kind} ${basisNamed(n.text)}`)).size === 1 ? named[0] : null;
 }
-/** The page number in the top or bottom line can stand right under the figures, and is not one of them. Nor is the "st" of 31st, set higher, a line. */
+/** What stands beside a page number: the name of the report, of the company or of the section. */
+const FURNITURE = /\breports?\b|\blimited\b|\bltd\b|\boverview\b|\bfinancial\s+statements?\b/i;
+/** The page number in the top or bottom line can stand right under the figures, and is not one of them. "Basic 5 6" there is a row all the same. Nor is the "st" of 31st, set higher, a line. */
 function withoutPageNumber(lines: readonly Line[], page: number): readonly Line[] {
-  const isFurniture = (l: Line) => { const n = l.words.filter((w) => isFigureLike(w.text)).map((w) => w.text); return n.length > 0 && n.every((t) => mayBePage(t, page)) && (n.length === 1 || (n.length === 2 && Number(n[1]) === Number(n[0]) + 1)) && !namesMonth(textOf(l.words)); };
+  const isFurniture = (l: Line) => { const n = l.words.filter((w) => isFigureLike(w.text)).map((w) => w.text), alone = n.length === 1 && l.words.length === 1; return n.length > 0 && (alone || FURNITURE.test(textOf(l.words))) && n.every((t) => mayBePage(t, page)) && (n.length === 1 || (n.length === 2 && Number(n[1]) === Number(n[0]) + 1)) && !namesMonth(textOf(l.words)); };
   return lines.filter((l, i) => !((i < 2 || i >= lines.length - 2) && isFurniture(l)) && !l.words.every((w) => /^(?:st|nd|rd|th)$/.test(w.text)));
 }
 

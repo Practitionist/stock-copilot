@@ -30,8 +30,10 @@ before(async () => {
   server = createServer((req, res) => { asked.push(req.url!); const f = files[req.url!] ?? 404; if (typeof f === 'number') { res.writeHead(f).end(); return; } res.writeHead(200, { 'content-length': String(f.length) }).end(Buffer.from(f)); });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
 });
-beforeEach(() => {
+beforeEach(async () => {
   asked = [];
+  // One made-up site and few people for many tests: the hourly limits of links are not what they are about.
+  await db.rateLimit.deleteMany({ where: { key: { contains: 'link' } } });
   files = { '/q2.pdf': linesPdf(CALL), '/q1.pdf': linesPdf(EARLIER_CALL), '/results.pdf': linesPdf(RESULTS), '/trapped.pdf': linesPdf(TRAPPED), '/page.pdf': new TextEncoder().encode('<html>Sign in</html>'), '/annual.pdf': testReports()[0].pdf };
   setLinkNetworkForTests({ resolve: async () => [{ address: '23.45.67.89', family: 4 }], request: (url, { headers, signal }) => http.request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: url.pathname, headers, signal, agent: false }) });
 });
@@ -78,9 +80,9 @@ describe('a document from a link', () => {
   it('counts towards what a person may transfer, and stops there before reading', async () => {
     const p = await signUp('limit');
     await read(p, 'q2.pdf');
-    const row = () => db.rateLimit.findUniqueOrThrow({ where: { key: `app:transfer:${p.id}` } });
+    const row = () => db.rateLimit.findUniqueOrThrow({ where: { key: `app:sent:${p.id}` } });
     assert.equal((await row()).count, 4); // one megabyte, counted in quarters
-    await db.rateLimit.update({ where: { key: `app:transfer:${p.id}` }, data: { count: 800 } });
+    await db.rateLimit.update({ where: { key: `app:sent:${p.id}` }, data: { count: 800 } });
     asked = [];
     assert.equal((await link(p, `${SITE}/q1.pdf`)).status, 429);
     assert.deepEqual(asked, []);
@@ -167,6 +169,16 @@ describe('asking about it', () => {
     assert.ok(seen[0].includes('Karan Vora (analyst)'));
     const quote = answer.citations[0];
     assert.ok(quote.type === 'passage' && quote.provenance.sourceUrl === `${SITE}/trapped.pdf` && quote.page === 2);
+  });
+  it('answers from the document also when the question speaks of a group of banks, and compares the banks when no document is chosen', async () => {
+    for (const [id, name] of [['NSE:HDFCBANK', 'HDFC Bank Limited'], ['NSE:ICICIBANK', 'ICICI Bank Limited'], ['NSE:AXISBANK', 'Axis Bank Limited'], ['NSE:KOTAKBANK', 'Kotak Mahindra Bank Limited']]) await makeInstrument({ id, name, country: 'IN', coverage: true });
+    const d = await read(asha, 'q2.pdf'), question = 'How do margins compare with all private sector banks?';
+    const about = (await ask(asha, question, [d.id], null)).answer;
+    assert.ok(about.citations.length > 0 && about.citations.every((c) => c.type === 'passage' && c.filingId === d.id));
+    assert.equal(about.board, undefined);
+    assert.doesNotMatch(JSON.stringify(about.answer), /Compared here/);
+    assert.match(JSON.stringify((await ask(asha, question, [], null)).answer.answer), /Compared here: .*HDFC Bank/);
+    await clearMarket();
   });
   it('refuses a document of someone else, and one that is gone', async () => {
     const d = await read(asha, 'q2.pdf');

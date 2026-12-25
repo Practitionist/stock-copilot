@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import type { FigureRef, InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
 import { isMetricKey, METRIC_BY_KEY, METRICS } from '../../../contracts/metrics.ts';
+import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { screenQuerySchema } from '../../../contracts/screener.ts';
 import type { Fact, FactUnit } from '../validation/factsheet.ts';
+import { rankingLines } from '../validation/ranking.ts';
 import { extractNumbers, normaliseText } from '../validation/grounding.ts';
 import { fundingOf } from '../evidence/lender-debt.ts';
 import { safeLabel } from '../evidence/untrusted.ts';
@@ -14,6 +16,8 @@ const metricKey = z.string().refine(isMetricKey, 'Unknown metric key');
 export const METRIC_GUIDE = METRICS.map((m) => `${m.key} (${m.label})`).join(', ');
 const describe = (i: InstrumentRef) => `${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType} | ${i.country} | ${i.sector ?? 'sector unknown'} | ${i.coverage ? 'has reported numbers' : 'no reported numbers yet'}`;
 
+/** Whether the lowest figure is the good end, and so comes first. */
+export const lowerFirst = (key: string) => METRIC_BY_KEY.get(key)?.higherIsBetter === false;
 /** Newest first, whatever order the store returns. */
 export const newestFirst = (points: readonly MetricPoint[]) => [...points].sort((a, b) => b.periodEnd.localeCompare(a.periodEnd));
 
@@ -79,8 +83,8 @@ const getForensics = defineTool({
 
 const compare = defineTool({
   name: 'compare', scope: 'public', timeoutMs: 10_000, maxChars: 9000,
-  description: 'The latest yearly value of the same metrics for 2 to 5 companies.',
-  inputSchema: z.object({ instrumentIds: z.array(instrumentId).min(2).max(5), metricKeys: z.array(metricKey).min(1).max(8) }),
+  description: 'The latest yearly value of the same metrics for 2 to 10 companies.',
+  inputSchema: z.object({ instrumentIds: z.array(instrumentId).min(2).max(BOARD_LIMITS.companies), metricKeys: z.array(metricKey).min(1).max(8) }),
   async execute(input, ctx) {
     ctx.onProgress('reading', 'Comparing reported numbers');
     const rows = await Promise.all(input.instrumentIds.map((id) => instrumentOrThrow(ctx, id)));
@@ -89,7 +93,8 @@ const compare = defineTool({
       const { facts, missing } = await addMetrics(ctx, instrument, input.metricKeys, 'ANNUAL', 1);
       results.push(...facts.map(ctx.ledger.factLine), ...missing.map((k) => `${safeLabel(instrument.name, 60)}: ${METRIC_BY_KEY.get(k)?.label ?? k} is not available.`));
     }
-    return results.join('\n');
+    const places = rankingLines([...ctx.ledger.facts.values()].filter((f) => rows.some((r) => r.id === f.company?.id) && input.metricKeys.includes(f.metricKeys?.[0] ?? '')), lowerFirst, (f) => f.company!.name);
+    return [...results, ...(places.length ? ['PLACES (copy a place from here, never work one out):', ...places] : [])].join('\n');
   },
 });
 
@@ -148,7 +153,7 @@ const calculate = defineTool({
     let currency: 'INR' | 'USD' | undefined;
     let asOf = '';
     const units = new Set<FactUnit>();
-    const used: Fact[] = [];
+    const used: NonNullable<ReturnType<typeof ctx.ledger.facts.get>>[] = [];
     const inputs: { basis: readonly FigureRef[] }[] = [];
     for (const key of spec.args) {
       const arg = args[key];
@@ -183,11 +188,12 @@ const calculate = defineTool({
     const unit = result.unit === 'same as inputs' ? [...units][0] : UNIT_ALIASES[result.unit];
     if (!unit) return 'This formula returned a unit we cannot show.';
     const fact = ctx.ledger.addFact({
-      dedupe: `calc:${name}:${JSON.stringify(values)}`, label: `${result.label} (calculated: ${parts.join(', ')})`, value: result.value, unit,
+      // By what it was worked out from: two companies can have the same figures and not the same history.
+      dedupe: `calc:${name}:${JSON.stringify(spec.args.map((key) => args[key]))}`, label: `${result.label} (calculated: ${parts.join(', ')})`, value: result.value, unit,
       currency: unit === 'currency' ? currency : undefined, formulaVersion: result.formulaVersion,
       // Only when every input can be looked up again: a sum with one unknown part cannot be checked.
       ...(inputs.every((f) => f.basis.length) ? { basis: inputs.flatMap((f) => f.basis) } : {}),
-      caution: ctx.ledger.cautionsFor(used.map((f) => f.id)).join(' ') || null,
+      caution: ctx.ledger.cautionsFor(used.map((f) => f.id)).join(' ') || null, uses: used.flatMap((f) => f.uses),
       about: { derived: true, metricKeys: [...new Set(used.flatMap((f) => f.metricKeys ?? []))], company: new Set(used.map((f) => f.company?.id)).size === 1 ? used[0].company : undefined },
       provenance: calculatedFrom(used, result.formulaVersion, asOf || new Date().toISOString()),
     });

@@ -67,7 +67,10 @@ function typeOf(pages: readonly PageLines[], opening: string): DocumentType {
 }
 
 const DAY = 86_400_000;
-export function recognise(pages: readonly PageLines[], today: string): Details {
+/** What a document is stands on short lines. A line made endless would only cost time. */
+const LINE = 300;
+export function recognise(given: readonly PageLines[], today: string): Details {
+  const pages = given.map((p) => ({ ...p, lines: p.lines.map((l) => l.slice(0, LINE)) }));
   const opening = pages.slice(0, 5).flatMap((p) => p.lines).join('\n').slice(0, 20_000);
   const type = typeOf(pages, opening), periodEnd = periodIn(opening, type);
   // Published after the period it is about, and not in the future.

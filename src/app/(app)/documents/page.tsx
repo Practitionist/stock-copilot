@@ -14,6 +14,7 @@ import { db } from '@/server/db';
 import { listUploads, uploadMode } from '@/server/filings';
 import { incomingFolder } from '@/server/filings/upload-mode';
 import { reportStatuses } from '@/server/reports';
+import { WITHOUT_ACCOUNTS } from '@/server/reports/held';
 
 export const metadata: Metadata = { title: 'My documents' };
 
@@ -32,7 +33,10 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
 async function Documents({ userId, wanted, from }: { userId: string; wanted: string | null; from: string | null }) {
   const [uploads, figures, dates] = await Promise.all([listUploads(userId), reportStatuses(userId), db.filing.findMany({ where: { ownerUserId: userId }, select: { id: true, createdAt: true } })]);
   const { mode, available, maxBytes } = uploadMode();
-  const companies = new Map((await instrumentsById([...new Set([...uploads.flatMap((u) => u.instrumentId ?? []), ...(wanted ? [wanted] : [])])])).map((i) => [i.id, i]));
+  const ids = [...new Set([...uploads.flatMap((u) => u.instrumentId ?? []), ...(wanted ? [wanted] : [])])];
+  const [found, open] = await Promise.all([instrumentsById(ids), db.instrument.findMany({ where: { AND: [{ id: { in: ids } }, WITHOUT_ACCOUNTS] }, select: { id: true } })]);
+  // Of some banks we have only the ratios they printed. Their annual report still adds figures.
+  const companies = new Map(found.map((i) => [i.id, { ...i, coverage: i.coverage && !open.some((o) => o.id === i.id) }]));
   const uploadedAt = new Map(dates.map((d) => [d.id, d.createdAt.toISOString()]));
   const rows = uploads.map((u): DocumentRow => ({ id: u.id, title: u.title, status: u.status, error: u.error, uploadedAt: uploadedAt.get(u.id) ?? null, company: u.instrumentId ? companies.get(u.instrumentId) ?? null : null, type: DOCUMENT_TYPES.find((t) => t === u.type) ?? 'OTHER', periodEnd: u.periodEnd, companyName: u.companyName ?? null, sourceUrl: u.sourceUrl, hasFile: u.hasFile, figures: u.instrumentId && companies.get(u.instrumentId)?.coverage ? 'COVERED' : figures.get(u.id) ?? null }));
   return (

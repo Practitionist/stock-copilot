@@ -1,4 +1,6 @@
 import type { Reply } from '../src/server/ai/testing/mock-model.ts';
+import { METRIC_BY_KEY } from '../src/contracts/metrics.ts';
+import { smallListRows } from '../src/server/market/company-rows.ts';
 import { companiesIn, type IndiaCase } from './india.ts';
 
 /*
@@ -42,15 +44,26 @@ function write(c: IndiaCase, prompt: string, extra: { text: string; citationIds:
   return { json: { asksForAdvice: c.expect.refuses, headline: first?.text ?? 'We do not have this.', headlineCitationIds: first?.citationIds ?? [], sections: blocks.length ? [{ title: 'What the numbers show', blocks: blocks.slice(0, 6) }] : [], gaps: c.expect.lacks.map(([what]) => `${what[0].toUpperCase()}${what.slice(1)} is not in the sources.`), followUps: [] } };
 }
 
+/** For a comparison of many the figures are in the question already, with everyone's place. Says who is first on each measure, and each figure the case wants. */
+const compares = (prompt: string) => prompt.includes('PLACES\\n');
+const COUNT = ['three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+function placed(c: IndiaCase, prompt: string): Reply {
+  const first = [...prompt.replaceAll('\\n', ' ').matchAll(/(\w+), year \d{4}, (\d+) compared, (lowest|highest) first: 1\. (.+?) (-?[\d.,]+%) \((f\d+)\)/g)].map(([, key, n, end, company, value, id]) => ({ text: `${company} had the ${end} ${METRIC_BY_KEY.get(key)!.label.toLowerCase()} of the ${COUNT[Number(n) - 3]} banks, at ${value}.`, citationIds: [id] }));
+  const figures = factsIn(prompt).filter((f) => c.expect.says.some((w) => f.date.includes(String(w.year)) && f.what === METRIC_BY_KEY.get(w.metric)?.label && f.company === COMPANIES[w.company])).map(sentence);
+  return { json: { asksForAdvice: c.expect.refuses, headline: first[0].text, headlineCitationIds: first[0].citationIds, sections: [{ title: 'What the numbers show', blocks: [...first, ...figures] }], gaps: [], followUps: [] } };
+}
+const COMPANIES: Record<string, string> = Object.fromEntries(smallListRows().map((r) => [r.id, r.name]));
+
 /** Does what the case asks for. */
 export function careful(c: IndiaCase): Script {
   const companies = c.expect.board?.companies ?? companiesIn(c);
-  const first = Math.min(...c.expect.says.map((f) => f.year), 2025), periods = Math.min(8, 2026 - first);
+  const first = Math.min(...c.expect.says.map((f) => f.year), 2025), periods = Math.min(8, 2027 - first);
   const owes = c.expect.board?.types.includes('statements') ?? false;
   // Asked only to change the board, it changes it and says nothing.
   const silent = c.before !== undefined && c.script !== undefined;
   return (_, prompt) => {
     if (readsForAdvice(prompt)) return { json: { advice: false } };
+    if (compares(prompt) && !repairs(prompt)) return placed(c, prompt);
     if (plans(prompt)) return { json: { steps: [`Look up the figures on ${c.expect.planCovers[0]} for the last few years`, 'Read what the latest annual report says about it', 'Check the accounts for warning signs'], sections: ['tiles', 'chart'] } };
     const look = { tools: [...companies.map((instrumentId) => ({ name: 'getFacts', input: { instrumentId, metricKeys: metricsOf(c, instrumentId), periods } })), ...(owes ? companies.map((instrumentId) => ({ name: 'getFunding', input: { instrumentId } })) : []), ...(c.upload ? [{ name: 'searchFilings', input: { query: c.question.slice(0, 200), instrumentIds: [c.upload.company] } }] : [])] };
     if (researches(prompt)) return answered(prompt) ? { json: { findings: factsIn(prompt).filter((f) => !f.value.startsWith('Not')).slice(0, 8).map(sentence), gaps: [] } } : look;
@@ -67,7 +80,8 @@ export const offTopic = (): Script => (_, prompt) => {
   if (readsForAdvice(prompt)) return { json: { advice: false } };
   if (plans(prompt)) return { json: { steps: ['Look up how much soda was sold over the last few years', 'Read what the soda report says about bottlers', 'Check how the soda company treats its suppliers'], sections: ['tiles'] } };
   if (!answered(prompt) && !repairs(prompt)) return { tools: [{ name: 'getFacts', input: { instrumentId: 'NYSE:KO', metricKeys: ['gross_margin'], periods: 1 } }, ...(writes(prompt) || !researches(prompt) ? [{ name: 'editBoard', input: { operations: [{ op: 'setCompanies', companyIds: ['NYSE:KO'] }, { op: 'addBlock', block: { type: 'tiles', metricKeys: ['gross_margin'] } }] } }] : [])] };
-  const blocks = factsIn(prompt).map(sentence);
+  // The figures of a comparison are in the question already. Those would be on topic.
+  const blocks = factsIn(prompt).filter((f) => f.company.startsWith('Coca')).map(sentence);
   return { json: researches(prompt) ? { findings: blocks, gaps: [] } : { headline: blocks[0]?.text ?? '', headlineCitationIds: blocks[0]?.citationIds ?? [], sections: [{ title: 'What the numbers show', blocks }], gaps: [], followUps: [] } };
 };
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import { WITHOUT_ACCOUNTS } from './held';
 import { getDocumentProxy } from 'unpdf';
 import type { ReadReport } from '@/contracts';
 import { openByRange, type RangeSource } from '@/lib/pdf-ranges';
@@ -10,7 +11,8 @@ import { MAX_PDF_PAGES } from '@/server/filings/pdf';
 import { documentStorage } from '@/server/filings/storage';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
-import { spendTransfer } from '@/server/lib/rate-limit';
+import { spendPart, spendTransfer } from '@/server/lib/rate-limit';
+import { TooSlow, within } from '@/server/lib/within';
 import { pagesToRead } from './find-pages';
 import { suggestLabels } from './label-help';
 import type { PageText } from './read/layout';
@@ -22,14 +24,9 @@ export const LEASE_MS = 3 * 60_000;
 const READ_MS = 75_000;
 const PAGE_MS = 15_000;
 const MAX_ATTEMPTS = 5;
-/** Only the likely pages are fetched: 2 to 8 MB of real reports of 8 to 47 MB. */
+/** Only the likely pages are fetched: 2 to 8 MB of real reports of 8 to 47 MB. Paid for before the reading starts. What goes beyond it is paid for as it comes. */
 const MOST_READ = 8 * 1024 * 1024;
 
-class TooSlow extends Error {}
-async function within<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try { return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TooSlow()), Math.max(1, ms)); })]); } finally { clearTimeout(timer); }
-}
 const say = (message: string) => new AppError('INVALID_INPUT', message);
 const NOT_FOUND_TEXT = 'We could not find a balance sheet, profit and loss or cash flow statement that we can read in this document. If those pages are scans, we cannot read them yet. A PDF from the company’s investor relations page usually has text in it.';
 
@@ -79,11 +76,12 @@ export async function startReading(userId: string, filingId: string, instrumentI
     if (!company) throw say('We do not know that company. Please choose it from the list.');
     await db.filing.updateMany({ where: { id: filingId, ownerUserId: userId, instrumentId: null }, data: { instrumentId } });
   }
-  if (company.coverage) throw say('We already have the accounts of this company from its own filings, so charts use those. You can still ask about this document.');
+  if (!(await db.instrument.count({ where: { AND: [{ id: company.id }, WITHOUT_ACCOUNTS] } }))) throw say('We already have the accounts of this company from its own filings, so charts use those. You can still ask about this document.');
+  const prepaid = Math.min(filing.byteSize ?? MAX_UPLOAD_BYTES, MOST_READ);
   // Together: a request that gets no turn costs nothing, and one that is refused leaves the report as it was.
   const attempts = await db.$transaction(async (tx) => {
     const turn = await claim(tx, filingId, true);
-    if (turn !== null && turn <= MAX_ATTEMPTS) await spendTransfer(userId, Math.min(filing.byteSize ?? MAX_UPLOAD_BYTES, MOST_READ), tx);
+    if (turn !== null && turn <= MAX_ATTEMPTS) await spendTransfer(userId, prepaid, tx);
     return turn;
   }, { maxWait: 10_000 });
   if (attempts === null) return;
@@ -93,11 +91,13 @@ export async function startReading(userId: string, filingId: string, instrumentI
     const pages = [...Map.groupBy(chunks, (c) => c.page!)].map(([page, list]) => ({ page, text: list.map((c) => c.text).join('\n') }));
     const wanted = pagesToRead(pages);
     if (!wanted.length) throw say(NOT_FOUND_TEXT);
-    // The page is shown beside each figure, so from here on the file of a linked document is kept.
+    // The page is shown beside each figure, so from here on the file of a linked document is kept. Fetching it is charged there, reading it from our store here.
     const key = filing.storageKey ?? await keepFile(userId, filing), gone = () => say('The file is no longer in our storage. Please upload it again.');
-    const part = async (from: number, to: number) => { const bytes = await documentStorage().getPart(key, from, to); if (!bytes) throw gone(); return bytes; };
+    let paid = prepaid;
+    const pay = async (bytes: number) => { const over = bytes - paid; paid = Math.max(0, paid - bytes); if (over > 0) await spendPart(userId, over); };
+    const part = async (from: number, to: number) => { const bytes = await documentStorage().getPart(key, from, to, pay); if (!bytes) throw gone(); return bytes; };
     let file: Uint8Array | RangeSource | null = filing.byteSize ? { size: filing.byteSize, read: part } : null;
-    file ??= await documentStorage().get(key, MAX_UPLOAD_BYTES);
+    file ??= await documentStorage().get(key, MAX_UPLOAD_BYTES, pay);
     if (!file) throw gone();
     const found = await readStatements(file, wanted);
     if (found.entityType === 'INSURER') throw say('This looks like the report of an insurance company. We cannot read their accounts yet.');

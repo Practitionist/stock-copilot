@@ -17,9 +17,17 @@ export async function openByRange(source: RangeSource): Promise<PDFDocumentProxy
   const failed = new Promise<never>((_, reject) => { stop = reject; });
   failed.catch(() => undefined);
   const first = await read(0, PIECE);
+  let lost = false;
   class Pieces extends PDFDataRangeTransport {
-    override requestDataRange(from: number, to: number) { read(from, to).then((bytes) => this.onDataRange(from, bytes), (e: unknown) => { source.onLost?.(e); stop(e); void opened?.loadingTask.destroy(); }); }
+    override requestDataRange(from: number, to: number) {
+      // unpdf lets go of a document that fails to open, but not of one that waits. Zeros in place of what is missing make it fail.
+      const giveUp = () => { if (opened) void opened.loadingTask.destroy(); else this.onDataRange(from, new Uint8Array(Math.min(to, source.size) - from)); };
+      if (lost) return giveUp();
+      read(from, to).then((bytes) => this.onDataRange(from, bytes), (e: unknown) => { if (!lost) source.onLost?.(e); lost = true; stop(e); giveUp(); });
+    }
   }
-  opened = await Promise.race([getDocumentProxy({ range: new Pieces(source.size, first), rangeChunkSize: PIECE, disableAutoFetch: true, disableStream: true }), failed]) as PDFDocumentProxy;
+  const opening = getDocumentProxy({ range: new Pieces(source.size, first), rangeChunkSize: PIECE, disableAutoFetch: true, disableStream: true }) as Promise<PDFDocumentProxy>;
+  opening.then((pdf) => { if (lost) void pdf.loadingTask.destroy(); }, () => undefined);
+  opened = await Promise.race([opening, failed]);
   return opened;
 }

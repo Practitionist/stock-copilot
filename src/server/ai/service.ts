@@ -1,5 +1,5 @@
 import 'server-only';
-import { BOARD_LIMITS, messageContentSchema, type AiService, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
+import { BOARD_LIMITS, messageContentSchema, type AiService, type Board, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
 import type { AiRun, Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
@@ -13,6 +13,9 @@ import { list } from '@/lib/board/rules';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
 import { asksWhatWasSaid } from './agents/documents';
+import { groupIn } from './evidence/groups';
+import { topicMetrics } from './evidence/topics';
+import { MANY } from './board/compose';
 import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents/copilot';
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
@@ -74,16 +77,39 @@ async function context(named: InstrumentRef[], earlier: CopilotInput['history'],
   const own = OWN_DOCUMENT.test(question) ? (await Promise.all((named.length ? named : recent).map((c) => deps.filings.listFilings(c.id, userId)))).flat().filter((f) => f.isUpload && f.status === 'INDEXED').map((f) => f.title) : [];
   return { ...(recent.length ? { recent } : {}), ...(own.length ? { ownDocuments: own.slice(0, 4) } : {}) };
 }
-interface Asked { companies: InstrumentRef[]; /** Said with the answer when more were named than fit. */ note: string | null }
-/** Picked, and named in the words: "@Infosys compared with Wipro" is about both. */
-async function companiesAsked(picked: InstrumentRef[], question: string, deps: Pick<AiDeps, 'market'>): Promise<Asked> {
-  const named = await companiesInQuestion(question, deps.market);
+interface Asked { companies: InstrumentRef[]; /** The one a group is compared with. */ focus: InstrumentRef | null; /** Said with the answer: who is in it, who did not fit, and whose figures we lack. */ notes: string[] }
+/** Picked, and named in the words: "@Infosys compared with Wipro" is about both. A group such as "private sector banks" brings in every member we hold figures of. */
+async function companiesAsked(picked: InstrumentRef[], question: string, userId: string, board: Promise<BoardDesk>, deps: Pick<AiDeps, 'market'>, /** A chosen document wins: "all private sector banks" is then part of what is asked about it, not an order for a comparison. */ aboutDocument = false): Promise<Asked> {
+  const named = await companiesInQuestion(question, deps.market), most = BOARD_LIMITS.companies;
   const all = [...picked, ...named.filter((n) => !picked.some((p) => p.id === n.id))];
-  const companies = all.slice(0, BOARD_LIMITS.companies), left = all.slice(BOARD_LIMITS.companies).map((c) => shortName(c));
-  return { companies, note: left.length ? `You named ${all.length} companies. A board holds up to ${BOARD_LIMITS.companies}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.` : null };
+  const group = aboutDocument ? null : groupIn(question, all.length ? all : (await board).onBoard);
+  if (!group) {
+    const left = all.slice(most).map((c) => shortName(c));
+    return { companies: all.slice(0, most), focus: null, notes: left.length ? [`You named ${all.length} companies. A board holds up to ${most}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.`] : [] };
+  }
+  const refs = await boardCompanies(group.members, userId), members = group.members.flatMap((id) => refs.get(id) ?? []).filter((c) => !all.some((a) => a.id === c.id));
+  const companies = [...all, ...members.filter((c) => c.coverage)], out = companies.slice(most), without = members.filter((c) => !c.coverage);
+  const say = (some: readonly { short: string }[] | readonly InstrumentRef[]) => list(some.map((c) => ('short' in c ? c.short : shortName(c))));
+  const notes = [
+    `Compared here: ${say(companies.slice(0, most))}.`, ...(out.length ? [`A board holds up to ${most} companies, so ${say(out)} ${out.length === 1 ? 'is' : 'are'} left out.`] : []),
+    ...(without.length ? [`We do not have figures yet for ${say(without)}, so they are not in this comparison.`] : []),
+  ];
+  // A follow-up such as "and its peers?" is still about the company in front.
+  const { onBoard, board: shown } = await board, front = focusOf(shown) ?? (onBoard.length === 1 ? onBoard[0].id : null);
+  return { companies: companies.slice(0, most), focus: all.find((c) => group.members.includes(c.id)) ?? companies.find((c) => c.id === front) ?? null, notes };
+}
+/** The company in front on the charts of a board that compares many. */
+const focusOf = (board: Board | null): string | null => board?.blocks.flatMap((b) => (b.type === 'chart' && b.focus ? [b.focus] : []))[0] ?? null;
+/** A question about many companies: named, a group, or a new measure for the many that are on the board. */
+function manyAsked({ companies, focus }: Asked, question: string, board: BoardDesk): CopilotInput['many'] {
+  if (companies.length >= MANY) return { companies, focus };
+  const { onBoard } = board;
+  if (companies.length || onBoard.length < MANY || !onBoard.some((c) => topicMetrics(question, c.entityType).asked.length)) return undefined;
+  const front = focusOf(board.board);
+  return { companies: onBoard, focus: onBoard.find((c) => c.id === front) ?? null };
 }
 /** What the question named, added to an answer: who did not fit, and whose accounts we lack. */
-const withAsked = (o: CopilotOutcome, { note }: Asked): CopilotOutcome => (note ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, note] } } : o);
+const withAsked = (o: CopilotOutcome, { notes }: Asked): CopilotOutcome => (notes.length ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] } } : o);
 const lacking = ({ companies }: Asked) => { const none = companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return none.length ? { uncovered: none } : {}; };
 
 /** Saves the answer and closes the run together. False when it was cancelled, or its user erased the account, in the meantime. */
@@ -150,8 +176,8 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
   }
 
   /** The board is a help beside the answer. If it cannot be drawn, the answer still counts. */
-  async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string): Promise<CopilotOutcome> {
-    try { await layOut({ question, companies, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+  async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string, focus: string | null): Promise<CopilotOutcome> {
+    try { await layOut({ question, companies, focus, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
     const { answer } = outcome;
     // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
     return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
@@ -221,10 +247,11 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
 
+      const opened = BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send);
       const [scope, blocked, earlier, board] = await Promise.all([
         // Whose document it is counts as named. "They" is then that company.
-        resolveInstruments(deps, documents.flatMap((d) => d.instrumentId ?? [])).then((own) => companiesAsked([...instruments, ...own.filter((o) => !instruments.some((i) => i.id === o.id))], request.question, deps)),
-        blockedReason(userId, runId, request.depth), history(conversationId, runId), BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send),
+        resolveInstruments(deps, documents.flatMap((d) => d.instrumentId ?? [])).then((own) => companiesAsked([...instruments, ...own.filter((o) => !instruments.some((i) => i.id === o.id))], request.question, userId, opened, deps, documents.length > 0)),
+        blockedReason(userId, runId, request.depth), history(conversationId, runId), opened,
       ]);
       desk = board;
       // An approved plan has been past here: its question is not an order.
@@ -234,7 +261,9 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         send({ type: 'done', runId, message: edited });
         return;
       }
+      const many = request.depth === 'quick' && !documents.length ? manyAsked(scope, request.question, board) : undefined;
       const copilot: CopilotInput = {
+        ...(many ? { many } : {}),
         allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments: documents.length ? scope.companies : instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME' && !(documents.length > 0 && asksWhatWasSaid(request.question)),
         history: earlier, named: scope.companies, ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, ...(documents.length ? { documents } : { board }), ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
@@ -268,12 +297,14 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
         outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
-        if (!documents.length) outcome = await drawWithoutAi(named, outcome, board, request.question);
+        if (!documents.length) outcome = await drawWithoutAi(named, outcome, board, request.question, many?.focus?.id ?? null);
       } else {
         await billingService.debitForRun({ userId, runId, depth: request.depth });
-        outcome = await runCopilot(copilot, deps);
+        // Which charts a comparison of many needs does not depend on a model, so the reader sees them while it still writes.
+        const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
+        [outcome] = await Promise.all([runCopilot(copilot, deps), drawn]);
         // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question);
+        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question, many?.focus?.id ?? null);
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };

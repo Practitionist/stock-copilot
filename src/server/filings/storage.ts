@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { siteUrls } from '@/lib/site-url';
+import { MAX_UPLOAD_BYTES } from '@/lib/upload-limit';
 import { env } from '@/server/env';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
@@ -16,8 +17,11 @@ export interface DocumentStorage {
    * told the size, or the most it can be, and stops the read by throwing. For a caller that does not know the size yet.
    */
   get(key: string, maxBytes?: number, before?: (bytes: number) => Promise<void>): Promise<Uint8Array | null>;
-  /** The bytes from `from` up to, not including, `to`. Null when there is no such file. For a part of a large file. */
-  getPart(key: string, from: number, to: number): Promise<Uint8Array | null>;
+  /**
+   * The bytes from `from` up to, not including, `to`. Null when there is no such file. `before` is told how much the store is
+   * about to send, which is the whole file when it knows no parts, and stops it by throwing.
+   */
+  getPart(key: string, from: number, to: number, before?: (bytes: number) => Promise<void>): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
   /** `folder` must end in a slash, so one person's folder can never match another's. */
   deleteFolder(folder: string): Promise<void>;
@@ -134,12 +138,14 @@ function s3Storage({ endpoint, bucket, ...keys }: S3Settings): DocumentStorage {
       } catch (e) { await found.body?.cancel(); throw e; }
       try { return found.body ? await readStream(found.body, maxBytes) : new Uint8Array(); } catch (e) { throw e instanceof FileTooLargeError ? e : failed('GET', 'CUT_OFF'); }
     },
-    getPart: async (key, from, to) => {
+    getPart: async (key, from, to, before) => {
       const found = await call('GET', file(key), undefined, { range: `bytes=${from}-${to - 1}` });
       if (!found) return null;
+      // A store that knows no parts answers with the whole file and status 200.
+      const size = found.headers.get('content-length');
+      try { await before?.(found.status === 206 ? to - from : size === null ? MAX_UPLOAD_BYTES : Number(size)); } catch (e) { await found.body?.cancel(); throw e; }
       let bytes: Uint8Array;
       try { bytes = new Uint8Array(await found.arrayBuffer()); } catch { throw failed('GET', 'CUT_OFF'); }
-      // A store that knows no parts answers with the whole file and status 200.
       if (found.status !== 206) bytes = bytes.slice(from, to);
       if (bytes.byteLength !== to - from) throw failed('GET', 'CUT_OFF');
       return bytes;
@@ -176,7 +182,8 @@ const localStorage: DocumentStorage = {
     if (bytes) await before?.(bytes.byteLength);
     return bytes;
   },
-  getPart: async (key, from, to) => {
+  getPart: async (key, from, to, before) => {
+    await before?.(to - from);
     const handle = await open(localPath(key)).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
     if (!handle) return null;
     try { const bytes = Buffer.alloc(to - from), { bytesRead } = await handle.read(bytes, 0, bytes.length, from); return new Uint8Array(bytes.subarray(0, bytesRead)); } finally { await handle.close(); }

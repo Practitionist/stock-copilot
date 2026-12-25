@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { calculate, calculations } from '../../finance/calculations.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import type { StepInfo } from '../runtime/port.ts';
 import { BANK, EXAMPLE, fakeDeps } from '../testing/fixtures.ts';
@@ -123,6 +124,31 @@ describe('workspace tools', () => {
 });
 
 describe('calculate with the real formulas', () => {
+  describe('and years that are not like each other', () => {
+    const why = 'Not like for like: a merger.', breaks = [{ end: '2024-03-31', text: why, items: null, partYear: false }];
+    const start = () => {
+      const base = fakeDeps(), { ctx, run } = setup({}, fakeDeps({ finance: { ...base.finance, calculate, calculations } }));
+      const add = (company: typeof EXAMPLE, year: number, value: number, merged: boolean) => ctx.ledger.addMetric(company, { key: 'revenue', periodType: 'ANNUAL', periodEnd: `${year}-03-31`, value, currency: 'INR', status: 'OK', reason: null, formulaVersion: 'x', provenance: null, ...(merged ? { breaks } : {}) })!.id;
+      return { ctx, add, calc: async (name: string, args: object) => { const line = await run('calculate', { name, args }); return { line, id: /^f\d+/.exec(line)![0] }; } };
+    };
+    it('two companies with the same figures do not share a result, so neither loses its note', async () => {
+      const { add, calc } = start();
+      const growth = async (company: typeof EXAMPLE, merged: boolean) => calc('growth_pct', { start: { factId: add(company, 2023, 100, merged) }, end: { factId: add(company, 2025, 200, merged) } });
+      const [plain, merged] = [await growth(EXAMPLE, false), await growth({ ...EXAMPLE, id: 'NSE:OTHER', name: 'Other Limited' }, true)];
+      assert.notEqual(plain.id, merged.id);
+      assert.doesNotMatch(plain.line, /NOTE/);
+      assert.match(merged.line, /NOTE: Not like for like: a merger/);
+    });
+    it('a result worked out from results still compares the years they came from, and one year alone says nothing', async () => {
+      const { ctx, add, calc } = start();
+      const half = async (year: number) => calc('average', { first: { factId: add(EXAMPLE, year, 100 + year, true) }, second: { factId: add(EXAMPLE, year, 100 + year, true) } });
+      const [early, late] = [await half(2023), await half(2025)];
+      for (const x of [early, late]) assert.doesNotMatch(x.line, /NOTE/);
+      const growth = await calc('growth_pct', { start: { factId: early.id }, end: { factId: late.id } });
+      assert.match(growth.line, /NOTE: Not like for like: a merger/);
+      assert.deepEqual(ctx.ledger.cautionsFor([growth.id]), [why]);
+    });
+  });
   it('labels units correctly and refuses to mix them', async () => {
     const { financeEngine } = await import('../../finance/index.ts');
     const { run } = setup({}, fakeDeps({ finance: financeEngine }));

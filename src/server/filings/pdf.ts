@@ -2,6 +2,7 @@ import 'server-only';
 import { getDocumentProxy } from 'unpdf';
 import { MAX_UPLOAD_BYTES, TOO_LARGE } from '@/lib/upload-limit';
 import { AppError } from '@/server/lib/errors';
+import { TooSlow, within } from '@/server/lib/within';
 import type { Chunk } from './chunk';
 import { cleanText } from './html';
 import type { PageLines } from './read/lines';
@@ -31,7 +32,9 @@ export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promis
   const until = Date.now() + budgetMs;
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
   // PDF.js takes ownership of the buffer it is given, so it gets a copy.
-  try { pdf = await getDocumentProxy(new Uint8Array(bytes)); } catch (error) {
+  const opening = getDocumentProxy(new Uint8Array(bytes)), slow = () => new AppError('INVALID_INPUT', TOO_SLOW);
+  try { pdf = await within(opening, budgetMs); } catch (error) {
+    if (error instanceof TooSlow) { opening.then((late) => late.loadingTask.destroy(), () => undefined).catch(() => undefined); throw slow(); }
     const locked = error instanceof Error && error.name === 'PasswordException';
     throw new AppError('INVALID_INPUT', locked ? 'This PDF is password-protected. Remove the password and upload it again.' : 'We could not open this PDF. It may be damaged.');
   }
@@ -40,8 +43,9 @@ export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promis
     const pages: PageLines[] = [];
     // One page at a time, and each let go of, so that memory does not grow with the number of pages.
     for (let n = 1; n <= pdf.numPages; n += 1) {
-      if (Date.now() > until) throw new AppError('INVALID_INPUT', TOO_SLOW);
-      const page = await pdf.getPage(n), { items } = await page.getTextContent(), { width, height } = page.getViewport({ scale: 1 });
+      const page = await within(pdf.getPage(n), until - Date.now()), { items } = await within(page.getTextContent(), until - Date.now()), { width, height } = page.getViewport({ scale: 1 });
+      // PDF.js can keep the machine to itself, and then no timer runs. So the clock is looked at as well, also after the last page.
+      if (Date.now() > until) throw new TooSlow();
       const text = items.map((i) => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join('');
       page.cleanup();
       pages.push({ page: n, lines: text.split('\n').map(cleanText).filter(Boolean), wide: width > height * 1.2 });
@@ -49,5 +53,5 @@ export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promis
     const { chunks, details } = readDocument(pages, new Date().toISOString().slice(0, 10));
     if (chunks.reduce((n, c) => n + c.text.length, 0) < 200) throw new AppError('INVALID_INPUT', 'We found no readable text in this PDF. It may be a scan; we cannot read scanned pages yet.');
     return { pages: pdf.numPages, chunks, details };
-  } finally { await pdf.cleanup().catch(() => undefined); }
+  } catch (error) { throw error instanceof TooSlow ? slow() : error; } finally { void pdf.loadingTask.destroy().catch(() => undefined); }
 }

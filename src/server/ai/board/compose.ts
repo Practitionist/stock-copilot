@@ -2,8 +2,8 @@ import type { BlockContent, Board, BoardCompany, BoardOperation, BoardPassage, B
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { applyOperations } from '../../../lib/board/reduce.ts';
-import { applies, autoTitle, newBoard, type Companies } from '../../../lib/board/rules.ts';
-import { isRiskQuestion, overviewMetrics, topicMetrics } from '../evidence/topics.ts';
+import { applies, autoTitle, briefLabel, list, newBoard, type Companies } from '../../../lib/board/rules.ts';
+import { inAskedOrder, isRiskQuestion, overviewMetrics, topicMetrics } from '../evidence/topics.ts';
 import { asksWhatLenderOwes } from '../evidence/lender-debt.ts';
 import { boardTitle } from './title.ts';
 import { parseScreenByRules } from '../screen/rules.ts';
@@ -38,6 +38,17 @@ export function chartsFor(keys: readonly string[], companies: readonly BoardComp
 }
 
 const STATEMENTS: [RegExp, 'income' | 'balance' | 'cash'][] = [[/\bbalance\s+sheets?\b/i, 'balance'], [/\b(?:profit\s+(?:and|&)\s+loss|p\s?&\s?l|income\s+statements?)\b/i, 'income'], [/\bcash\s?flow\s+statements?\b/i, 'cash']];
+/** From this many companies on, their lines and columns no longer tell them apart, so they are put in order instead. */
+export const MANY = 5;
+const LENDER_TABLE = ['gross_npa', 'net_npa', 'nim', 'provision_coverage', 'capital_adequacy', 'casa', 'roa', 'roe'];
+/** Each measure as companies in order beside its years, then one table with everything. `focus` is the company the question names. */
+export function manyBlocks(keys: readonly string[], table: readonly string[], focus: string | null): BlockContent[] {
+  const about = focus ? { focus } : {};
+  return [
+    ...keys.slice(0, 4).flatMap((k): BlockContent[] => [{ type: 'chart', kind: 'rank', metricKeys: [k], ...about }, ...(focus ? [{ type: 'chart' as const, kind: 'line' as const, metricKeys: [k], ...about }] : [])]),
+    ...(table.length ? [{ type: 'compare' as const, over: 'latest' as const, metricKeys: [...table].slice(0, BOARD_LIMITS.compareMetrics) }] : []),
+  ];
+}
 /** Blocks people ask for by name. */
 export function namedBlocks(text: string, companies: readonly BoardCompany[]): BlockContent[] {
   const each = (make: (companyId: string) => BlockContent) => companies.slice(0, 2).map((c) => make(c.id));
@@ -67,7 +78,7 @@ const SIDE_BY_SIDE = ['revenue', 'net_income', 'revenue_growth_yoy', 'operating_
  * A board without a model: which blocks a question calls for, from the measures it names and the companies it is about.
  * With a board already there it adds what is missing and leaves the rest as it is. Returns nothing when nothing fits.
  */
-export function composeBoard(input: { question: string; /** Named in the question or picked. */ companies: readonly BoardCompany[]; board: Board | null; known: Companies; held: Held; passages?: readonly BoardPassage[] }): BoardOperation[] {
+export function composeBoard(input: { question: string; /** Named in the question or picked. */ companies: readonly BoardCompany[]; /** The one it is about, when it compares that one with a whole group. */ focus?: string | null; board: Board | null; known: Companies; held: Held; passages?: readonly BoardPassage[] }): BoardOperation[] {
   const { question, board, known, held, passages = [] } = input;
   const start = board ?? newBoard('');
   const ids = [...new Set([...start.companyIds, ...input.companies.map((c) => c.id)])].slice(0, BOARD_LIMITS.companies);
@@ -104,7 +115,12 @@ export function composeBoard(input: { question: string; /** Named in the questio
     // One without a figure says why, after those that have one.
     const heldFirst = (ks: string[]) => ks.toSorted((x, y) => Number(holds(y)) - Number(holds(x)));
     const shown = heldFirst(headline.filter((k) => holds(k) || asked.includes(k)).slice(0, 6));
-    if (general && lenders.length === about.length) blocks.push(...named);
+    if (about.length >= MANY && !named.length) {
+      // Amounts of companies of every size say who is big. A question about a group is about ratios.
+      const fits = (k: string) => holds(k) && about.every((c) => applies(METRIC_BY_KEY.get(k)!, c)) && unitOf(k) !== 'currency';
+      const all = about.every((c) => c.entityType === 'BANK' || c.entityType === 'NBFC') ? LENDER_TABLE : SIDE_BY_SIDE, wanted = inAskedOrder(question, asked).filter(fits), main = wanted.length ? wanted : all.filter(fits).slice(0, 3);
+      blocks.push(...manyBlocks(main, [...new Set([...main, ...all.filter(fits)])], input.focus ?? null));
+    } else if (general && lenders.length === about.length) blocks.push(...named);
     else if (about.length === 1) {
       const [c] = about;
       if (shown.length) blocks.push({ type: 'tiles', metricKeys: shown });
@@ -117,14 +133,19 @@ export function composeBoard(input: { question: string; /** Named in the questio
       if (table.length) blocks.push({ type: 'compare', over: 'latest', metricKeys: heldFirst([...new Set(table)].slice(0, BOARD_LIMITS.compareMetrics)) });
       blocks.push(...named, ...(general || risk ? [{ type: 'redFlags' as const }] : []));
     }
-    const names = autoTitle(ids, known);
-    const title = boardTitle(question, names, { asked, named: lenders.length ? [] : named, risk, several: about.length > 1 });
+    // A row of names says less than who is compared with how many.
+    const front = all.find((c) => c.id === input.focus), kind = all.every((c) => c.entityType === 'BANK') ? 'banks' : 'companies';
+    const names = all.length < MANY ? autoTitle(ids, known) : front ? `${front.short} and ${all.length - 1} other ${kind}` : `${all.length} ${kind}`;
+    const brief = `${names}: ${list(inAskedOrder(question, asked).map(briefLabel))}`;
+    const title = all.length >= MANY && asked.length && brief.length <= BOARD_LIMITS.title ? brief : boardTitle(question, names, { asked: all.length < MANY ? asked : inAskedOrder(question, asked), named: lenders.length ? [] : named, risk, several: about.length > 1 });
     return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...(nothing ? [] : blocks), ...quotes].map(add)], known);
   }
 
   const onCharts = new Set(board.blocks.flatMap((b) => (b.type === 'chart' ? b.metricKeys : [])));
   const fresh = forCharts(asked.length ? asked : keys.slice(0, 2)).filter((k) => !onCharts.has(k));
-  blocks.push(...named, ...(risk ? [{ type: 'redFlags' as const }] : []), ...chartsFor(fresh, about, next).slice(0, 2));
+  // On a board of many a new measure looks like the ones that are there: in order, and over the years with the same company in front.
+  const front = board.blocks.flatMap((b) => (b.type === 'chart' && b.focus ? [b.focus] : []))[0] ?? null;
+  blocks.push(...named, ...(risk ? [{ type: 'redFlags' as const }] : []), ...(all.length >= MANY && about.length === all.length ? manyBlocks(fresh.filter((k) => unitOf(k) !== 'currency').slice(0, 2), [], input.focus ?? front) : chartsFor(fresh, about, next).slice(0, 2)));
   const old = board.blocks.find((b) => b.type === 'quotes');
   return keepValid(start, [
     ...(ids.length > board.companyIds.length ? [{ op: 'setCompanies' as const, companyIds: ids }] : []), ...(span ? [{ op: 'setSpan' as const, span }] : []),
