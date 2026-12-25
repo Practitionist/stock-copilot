@@ -1,5 +1,5 @@
 /** Draws PDFs for tests: text at exact places, so a page can imitate the layout of a printed statement. No binary files needed. */
-export interface Draw { x: number; y: number; text: string; size?: number; bold?: boolean; /** x is the right edge instead of the left. */ right?: boolean }
+export interface Draw { x: number; y: number; text: string; size?: number; bold?: boolean; /** x is the right edge instead of the left. */ right?: boolean; /** Runs up the page, as a title beside the table does. */ up?: boolean }
 export interface Page { width?: number; height?: number; draws: Draw[]; /** Turns the whole page the way a viewer does. */ rotate?: 0 | 90 | 180 | 270; /** Text drawn sideways on an upright page, as landscape tables often are. */ sideways?: boolean }
 
 /** Widths of Helvetica, in thousandths of its size, for the characters figures and labels use. */
@@ -16,10 +16,10 @@ export function drawPdf(pages: readonly Page[], options: { rupee?: boolean } = {
   objects.push('<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding${unicode} >>`, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding${unicode} >>`, `<< /Length ${TO_UNICODE.length} >>\nstream\n${TO_UNICODE}\nendstream`);
   pages.forEach((p, i) => {
     const { width = 595, height = 842 } = p;
-    const stream = p.draws.map(({ x, y, text, size = 8, bold, right }) => {
+    const stream = p.draws.map(({ x, y, text, size = 8, bold, right, up }) => {
       const at = right ? x - widthOf(text, size) : x;
       // y counts from the top, as one reads.
-      const m = p.sideways ? `0 1 -1 0 ${n(y)} ${n(at)}` : `1 0 0 1 ${n(at)} ${n(height - y)}`;
+      const m = p.sideways ? `0 1 -1 0 ${n(y)} ${n(at)}` : up ? `0 1 -1 0 ${n(x)} ${n(height - y)}` : `1 0 0 1 ${n(at)} ${n(height - y)}`;
       return `BT /F${bold ? 2 : 1} ${size} Tf ${m} Tm (${text.replace(/₹/g, '`').replace(/[\\()]/g, '\\$&')}) Tj ET`;
     }).join('\n');
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}]${p.rotate ? ` /Rotate ${p.rotate}` : ''} /Contents ${first + 1 + i * 2} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>`, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);

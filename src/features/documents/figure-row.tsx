@@ -6,13 +6,15 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import type { FigureLine, ReportBasisView, ReportEdits, ReportFiguresView } from '@/contracts';
-import { formatMoney, formatNumber } from '@/lib/format';
+import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { parseFigure } from '@/server/reports/read/numbers';
 
 export type Change = (edit: (e: ReportEdits) => ReportEdits) => Promise<boolean>;
 const LONG = { compact: true } as const;
-export const amount = (line: Pick<FigureLine, 'perShare'>, v: number | null, currency: 'INR' | 'USD'): string => (v === null ? 'Not available' : line.perShare ? `${currency === 'INR' ? '₹' : '$'}${formatNumber(v)}` : formatMoney(v, currency, LONG));
+/** As it is printed: 12.60, not 12.6. */
+const PER_SHARE = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const amount = (line: Pick<FigureLine, 'perShare'>, v: number | null, currency: 'INR' | 'USD'): string => (v === null ? 'Not available' : line.perShare ? `${currency === 'INR' ? '₹' : '$'}${PER_SHARE.format(v)}` : formatMoney(v, currency, LONG));
 
 /** One line of ours with the printed figures behind it. */
 export function FigureRow({ line, accounts, spare, selected, onShow, change, busy }: { line: FigureLine; accounts: ReportBasisView; spare: ReportFiguresView['spare']; selected: boolean; onShow: () => void; change: Change; busy: boolean }) {

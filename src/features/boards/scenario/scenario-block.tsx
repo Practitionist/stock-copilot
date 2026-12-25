@@ -93,7 +93,7 @@ function Results({ data, yours }: { data: ScenarioData; yours: string }) {
           const none = values[1][0] == null && values[2][0] == null;
           return (
             <tr key={m.key} className="border-b border-rule">
-              <th scope="row" className="py-1.5 text-left font-normal whitespace-nowrap">{m.label}</th>
+              <th scope="row" className="py-1.5 text-left font-normal">{m.label}</th>
               {none ? <td colSpan={3} className="py-1.5 pl-2 text-right text-[13px] text-ink-soft">{gapText(m, data)}</td>
                 : values.map(([v, why], i) => <td key={i} className={cn('py-1.5 pl-2 text-right', i === 2 && 'font-semibold')}>{v == null ? <NotAvailable reason={why} /> : m.unit === 'percent' ? formatPercent(v) : short(v)}</td>)}
             </tr>

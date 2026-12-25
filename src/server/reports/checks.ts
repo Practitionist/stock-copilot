@@ -112,6 +112,7 @@ function compareWith(a: Accounts, others: readonly OtherReport[]): ReportCheck[]
     // Half a percent covers one report in lakh and the other in crore.
     const differ = both.filter((k) => Math.abs(mine[k]! - o.items[k]!) > Math.max(Math.abs(o.items[k]!) * 0.005, k === 'eps' ? 0.01 : 1));
     if (!both.length) return [];
-    return [{ label: `${yearLabel(o.end)} agrees with “${o.title}”`, status: differ.length ? 'FAILED' : 'PASSED', detail: differ.length ? `Different: ${differ.map((k) => lineName(k).label).join(', ')}. The company may have restated the year. The newer report is used.` : null, rowIds: differ.flatMap((k) => a.mapping.find((m) => m.item === k)?.sources.map((s) => s.rowId) ?? []) }];
+    const why = differ.length === 1 && differ[0] === 'eps' && both.includes('netIncome') ? 'Profit is the same, so the number of shares changed, for example by a bonus issue or a split.' : 'The company may have restated the year.';
+    return [{ label: `${yearLabel(o.end)} agrees with “${o.title}”`, status: differ.length ? 'FAILED' : 'PASSED', detail: differ.length ? `Different: ${differ.map((k) => lineName(k).label).join(', ')}. ${why} The newer report is used.` : null, rowIds: differ.flatMap((k) => a.mapping.find((m) => m.item === k)?.sources.map((s) => s.rowId) ?? []) }];
   });
 }

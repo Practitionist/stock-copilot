@@ -28,14 +28,14 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
 const say = (message: string) => new AppError('INVALID_INPUT', message);
 const NOT_FOUND_TEXT = 'We could not find a balance sheet, profit and loss or cash flow statement that we can read in this document. If those pages are scans, we cannot read them yet. A PDF from the company’s investor relations page usually has text in it.';
 
-/** Reads only the pages that look like statements. The stored text says which, so a report of 600 pages costs no more than a short one. */
+/** Reads only the pages that look like statements. The stored text says which, so a report of 1,000 pages costs no more than a short one. */
 export async function readStatements(bytes: Uint8Array, wanted: readonly number[], budgetMs = READ_MS): Promise<ReadReport> {
   const until = Date.now() + budgetMs;
   const slow = () => say('This PDF takes too long to read. It may be damaged or unusually complex.');
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
   try { pdf = await within(getDocumentProxy(new Uint8Array(bytes)), budgetMs); } catch (e) { throw e instanceof TooSlow ? slow() : say('We could not open this PDF. It may be damaged.'); }
   try {
-    if (pdf.numPages > MAX_PDF_PAGES) throw say(`This PDF has more than ${MAX_PDF_PAGES} pages.`);
+    if (pdf.numPages > MAX_PDF_PAGES) throw say(`This PDF has more than ${MAX_PDF_PAGES.toLocaleString('en-IN')} pages.`);
     const pages: PageText[] = [];
     let skipped = 0;
     for (const n of wanted.filter((p) => p >= 1 && p <= pdf.numPages)) {

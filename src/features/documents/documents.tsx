@@ -68,7 +68,7 @@ export function UploadForm({ company: initial, config, from, inDialog }: { compa
   if (!config.available) return <p className="border-y border-rule py-4 text-ink-soft">Uploads are not switched on for this site yet. Documents you already uploaded stay available below.</p>;
   return (
     <form onSubmit={submit} noValidate className="max-w-xl space-y-4">
-      <Field label="Report" hint={`A PDF with text in it, up to ${maxMb(config)} MB and 600 pages. Scanned pages cannot be read yet.`} error={unusable ?? error}>
+      <Field label="Report" hint={`A PDF with text in it, up to ${maxMb(config)} MB and 1,000 pages. Scanned pages cannot be read yet.`} error={unusable ?? error}>
         <Input ref={input} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => choose(e.target.files?.[0] ?? null)} className="file:mr-3 file:rounded-sm file:border-0 file:bg-pen-wash file:px-2 file:py-1 file:font-semibold file:text-pen" />
       </Field>
       {company

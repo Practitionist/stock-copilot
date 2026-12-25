@@ -1,12 +1,19 @@
 import 'server-only';
-import { extractText, getDocumentProxy } from 'unpdf';
+import { getDocumentProxy } from 'unpdf';
 import { AppError } from '@/server/lib/errors';
 import { chunkBlocks, type Block, type Chunk } from './chunk';
 import { cleanText } from './html';
 import { MAX_UPLOAD_BYTES } from './upload-mode';
 
 export const MAX_PDF_BYTES = MAX_UPLOAD_BYTES;
-export const MAX_PDF_PAGES = 600;
+/**
+ * The longest real report we have seen is a bank's, with 629 pages. Measured on real reports: 8 ms of work a page. 1,016
+ * pages, 18 MB, took 7 seconds and 370 MB in all. A function has 2 GB and minutes, so there is room for a slower machine.
+ */
+export const MAX_PDF_PAGES = 1000;
+/** Real reports take seconds. A file made to be slow is stopped with a message, long before the request itself is cut off. */
+const READ_MS = 45_000;
+const TOO_SLOW = 'This PDF takes too long to read. It may be damaged or unusually complex.';
 
 export function assertPdf(bytes: Uint8Array): void {
   if (bytes.byteLength > MAX_PDF_BYTES) throw new AppError('INVALID_INPUT', 'This file is larger than 20 MB. Please upload a smaller PDF.');
@@ -14,8 +21,9 @@ export function assertPdf(bytes: Uint8Array): void {
   if (new TextDecoder('latin1').decode(bytes.subarray(0, 5)) !== '%PDF-') throw new AppError('INVALID_INPUT', 'This is not a PDF file. Please upload a PDF.');
 }
 
-export async function pdfToChunks(bytes: Uint8Array): Promise<{ pages: number; chunks: Chunk[] }> {
+export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promise<{ pages: number; chunks: Chunk[] }> {
   assertPdf(bytes);
+  const until = Date.now() + budgetMs;
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
   // PDF.js takes ownership of the buffer it is given, so it gets a copy.
   try { pdf = await getDocumentProxy(new Uint8Array(bytes)); } catch (error) {
@@ -23,9 +31,16 @@ export async function pdfToChunks(bytes: Uint8Array): Promise<{ pages: number; c
     throw new AppError('INVALID_INPUT', locked ? 'This PDF is password-protected. Remove the password and upload it again.' : 'We could not open this PDF. It may be damaged.');
   }
   try {
-    if (pdf.numPages > MAX_PDF_PAGES) throw new AppError('INVALID_INPUT', `This PDF has ${pdf.numPages} pages. The limit is ${MAX_PDF_PAGES}.`);
-    const { text } = await extractText(pdf, { mergePages: false });
-    const blocks = text.flatMap((page, i) => page.split('\n').map(cleanText).filter(Boolean).map((line): Block => ({ kind: 'text', text: line, page: i + 1 })));
+    if (pdf.numPages > MAX_PDF_PAGES) throw new AppError('INVALID_INPUT', `This PDF has ${pdf.numPages} pages. We can read up to ${MAX_PDF_PAGES.toLocaleString('en-IN')}. If it is several documents in one, upload only the annual report.`);
+    const blocks: Block[] = [];
+    // One page at a time, and each let go of, so that memory does not grow with the number of pages.
+    for (let n = 1; n <= pdf.numPages; n += 1) {
+      if (Date.now() > until) throw new AppError('INVALID_INPUT', TOO_SLOW);
+      const page = await pdf.getPage(n), { items } = await page.getTextContent();
+      const text = items.map((i) => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join('');
+      page.cleanup();
+      for (const line of text.split('\n').map(cleanText)) if (line) blocks.push({ kind: 'text', text: line, page: n });
+    }
     const chunks = chunkBlocks(blocks);
     if (chunks.reduce((n, c) => n + c.text.length, 0) < 200) throw new AppError('INVALID_INPUT', 'We found no readable text in this PDF. It may be a scan; we cannot read scanned pages yet.');
     return { pages: pdf.numPages, chunks };
