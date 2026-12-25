@@ -64,13 +64,13 @@ function Review({ view, busy, url, run, from }: { view: ReportFiguresView; busy:
   const pages = useMemo(() => [...new Set(view.tables.flatMap((t) => t.pages))].sort((a, b) => a - b), [view.tables]);
   const [picked, setPicked] = useState<{ key: string; shown: Shown }>(() => ({ key: '', shown: { page: pages[0] ?? 1, places: [], label: 'nothing yet' } }));
   const rowPlaces = useMemo(() => new Map<string, { places: Place[]; label: string }>([...view.spare.map((s) => [s.rowId, { places: s.places, label: s.label }] as const), ...view.accounts.flatMap((a) => a.lines.flatMap((l) => l.parts.map((p) => [p.rowId, { places: placesOf(p), label: p.label }] as const)))]), [view]);
-  const show = (key: string, places: Place[], label: string) => { if (places.length) setPicked({ key, shown: { page: places[0].page, places, label } }); };
+  const show = (key: string, places: Place[], label: string, names: Shown['names'] = []) => { if (places.length) setPicked({ key, shown: { page: places[0].page, places, label, names } }); };
   const change: Change = (edit) => run(() => request<ReportFiguresView>(url, { method: 'PUT', body: { revision: view.revision, edits: edit(view.edits) } }), 'Not saved');
   const failed = failedOf(view), inUse = view.inUse !== null, current = view.inUse === view.revision;
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-6">
       <div className="sticky top-14 z-10 -mx-4 bg-paper px-4 pb-2 sm:-mx-6 sm:px-6 lg:top-20 lg:mx-0 lg:self-start lg:px-0 short:static">
-        <PageView filingId={view.filingId} shown={picked.shown} pages={pages} onPage={(page) => setPicked({ key: '', shown: { page, places: [], label: 'nothing' } })} />
+        <PageView filingId={view.filingId} shown={picked.shown} pages={pages} printed={view.printed} onPage={(page) => setPicked({ key: '', shown: { page, places: [], label: 'nothing' } })} />
       </div>
       <div className="min-w-0 pb-24">
         <p className="mt-3 text-ink-soft lg:mt-0">Pick a line to see it marked on the page. Correct what is wrong, leave out what you do not trust, then confirm.</p>
@@ -82,7 +82,7 @@ function Review({ view, busy, url, run, from }: { view: ReportFiguresView; busy:
             {!a.basisStated ? <p className="mt-1 text-sm text-warn">The pages do not say whether these are the accounts of the group or of the company alone. We treat them as the company alone. Check the heading on the page.</p> : null}
             <Checks checks={a.checks} onShow={(c) => { const rows = c.rowIds.flatMap((id) => rowPlaces.get(id) ?? []); const on = rows[0]?.places[0]?.page; show(c.label, rows.flatMap((r) => r.places).filter((p) => p.page === on), rows.map((r) => r.label).join(', ')); }} canShow={(c) => c.rowIds.some((id) => rowPlaces.get(id)?.places.length)} />
             <ul className="mt-3 divide-y divide-rule border-y border-rule">
-              {a.lines.map((l) => { const key = `${a.basis}:${l.item}`; return <FigureRow key={key} line={l} accounts={a} spare={view.spare.filter((s) => s.basis === a.basis)} selected={picked.key === key} busy={busy} change={change} onShow={() => show(key, l.parts.flatMap(placesOf), `${l.label}, ${l.parts.map((p) => p.cells.map((c) => c.text).join(' and ')).join('; ')}`)} />; })}
+              {a.lines.map((l) => { const key = `${a.basis}:${l.item}`; return <FigureRow key={key} line={l} accounts={a} spare={view.spare.filter((s) => s.basis === a.basis)} selected={picked.key === key} busy={busy} change={change} onShow={() => show(key, l.parts.flatMap(placesOf), `${l.label}, ${l.parts.map((p) => p.cells.map((c) => c.text).join(' and ')).join('; ')}`, l.parts.flatMap((p) => p.places.map((place) => ({ text: p.label, place }))))} />; })}
             </ul>
             <Missing key={view.revision} accounts={a} view={view} change={change} busy={busy} />
           </section>

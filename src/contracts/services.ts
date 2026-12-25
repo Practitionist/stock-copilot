@@ -46,6 +46,8 @@ export interface MarketService {
   /** Newest first, latest corrected version of each period. For charts of the raw accounts, such as sales to profit. */
   getStatementLines(id: string, opts?: { periodType?: 'ANNUAL' | 'QUARTER'; limit?: number }): Promise<StatementLines[]>;
   getRedFlags(id: string): Promise<RedFlag[]>;
+  /** Dates from which the accounts include another company. Only a market made for one viewer has it. */
+  getMergers?(id: string): Promise<readonly { on: string; name: string }[]>;
   getCompany(id: string): Promise<CompanyView | null>;
   /** `missingData`: companies in the chosen country and sectors that lack a current value for at least one metric in the query. */
   runScreen(query: ScreenQuery): Promise<{ rows: ScreenRow[]; total: number; page: number; missingData: number }>;

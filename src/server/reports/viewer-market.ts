@@ -2,6 +2,7 @@ import 'server-only';
 import type { MarketService } from '@/contracts';
 import { keptMarket, type SharedMarket } from '@/server/market/kept';
 import { newest } from '@/server/market/metrics';
+import { mergersOf } from '@/server/market/providers/sec/india';
 import { ownFigures, withOwn, type OwnFigures } from './private-figures';
 
 /**
@@ -26,6 +27,7 @@ export function viewerMarket(viewerId: string | null, instrumentIds?: readonly s
       const mine = (await own()).get(id);
       return mine ? ((opts.periodType ?? 'ANNUAL') === 'ANNUAL' ? mine.lines.slice(0, opts.limit ?? 10) : []) : base.getStatementLines(id, opts);
     },
+    async getMergers(id) { return (await own()).get(id)?.mergers ?? mergersOf(id); },
     async getRedFlags(id) { return (await own()).get(id)?.flags ?? base.getRedFlags(id); },
     async getHistory(ids, keys, periodTypes) {
       const [shared, mine] = await Promise.all([(base.getHistory ?? keptMarket.getHistory)(ids, keys, periodTypes), own()]);

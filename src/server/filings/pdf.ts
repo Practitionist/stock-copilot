@@ -1,22 +1,24 @@
 import 'server-only';
 import { getDocumentProxy } from 'unpdf';
+import { MAX_UPLOAD_BYTES, TOO_LARGE } from '@/lib/upload-limit';
 import { AppError } from '@/server/lib/errors';
 import { chunkBlocks, type Block, type Chunk } from './chunk';
 import { cleanText } from './html';
-import { MAX_UPLOAD_BYTES } from './upload-mode';
 
-export const MAX_PDF_BYTES = MAX_UPLOAD_BYTES;
 /**
  * The longest real report we have seen is a bank's, with 629 pages. Measured on real reports: 8 ms of work a page. 1,016
  * pages, 18 MB, took 7 seconds and 370 MB in all. A function has 2 GB and minutes, so there is room for a slower machine.
  */
 export const MAX_PDF_PAGES = 1000;
-/** Real reports take seconds. A file made to be slow is stopped with a message, long before the request itself is cut off. */
-const READ_MS = 45_000;
+/**
+ * Real reports take 3 to 9 seconds, and one took 39 on a machine that was busy with other work. A file made to be slow is
+ * stopped with a message, well before the request itself is cut off after 300 seconds.
+ */
+const READ_MS = 150_000;
 const TOO_SLOW = 'This PDF takes too long to read. It may be damaged or unusually complex.';
 
 export function assertPdf(bytes: Uint8Array): void {
-  if (bytes.byteLength > MAX_PDF_BYTES) throw new AppError('INVALID_INPUT', 'This file is larger than 20 MB. Please upload a smaller PDF.');
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new AppError('INVALID_INPUT', TOO_LARGE);
   // The file's own first bytes, not its name or the browser's claimed type.
   if (new TextDecoder('latin1').decode(bytes.subarray(0, 5)) !== '%PDF-') throw new AppError('INVALID_INPUT', 'This is not a PDF file. Please upload a PDF.');
 }

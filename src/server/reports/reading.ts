@@ -1,9 +1,11 @@
 import 'server-only';
 import { getDocumentProxy } from 'unpdf';
 import type { ReadReport } from '@/contracts';
+import { openByRange, type RangeSource } from '@/lib/pdf-ranges';
 import { Prisma } from '@/generated/prisma/client';
+import { MAX_UPLOAD_BYTES } from '@/lib/upload-limit';
 import { db, type Tx } from '@/server/db';
-import { MAX_PDF_BYTES, MAX_PDF_PAGES } from '@/server/filings/pdf';
+import { MAX_PDF_PAGES } from '@/server/filings/pdf';
 import { documentStorage } from '@/server/filings/storage';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
@@ -19,6 +21,8 @@ export const LEASE_MS = 3 * 60_000;
 const READ_MS = 75_000;
 const PAGE_MS = 15_000;
 const MAX_ATTEMPTS = 5;
+/** Only the likely pages are fetched: 2 to 8 MB of real reports of 8 to 47 MB. */
+const MOST_READ = 8 * 1024 * 1024;
 
 class TooSlow extends Error {}
 async function within<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -29,18 +33,18 @@ const say = (message: string) => new AppError('INVALID_INPUT', message);
 const NOT_FOUND_TEXT = 'We could not find a balance sheet, profit and loss or cash flow statement that we can read in this document. If those pages are scans, we cannot read them yet. A PDF from the company’s investor relations page usually has text in it.';
 
 /** Reads only the pages that look like statements. The stored text says which, so a report of 1,000 pages costs no more than a short one. */
-export async function readStatements(bytes: Uint8Array, wanted: readonly number[], budgetMs = READ_MS): Promise<ReadReport> {
+export async function readStatements(file: Uint8Array | RangeSource, wanted: readonly number[], budgetMs = READ_MS): Promise<ReadReport> {
   const until = Date.now() + budgetMs;
   const slow = () => say('This PDF takes too long to read. It may be damaged or unusually complex.');
-  let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
-  try { pdf = await within(getDocumentProxy(new Uint8Array(bytes)), budgetMs); } catch (e) { throw e instanceof TooSlow ? slow() : say('We could not open this PDF. It may be damaged.'); }
+  let pdf: Awaited<ReturnType<typeof getDocumentProxy>>, lost: { reason: unknown } | null = null;
+  try { pdf = await within(file instanceof Uint8Array ? getDocumentProxy(new Uint8Array(file)) : openByRange({ ...file, onLost: (reason) => { lost = { reason }; } }) as ReturnType<typeof getDocumentProxy>, budgetMs); } catch (e) { throw e instanceof TooSlow ? slow() : e instanceof AppError ? e : say('We could not open this PDF. It may be damaged.'); }
   try {
     if (pdf.numPages > MAX_PDF_PAGES) throw say(`This PDF has more than ${MAX_PDF_PAGES.toLocaleString('en-IN')} pages.`);
     const pages: PageText[] = [];
     let skipped = 0;
     for (const n of wanted.filter((p) => p >= 1 && p <= pdf.numPages)) {
       if (Date.now() > until) throw slow();
-      try { pages.push(await within(pageText(pdf as unknown as PdfDocument, n), Math.min(PAGE_MS, until - Date.now()))); } catch { skipped += 1; }
+      try { pages.push(await within(pageText(pdf as unknown as PdfDocument, n), Math.min(PAGE_MS, until - Date.now()))); } catch { if (lost) throw (lost as { reason: unknown }).reason; skipped += 1; }
     }
     const read = readReport(pages);
     if (skipped) read.notes.push(`${skipped} ${skipped === 1 ? 'page' : 'pages'} could not be read and ${skipped === 1 ? 'was' : 'were'} skipped.`);
@@ -78,7 +82,7 @@ export async function startReading(userId: string, filingId: string, instrumentI
   // Together: a request that gets no turn costs nothing, and one that is refused leaves the report as it was.
   const attempts = await db.$transaction(async (tx) => {
     const turn = await claim(tx, filingId, true);
-    if (turn !== null && turn <= MAX_ATTEMPTS) await spendTransfer(userId, filing.byteSize ?? MAX_PDF_BYTES, tx);
+    if (turn !== null && turn <= MAX_ATTEMPTS) await spendTransfer(userId, Math.min(filing.byteSize ?? MAX_UPLOAD_BYTES, MOST_READ), tx);
     return turn;
   }, { maxWait: 10_000 });
   if (attempts === null) return;
@@ -88,9 +92,12 @@ export async function startReading(userId: string, filingId: string, instrumentI
     const pages = [...Map.groupBy(chunks, (c) => c.page!)].map(([page, list]) => ({ page, text: list.map((c) => c.text).join('\n') }));
     const wanted = pagesToRead(pages);
     if (!wanted.length) throw say(NOT_FOUND_TEXT);
-    const bytes = await documentStorage().get(filing.storageKey, MAX_PDF_BYTES);
-    if (!bytes) throw say('The file is no longer in our storage. Please upload it again.');
-    const found = await readStatements(bytes, wanted);
+    const key = filing.storageKey, gone = () => say('The file is no longer in our storage. Please upload it again.');
+    const part = async (from: number, to: number) => { const bytes = await documentStorage().getPart(key, from, to); if (!bytes) throw gone(); return bytes; };
+    let file: Uint8Array | RangeSource | null = filing.byteSize ? { size: filing.byteSize, read: part } : null;
+    file ??= await documentStorage().get(key, MAX_UPLOAD_BYTES);
+    if (!file) throw gone();
+    const found = await readStatements(file, wanted);
     if (found.entityType === 'INSURER') throw say('This looks like the report of an insurance company. We cannot read their accounts yet.');
     if (!found.tables.length) throw say(found.notes.length ? `${NOT_FOUND_TEXT} ${found.notes.join(' ')}` : NOT_FOUND_TEXT);
     const read = await suggestLabels(found, { userId, filingId, instrumentId: company.id }).catch(() => found);

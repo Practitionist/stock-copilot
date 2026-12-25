@@ -11,6 +11,7 @@ import * as fileRoute from '@/app/api/documents/[id]/file/route';
 import * as completeRoute from '@/app/api/documents/complete/route';
 import * as documentsRoute from '@/app/api/documents/route';
 import * as linkRoute from '@/app/api/documents/upload-token/route';
+import { MAX_UPLOAD_BYTES } from '@/lib/upload-limit';
 import { db } from '@/server/db';
 import { env, resetEnvForTests } from '@/server/env';
 import { deleteAllUploads, filingService, uploadRequestSchema } from '@/server/filings';
@@ -82,8 +83,8 @@ describe('uploads', () => {
       assert.equal(r.status, 400);
       assert.match(r.body.error!.message, message);
     }
-    const tooBig = new Uint8Array(20 * 1024 * 1024 + 1); tooBig.set(new TextEncoder().encode('%PDF-'));
-    await assert.rejects(filingService.ingestUpload({ userId: asha.id, instrumentId: null, title: 'big', bytes: tooBig }), /20 MB/);
+    const tooBig = new Uint8Array(MAX_UPLOAD_BYTES + 1); tooBig.set(new TextEncoder().encode('%PDF-'));
+    await assert.rejects(filingService.ingestUpload({ userId: asha.id, instrumentId: null, title: 'big', bytes: tooBig }), /50 MB/);
     assert.equal((await call(documentsRoute.POST, uploadRequest(asha, pdf('q'), 'x.pdf', { instrumentId: 'NSE:NOPE' }))).status, 400);
   });
   it('are refused in production without private storage', async () => {
@@ -107,9 +108,9 @@ describe('uploads straight to storage', () => {
 
   it('tells the screen which way to upload', async () => {
     const mode = async () => (await call(documentsRoute.GET, asha.browser.request('/x'))).body.upload;
-    assert.deepEqual(await mode(), { mode: 'storage', maxBytes: 20_971_520, available: true, pathPrefix: `incoming/${asha.id}/` });
+    assert.deepEqual(await mode(), { mode: 'storage', maxBytes: MAX_UPLOAD_BYTES, available: true, pathPrefix: `incoming/${asha.id}/` });
     useStore(false);
-    assert.deepEqual(await mode(), { mode: 'direct', maxBytes: 20_971_520, available: true, pathPrefix: `incoming/${asha.id}/` });
+    assert.deepEqual(await mode(), { mode: 'direct', maxBytes: MAX_UPLOAD_BYTES, available: true, pathPrefix: `incoming/${asha.id}/` });
     assert.equal((await askLink(asha, pathFor(asha))).status, 503);
   });
 
@@ -122,7 +123,7 @@ describe('uploads straight to storage', () => {
     assert.ok(!JSON.stringify(link.body).includes(encodeURIComponent(FakeStorage.settings.STORAGE_SECRET_ACCESS_KEY)));
     assert.equal((await send(url.replace(pathname, pathFor(asha)), bytes)).status, 403, 'another address');
     assert.equal((await send(url, bytes, 'text/html')).status, 403, 'another type');
-    assert.equal((await send(url, new Uint8Array(20_971_521))).status, 403, 'another size');
+    assert.equal((await send(url, new Uint8Array(MAX_UPLOAD_BYTES + 1))).status, 403, 'another size');
     assert.deepEqual(store.keys(), []);
     store.linkAge = 31;
     assert.equal((await send(url, bytes)).status, 403, 'an old link');
@@ -134,9 +135,9 @@ describe('uploads straight to storage', () => {
     store.requests.length = 0;
     for (const bad of [pathFor(ravi), `uploads/${asha.id}/${id}.pdf`, `incoming/${asha.id}/../${ravi.id}/${id}.pdf`, `incoming/${asha.id}/sub/${id}.pdf`, `incoming/${asha.id}/${id}.html`, `incoming/${asha.id}x/${id}.pdf`, `/incoming/${asha.id}/${id}.pdf`]) assert.equal((await askLink(asha, bad)).status, 403, bad);
     for (const size of [0, -1, 1.5, '9', undefined]) assert.equal(uploadRequestSchema.safeParse({ pathname, size }).success, false, String(size));
-    assert.match((await askLink(asha, pathFor(asha), 20_971_521)).body.error!.message, /20 MB/);
+    assert.match((await askLink(asha, pathFor(asha), MAX_UPLOAD_BYTES + 1)).body.error!.message, /50 MB/);
     assert.deepEqual(store.requests, [], 'refused before anything is signed');
-    assert.equal((await askLink(asha, pathFor(asha), 20_971_520)).status, 200);
+    assert.equal((await askLink(asha, pathFor(asha), MAX_UPLOAD_BYTES)).status, 200);
   });
 
   it('says so when storage is down, and keeps the file for another try', async () => {
@@ -194,8 +195,8 @@ describe('uploads straight to storage', () => {
   });
 
   it('checks size and content itself and throws away what it refuses', async () => {
-    const huge = new Uint8Array(20_971_521); huge.set(new TextEncoder().encode('%PDF-'));
-    for (const [bytes, hideSize, message] of [[new TextEncoder().encode('<script>'), false, /not a PDF/], [huge, false, /20 MB/], [huge, true, /20 MB/]] as const) {
+    const huge = new Uint8Array(MAX_UPLOAD_BYTES + 1); huge.set(new TextEncoder().encode('%PDF-'));
+    for (const [bytes, hideSize, message] of [[new TextEncoder().encode('<script>'), false, /not a PDF/], [huge, false, /50 MB/], [huge, true, /50 MB/]] as const) {
       const pathname = pathFor(asha);
       store.hideSize = hideSize;
       store.add(pathname, bytes);

@@ -18,6 +18,9 @@ function moved(change: NonNullable<ReturnType<typeof metricTile>['change']>): st
   return `${change.value > 0 ? '▲ Up' : '▼ Down'} ${size} in a year`;
 }
 
+/** "Not like for like" or "Check this". The whole sentence stands under the figures. */
+export const leadOf = (caution: string) => `${caution.slice(0, caution.indexOf(':'))}, see below`;
+
 function Figure({ tile, color }: { tile: Tile; color: ChartColor }) {
   const { definition } = tile.series;
   const t = metricTile(tile.series, color);
@@ -26,6 +29,7 @@ function Figure({ tile, color }: { tile: Tile; color: ChartColor }) {
       <p className="text-sm text-ink-soft">{definition.label}</p>
       {t.value === null ? <p className="my-1"><NotAvailable reason={tile.reason} /></p> : <p className="mt-0.5 font-display text-[1.375rem] leading-tight font-semibold tracking-tight">{amount(t.value, t.unit, t.currency)}</p>}
       {t.change && t.value !== null ? <p className="mt-0.5 text-[13px] text-ink-soft">{moved(t.change)}</p> : null}
+      {t.value !== null && tile.series.latest?.caution ? <p className="mt-0.5 text-[13px] font-semibold text-warn">{leadOf(tile.series.latest.caution)}</p> : null}
       {t.value !== null ? <Sparkline values={t.history ?? []} label={`${definition.label} by year`} unit={t.unit} currency={t.currency} color={color} height={40} className="mt-auto w-full max-w-56" /> : null}
     </li>
   );

@@ -125,3 +125,73 @@ describe('years that cannot be compared', () => {
     assert.match(said({ revenue: 4100e7 })!, /may have restated the year/);
   });
 });
+
+/** Found in the reports of three more companies, read cold: nothing was wrong, a third of the figures was missing. */
+describe('habits of other companies', () => {
+  const bare = (rows: Row[]) => rows.map((r) => (/^Total (?:non-)?current|^Total liabilities$|^Total equity$/i.test(r.label) ? { ...r, label: '' } : r));
+  const TITLE = ['Consolidated Balance Sheet', 'Rs. in crore'];
+  it('takes a sum printed without a name for the total of its section, when it is', async () => {
+    const got = await read(page(TITLE, [...bare(ASSETS), ...bare(EQUITY), ...bare(OWED).filter((r) => r.values?.[0] !== 3000)]));
+    const { currentAssets, currentLiabilities, totalLiabilities, shareholdersEquity } = year(got);
+    assert.deepEqual([currentAssets, currentLiabilities, totalLiabilities, shareholdersEquity, failed(got)], [5000e7, 2000e7, 3000e7, 6000e7, []]);
+  });
+  it('leaves it alone when it is not that sum', async () => {
+    const rows = bare(ASSETS).map((r) => (r.values?.[0] === 5000 ? { ...r, values: [5001 + 40, 4500] } : r));
+    assert.equal(year(await read(page(TITLE, [...rows, ...EQUITY, ...OWED]))).currentAssets, undefined);
+  });
+  it('knows a heading whose number touches it', async () => {
+    const rows = bare(BALANCE).map((r) => (r.label === 'Current liabilities' ? { label: '(2)Current liabilities' } : r));
+    assert.equal(year(await read(page(TITLE, rows))).currentLiabilities, 2000e7);
+  });
+
+  const INCOME = ['Consolidated Statement of Profit and Loss', 'Rs. in crore'];
+  const PROFIT: Row[] = [{ label: 'Profit before tax', values: [900, 800] }, { label: 'Tax expense' }, { label: 'Current tax', values: [200, 180] }, { label: 'Deferred tax', values: [20, 10] }, { label: 'Total tax expense', values: [220, 190] }, { label: 'Profit after tax', values: [680, 610] }];
+  it('adds up revenue that is printed only in parts, when they and other income give the total', async () => {
+    const parts = (total: number[]): Row[] => [{ label: 'REVENUE FROM OPERATIONS' }, { label: 'Revenue from Sale of Products', values: [4000, 3500], indent: 1 }, { label: 'Revenue from Sale of Services', values: [300, 200], indent: 1 }, { label: 'Other Operating Revenue', values: [50, 40], indent: 1 }, { label: 'Other Income', values: [100, 90] }, { label: 'Total Income (I)', values: total }, { label: 'EXPENSES' }, { label: 'Cost of materials consumed', values: [3000, 2700] }, { label: 'Other expenses', values: [350, 160] }, { label: 'Total Expenses (II)', values: [3350, 2860] },
+      { label: 'EARNINGS BEFORE INTEREST, TAX, DEPRECIATION AND AMORTISATION (EBITDA) (I-II)', values: [1100, 970] }, { label: 'Finance costs', values: [80, 70] }, { label: 'Depreciation and amortisation expense', values: [120, 100] }, ...PROFIT];
+    const got = year(await read(page(INCOME, parts([4450, 3830]))));
+    // Interest and depreciation stand below the total of expenses here, so the first is not taken off again and the second still is.
+    assert.deepEqual([got.revenue, got.ebit], [4350e7, (4350 - 3350 - 120) * 1e7]);
+    assert.equal(year(await read(page(INCOME, parts([4550, 3830])))).revenue, undefined);
+  });
+  it('is not misled by numerals that end a label', async () => {
+    const got = await read(page(INCOME, [{ label: '(I) Revenue from operations', note: '30', values: [5000, 4000] }, { label: '(II) Other income', note: '31', values: [50, 40] }, { label: '(III) Total income (I + II)', values: [5050, 4040] }, { label: '(IV) Total expenses (IV)', note: '36', values: [4150, 3240] }, { label: '(V) Profit before exceptional items and tax (III - IV)', values: [900, 800] }, { label: '(VI) Exceptional items', note: '55', values: [null, null] }, ...['Profit of one part (III - IV)', 'Profit of two part (III - IV)', 'Profit of six part (III - IV)'].map((label) => ({ label, values: [900, 800] })), { label: '(VII) Profit before tax (V - VI)', values: [900, 800] }, { label: '(VIII) Total tax expense (VIII)', note: '38', values: [220, 190] }, { label: '(IX) Profit for the year (VII - VIII)', values: [680, 610] }], {}, {}, [{ x: 45, y: 86, text: 'Accounts for the year that ended March 31, 2025' }]));
+    assert.deepEqual([year(got).revenue, year(got).netIncome], [5000e7, 680e7]);
+  });
+  it('takes the owners’ share under its own heading, below other comprehensive income', async () => {
+    const got = await read(page(INCOME, [{ label: 'Revenue from operations', values: [5000, 4000] }, { label: 'Other income', values: [50, 40] }, ...PROFIT, { label: 'Other comprehensive income' }, { label: 'Exchange differences', values: [7, 5], indent: 1 }, { label: 'Profit for the year attributable to:', indent: 1 }, { label: '- Owners of the Company', values: [660, 600], indent: 1 }, { label: '- Non-controlling interest', values: [20, 10], indent: 1 }, { label: 'Other comprehensive income attributable to:', indent: 1 }, { label: '- Owners of the Company', values: [6, 4], indent: 1 }]));
+    assert.equal(year(got).netIncome, 660e7);
+  });
+  it('keeps references such as “3 (a) & 3 (b)” out of a label', async () => {
+    const draws = print({ top: TITLE, heads: HEADS, rows: BALANCE });
+    const { y } = draws.find((d) => /^Property/.test(d.text))!;
+    // Wider than the other references, it starts to the left of them.
+    const got = await read(pageOf([...draws.filter((d) => d.y !== y || d.x !== 335), { x: 305, y, text: '3 (a) & 3 (b) &' }, { x: 305, y: y + 5, text: '3 (c)', size: 5 }]));
+    assert.equal(year(got).ppeNet, 4000e7);
+  });
+  it('reads two printed pages on one sheet, where the statement goes on in the right half', async () => {
+    const half = (rows: Row[], x: number, title: string) => print({ top: [title, 'Rs. in crore'], heads: HEADS, rows }, {}, { x });
+    for (const [a, b] of [[[...ASSETS, ...EQUITY], bare(OWED)], [ASSETS, [...EQUITY, ...OWED]]]) {
+      const got = await read(pageOf([...half(a, 0, 'Consolidated Balance Sheet'), ...half(b, 595, 'Consolidated Balance Sheet (Contd.)')], { width: 1190 }));
+      assert.deepEqual([year(got).totalAssets, year(got).totalDebt, year(got).currentLiabilities, failed(got)], [9000e7, 1000e7, 2000e7, []]);
+    }
+  });
+  it('learns whose accounts they are from the line under the table', async () => {
+    const got = await read(page(['Balance Sheet', 'Rs. in crore'], BALANCE, { foot: ['See accompanying notes to the Standalone Financial Statements', 'As per our report of even date attached', 'Chartered Accountants', 'Partner', 'Mumbai'] }));
+    assert.deepEqual([got.tables[0].basis, got.tables[0].basisStated], ['STANDALONE', true]);
+  });
+});
+
+describe('the number printed on a page', () => {
+  const at = (n: string, x = 540): Draw[] => [{ x, y: 810, text: n, right: true }];
+  const sheets = (numbers: string[]) => numbers.map((n, i) => page(['Consolidated Balance Sheet', 'Rs. in crore'], i ? OWED : [...ASSETS, ...EQUITY], {}, {}, n ? at(n) : []));
+  it('is read when the pages agree on how far it is from their place in the file', async () => assert.deepEqual((await read(...sheets(['21', '22', '', '24']))).printed, { 1: '21', 2: '22' }));
+  it('is not taken from one page, or from numbers that do not agree', async () => {
+    assert.deepEqual((await read(...sheets(['21', '']))).printed, {});
+    assert.deepEqual((await read(...sheets(['21', '30', '12', '7']))).printed, {});
+  });
+  it('covers both pages of a sheet that holds two', async () => {
+    const two = (n: number) => pageOf([...print({ top: ['Consolidated Balance Sheet', 'Rs. in crore'], heads: HEADS, rows: BALANCE }), { x: 40, y: 810, text: String(n) }, { x: 1150, y: 810, text: String(n + 1), right: true }], { width: 1190 });
+    assert.equal((await read(two(4), two(6), two(8))).printed?.['1'], '4-5');
+  });
+});

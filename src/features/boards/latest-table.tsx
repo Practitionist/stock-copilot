@@ -4,6 +4,7 @@ import { NotAvailable } from '@/components/data/not-available';
 import type { ResolvedBlock } from '@/contracts';
 import { formatMetric } from '@/lib/format';
 import { Sources, type DrawnBoard, type Names } from './block-body';
+import { leadOf } from './tiles';
 
 type CompareBlock = Extract<ResolvedBlock, { type: 'compare' }>;
 
@@ -34,6 +35,7 @@ export function LatestTable({ block, board, names }: { block: CompareBlock; boar
                       {c.point?.value == null ? <NotAvailable reason={c.reason} />
                         : c.share === null ? formatMetric(c.point, r.unit)
                         : <CompareBar value={c.point.value} all={all} unit={r.unit} currency={c.point.currency === 'USD' ? 'USD' : 'INR'} color={color(c.companyId)} />}
+                      {c.point?.caution && /growth|cagr/.test(r.metricKey) ? <span className="block text-[13px] font-semibold whitespace-normal text-warn">{leadOf(c.point.caution)}</span> : null}
                     </td>
                   ))}
                 </tr>

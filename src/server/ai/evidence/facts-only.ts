@@ -143,6 +143,7 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
 
   const blocks = quotes.map(({ passage, id, quote }) => { ledger.showQuote(id, quote); return { text: `${safeLabel(passage.filing.title, 80)}: "${quote}"`, citationIds: [id] }; });
   if (blocks.length) sections.push({ title: 'From the filings', blocks });
+  gaps.push(...ledger.cautionsFor(sections.flatMap((s) => s.blocks).flatMap((b) => b.citationIds)));
   const names = list(instruments.map(nameOf));
   if (!instruments.length) gaps.push('We could not tell which company you mean. Pick one from the search box and ask again.');
   else if (overview && !input.advice && sections.length && !(terms.length && terms.every((t) => t.movement))) gaps.push('We could not match your question to a figure or a passage, so these are the main figures. Naming a measure helps, for example debt, margins or cash.');

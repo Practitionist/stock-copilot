@@ -5,7 +5,7 @@ import { accountsOf, cellKey, editedTables, entityOfReport, PER_SHARE } from './
 import { lineName, NAMED, REVENUE_OF_LENDER, yearLabel } from './names.ts';
 import { WANTED } from './read/lines.ts';
 
-type Filled = Pick<ReportFiguresView, 'accounts' | 'tables' | 'spare' | 'entityType' | 'notes' | 'edits'>;
+type Filled = Pick<ReportFiguresView, 'accounts' | 'tables' | 'spare' | 'entityType' | 'notes' | 'edits' | 'printed'>;
 const unitName = (factor: number | undefined): UnitName | null => (Object.entries(UNIT_FACTORS).find(([, f]) => f === factor)?.[0] as UnitName | undefined) ?? null;
 
 /** Everything the review screen shows, worked out again from what was read and what the person changed. Pure. */
@@ -30,7 +30,7 @@ export function viewOf(read: ReadReport, edits: ReportEdits, others: readonly Ot
   });
   const tables = editedTables(read, edits);
   return {
-    entityType, notes: read.notes, edits, accounts: views,
+    entityType, notes: read.notes, printed: read.printed ?? {}, edits, accounts: views,
     tables: tables.map(({ id, kind, basis, title, pages, unit }) => ({ id, kind, basis, title, pages, unit, unitName: unitName(unit?.factor) })),
     spare: tables.flatMap((t) => { const all = accounts.find((a) => a.basis === t.basis)!; return t.rows.filter((r) => r.label && !used.has(r.id) && r.cells.some((c) => c !== null)).map((r) => ({ rowId: r.id, basis: t.basis, kind: t.kind, label: r.label, texts: all.periods.map((p) => r.cells[t.periods.findIndex((x) => x.end === p.end)]?.text ?? null), places: r.places })); }),
   };

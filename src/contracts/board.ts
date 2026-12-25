@@ -157,6 +157,8 @@ interface Resolved<T extends BlockType, D> {
   data: D | null; reason: string | null;
   /** Things to say under the block: currencies, year ends, companies left out. */
   notes: string[];
+  /** Why some of these figures cannot be compared with others here. Always said in the block, never only once for the board. */
+  cautions?: string[];
 }
 export type ResolvedBlock =
   | Resolved<'tiles', TilesData> | Resolved<'chart', ChartData> | Resolved<'compare', CompareData> | Resolved<'statements', StatementsData> | Resolved<'screen', ScreenData> | Resolved<'moneyFlow', MoneyFlowData>

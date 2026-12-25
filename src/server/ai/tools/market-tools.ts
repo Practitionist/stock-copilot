@@ -187,6 +187,7 @@ const calculate = defineTool({
       currency: unit === 'currency' ? currency : undefined, formulaVersion: result.formulaVersion,
       // Only when every input can be looked up again: a sum with one unknown part cannot be checked.
       ...(inputs.every((f) => f.basis.length) ? { basis: inputs.flatMap((f) => f.basis) } : {}),
+      caution: ctx.ledger.cautionsFor(used.map((f) => f.id)).join(' ') || null,
       about: { derived: true, metricKeys: [...new Set(used.flatMap((f) => f.metricKeys ?? []))], company: new Set(used.map((f) => f.company?.id)).size === 1 ? used[0].company : undefined },
       provenance: calculatedFrom(used, result.formulaVersion, asOf || new Date().toISOString()),
     });

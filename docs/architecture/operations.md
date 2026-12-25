@@ -157,15 +157,15 @@ What uses up the 5 GB, measured on test data in December 2026:
 - **A company's figures: about 0.7 MB,** kept for 10 minutes for everyone (`src/server/market/kept.ts`). The company page, comparisons, boards, reasons and AI answers share that copy, so opening them again costs a few KB.
 - **An answer:** a few KB, plus the company's figures when they are not kept yet.
 - **The front page: about 1 MB,** at most once an hour.
-- **A report: its own size about three times:** once to check it, once to read its figures, once to show it beside them. Uploading itself does not count. One person can have about 200 MB of files read in an hour. The download of their own data has a separate limit.
+- **A report: its own size once,** when it is checked after the upload, and about 8 MB more: only the pieces a page needs are fetched, 2 to 8 MB to read the figures and 1 to 4 MB each time it is opened beside them. Measured on five reports of 8 to 47 MB. Uploading itself does not count, and boards never open a file. One person can have about 200 MB of files read in an hour, so three reports of 50 MB, or ten of 10 MB. The download of their own data has a separate limit.
 
-So 5 GB is roughly 7,000 loads of company figures, or 80 reports of 20 MB. Jobs in production also count, and one runs every 15 minutes, which keeps the database awake for a third of the day. Watch the usage page in Neon.
+So 5 GB is roughly 7,000 loads of company figures, or 85 reports of 50 MB, or 270 of 10 MB. Jobs in production also count, and one runs every 15 minutes, which keeps the database awake for a third of the day. Watch the usage page in Neon.
 
 ## Move to Supabase
 
 Do this **before real customers join**. It needs no new code. You need the Vercel command line, linked to the project, `psql`, `pg_dump` and `pg_restore` at least as new as Neon's Postgres (18 today; a newer tool may read an older server, not the reverse), and [rclone](https://rclone.org).
 
-**1. Prepare Supabase.** Create a project in **Mumbai** (`ap-south-1`) and switch its **Data API off**. In Storage, create a **private** bucket `reports` that takes only `application/pdf`, up to 20 MB. In Storage → S3, switch the S3 connection on and create an access key.
+**1. Prepare Supabase.** Create a project in **Mumbai** (`ap-south-1`) and switch its **Data API off**. In Storage, create a **private** bucket `reports` that takes only `application/pdf`, up to 50 MB. In Storage → S3, switch the S3 connection on and create an access key.
 
 **2. Put both addresses in one terminal,** in this repository. For Neon the address without `-pooler`, for Supabase the **Session pooler** (port 5432), each ending in `?sslmode=verify-full`. The extra settings check each server's certificate.
 
