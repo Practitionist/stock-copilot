@@ -12,6 +12,7 @@ import { useHydrated } from '@/components/shell/use-hydrated';
 import { api, useAction } from '@/features/settings/client';
 import { ErrorText, Section } from '@/features/settings/parts';
 import { formatDateTime } from '@/lib/format';
+import { plural } from '@/lib/plural';
 import { diffLines } from './diff';
 import type { LensDetail, LensVersionView } from '@/server/lenses';
 import { TestReport } from './test-report';
@@ -125,7 +126,30 @@ export function LensEditor({ lens }: { lens: LensDetail }) {
           <ul>{lens.history.map((h, i) => <li key={i} className="border-b border-rule py-2 text-sm">{formatDateTime(h.at)} · {HISTORY[h.action] ?? h.action}{h.reason ? `: ${h.reason}` : ''}</li>)}</ul>
         )}
       </Section>
+      <Section title="Delete">{active ? <p className="text-ink-soft">This guide is live, so it cannot be deleted. Take it offline first.</p> : <DeleteLens lens={lens} />}</Section>
     </>
+  );
+}
+
+/** Asked a second time, because it cannot be undone. */
+function DeleteLens({ lens }: { lens: LensDetail }) {
+  const router = useRouter();
+  const hydrated = useHydrated();
+  const toast = useToast();
+  const action = useAction();
+  const [sure, setSure] = useState(false);
+  const { versions: { length: versions }, testQuestions } = lens;
+  const remove = () => action.run(async () => { await api(`/api/lenses/${encodeURIComponent(lens.id)}`, 'DELETE'); toast({ title: `“${lens.title}” was deleted` }); router.push('/admin/lenses'); router.refresh(); });
+  if (!sure) return <div><Button variant="danger" disabled={!hydrated} onClick={() => setSure(true)}>Delete this guide</Button></div>;
+  return (
+    <div role="group" aria-label="Delete this guide for good" className="flex flex-col gap-3">
+      <p className="max-w-prose"><strong>Delete “{lens.title}” for good?</strong> {versions === 1 ? 'Its text goes' : `All ${versions} versions go`} with it, and this cannot be undone.{testQuestions ? ` ${plural(testQuestions, 'test question')} that ${testQuestions === 1 ? 'uses' : 'use'} it will stay, without a guide.` : ''}</p>
+      <ErrorText>{action.error}</ErrorText>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="danger" pending={action.pending} onClick={() => void remove()}>Yes, delete it</Button>
+        <Button variant="secondary" autoFocus disabled={action.pending} onClick={() => setSure(false)}>Keep it</Button>
+      </div>
+    </div>
   );
 }
 

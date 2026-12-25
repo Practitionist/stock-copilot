@@ -177,7 +177,7 @@ Shapes and limits are in `src/contracts/board.ts`. Every reply that holds a boar
 | --- | --- | --- |
 | `GET /api/lenses` | Session | Live lenses. `?scope=admin` lists all, for business admins |
 | `POST /api/lenses/samples` | Business admin | Makes a draft from a sample guide (201), or names the one already made from it (200) |
-| `POST /api/lenses`, `GET .../[id]`, `POST .../[id]/deactivate` | Business admin | Create, read, switch off |
+| `POST /api/lenses`, `GET .../[id]`, `POST .../[id]/deactivate`, `DELETE .../[id]` | Business admin | Create, read, switch off, delete one that is not live |
 | `POST .../[id]/versions`, `.../versions/[versionId]/test`, `.../activate` | Business admin | Draft, test, release or roll back |
 
 ## Internal services

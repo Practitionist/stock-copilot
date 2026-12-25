@@ -1,0 +1,51 @@
+import type { FilingSummary } from '../../../contracts/index.ts';
+import type { PlanSection } from '../../../contracts/plan.ts';
+import type { Answer } from '../../../contracts/copilot.ts';
+import { list } from '../../../lib/board/rules.ts';
+import { shortName } from '../../../features/company/name.ts';
+import { longDate } from '../evidence/format.ts';
+import { safeLabel } from '../evidence/untrusted.ts';
+import { pickComparable } from '../tools/filing-tools.ts';
+import type { CopilotSession } from './session.ts';
+
+/** What a full report can be made from. A plan may promise that and nothing else, and what was approved is answered step by step. */
+export interface Holdings { names: string[]; /** Reports whose text we can read. */ readable: FilingSummary[]; /** Two of the same kind for one company, so that they can be compared. */ pair: boolean; lines: string[] }
+/** Null when no company is known yet, so nothing can be said about it. */
+export async function whatWeHold({ input, deps }: CopilotSession): Promise<Holdings | null> {
+  if (!input.instruments.length) return null;
+  const all = await Promise.all(input.instruments.map(async (i) => ({ i, filings: (await deps.filings.listFilings(i.id, input.userId)).filter((f) => f.status === 'INDEXED' || f.status === 'PARSED') })));
+  return {
+    names: input.instruments.map((i) => shortName(i)), readable: all.flatMap((a) => a.filings), pair: all.some((a) => pickComparable(a.filings) !== null),
+    lines: all.map(({ i, filings }) => `- ${safeLabel(i.name, 80)}: ${i.coverage ? 'reported figures by year' : 'no reported figures'}; ${filings.length ? `reports that can be read: ${filings.slice(0, 6).map((f) => `${safeLabel(f.title, 80)}${f.periodEnd ? ` (${longDate(f.periodEnd)})` : ''}`).join(', ')}${pickComparable(filings) ? '' : '. No earlier one to compare with'}` : 'no report or filing that can be read, so no words of the company, its management or its auditor'}`),
+  };
+}
+
+const READS = /\b(?:reports?|filings?|documents?|transcripts?|auditors?|management|notes\s+to)\b/i, EARLIER = /\b(?:earlier|previous|prior|older|last\s+year|year\s+before)\b/i;
+/** Why this step cannot be done, or null when it can. */
+export function cannotDo(step: string, held: Holdings | null): string | null {
+  if (!held || !READS.test(step)) return null;
+  if (!held.readable.length) return `we have no report of ${list(held.names)} that we can read`;
+  return EARLIER.test(step) && !held.pair ? `we have no earlier report of ${list(held.names)} to compare with` : null;
+}
+/** A note is written only when the charts cannot show a point, so it is never promised. */
+export const canShow = (section: PlanSection, held: Holdings | null): boolean => section !== 'note' && (section !== 'quotes' || !held || held.readable.length > 0);
+
+export interface Finding { text: string; citationIds: string[] }
+/** One step of the approved plan with what came of it. `why`: the reason when nothing did. */
+export interface StepResult { step: string; findings: Finding[]; why: string | null }
+const inAnswer = (r: StepResult, cited: ReadonlySet<string>) => r.findings.some((f) => f.citationIds.some((id) => cited.has(id)));
+const citedIn = (a: Answer) => new Set([...a.headlineCitationIds, ...a.sections.flatMap((s) => s.blocks.flatMap((b) => b.citationIds))]);
+
+/** What a step found and the writer left out goes back in. These sentences passed the checker already. */
+export function withEveryStep(answer: Answer, results: readonly StepResult[]): Answer {
+  const cited = citedIn(answer), lost = results.filter((r) => r.findings.length && !inAnswer(r, cited)).flatMap((r) => r.findings.slice(0, 2));
+  return lost.length ? { ...answer, sections: [...answer.sections, { title: 'What the research found', blocks: lost }] } : answer;
+}
+/** How much of the plan the reader got, and a plain sentence for each step they did not get. */
+export function account(answer: Answer, results: readonly StepResult[]): { done: number; notes: string[] } {
+  const cited = citedIn(answer), missed = results.flatMap((r, i) => (inAnswer(r, cited) ? [] : [{ r, n: i + 1 }]));
+  return {
+    done: results.length - missed.length,
+    notes: missed.map(({ r, n }) => `Step ${n} of the plan, “${r.step.length > 140 ? `${r.step.slice(0, 137).trimEnd()}…` : r.step.replace(/[.\s]+$/, '')}”, is not in this report: ${r.why ?? 'what it found did not pass our checks'}.`),
+  };
+}

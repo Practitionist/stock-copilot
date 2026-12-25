@@ -1,4 +1,5 @@
 import type { MessageContent } from '../../../contracts/copilot.ts';
+import type { PlanSection } from '../../../contracts/plan.ts';
 import type { InstrumentRef } from '../../../contracts/company.ts';
 import type { Citation } from '../../../contracts/common.ts';
 import type { AuditEvidence } from '../evidence/ledger.ts';
@@ -12,7 +13,7 @@ import { projectScenario } from '../../finance/scenario.ts';
 import { mergersOf } from '../../market/providers/sec/india.ts';
 import { readCommand } from './commands.ts';
 import { assumedIn, keyFor, readWhatIf } from './what-if.ts';
-import { composeBoard, type Moved } from './compose.ts';
+import { composeBoard, plannedParts, type Moved } from './compose.ts';
 import type { BoardDesk, DeskResult } from './desk.ts';
 
 type AnswerMessage = Extract<MessageContent, { type: 'answer' }>;
@@ -115,11 +116,17 @@ export async function runCommand(text: string, desk: BoardDesk, deps: Pick<AiDep
 }
 
 /** Puts a sensible board beside an answer that no model wrote. The same words that chose the figures choose the blocks. */
-export async function layOut(input: { question: string; companies: readonly InstrumentRef[]; focus?: string | null; change?: Moved | null; citations: readonly Citation[]; evidence: AuditEvidence }, desk: BoardDesk): Promise<void> {
+export async function layOut(input: { question: string; companies: readonly InstrumentRef[]; focus?: string | null; change?: Moved | null; /** Set for a report: these parts were promised, whatever the question is about. */ planned?: readonly PlanSection[]; citations: readonly Citation[]; evidence: AuditEvidence }, desk: BoardDesk): Promise<void> {
   const ids = [...new Set([...input.companies.map((c) => c.id), ...(desk.board?.companyIds ?? [])])];
   const chunkOf = new Map(input.evidence.passages.map((p) => [p.id, p.chunkId]));
   const refs = input.citations.flatMap((c) => { const chunkId = c.type === 'passage' ? chunkOf.get(c.id) : undefined; return c.type === 'passage' && chunkId ? [{ chunkId, quote: c.quote }] : []; });
   const [held, passages] = await Promise.all([desk.port.held(ids), refs.length ? desk.port.locate(refs) : [], desk.learn(ids)]);
-  const operations = composeBoard({ question: input.question, companies: input.companies.flatMap((c) => desk.companies.get(c.id) ?? []), focus: input.focus, change: input.change, board: desk.board, known: desk.companies, held, passages: passages.flatMap((p) => p ?? []) });
-  if (operations.length) await desk.apply(operations);
+  const companies = input.companies.flatMap((c) => desk.companies.get(c.id) ?? []), found = passages.flatMap((p) => p ?? []);
+  if (!input.planned || !desk.board?.blocks.length) {
+    const operations = composeBoard({ question: input.question, companies, focus: input.focus, change: input.change, board: desk.board, known: desk.companies, held, passages: found });
+    if (operations.length) await desk.apply(operations);
+  }
+  if (!input.planned) return;
+  const missing = plannedParts({ sections: input.planned, companies, board: desk.board, known: desk.companies, held, passages: found });
+  if (missing.some((op) => op.op === 'addBlock')) await desk.apply(missing);
 }

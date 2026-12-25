@@ -8,6 +8,7 @@ import { alignQuotes, arrangeFacts, splitFacts } from './facts-table.ts';
 import { FACTS_REFRAME_NOTE, LENDER_NOTE, WHAT_IF_NOTE } from '../../server/ai/policy/notes.ts';
 import { createEventParser, readEvents } from './stream.ts';
 import { inSentence, lastTwoYears, suggestQuestions } from './suggestions.ts';
+import { questionOf } from './thread-order.ts';
 import { reduceAsk, retiredGuide, STOPPED_NOTE, type AskState } from './ask-state.ts';
 
 const sse = (o: object) => `data: ${JSON.stringify(o)}\n\n`;
@@ -178,4 +179,13 @@ test('our own notes stand apart from what is missing', () => {
   const stored = { ...message, answer: { ...message.answer, gaps: [WHAT_IF_NOTE, LENDER_NOTE, MERGED, 'Not in the sources we have: capex.'] } };
   assert.deepEqual(splitGaps(stored), { reframeNote: null, reason: null, notes: [WHAT_IF_NOTE, LENDER_NOTE, MERGED], gaps: ['Not in the sources we have: capex.'] });
   assert.match(answerToText(stored), /Borrowings are\.\nHDFC Bank: not like for like: a merger\.\n\nWhat we could not find\n- Not in the sources we have: capex\./);
+});
+
+test('the answer of a full report belongs to its question, past the plan between them', () => {
+  type Content = AskState['items'][number]['content'];
+  const plan: Content = { type: 'plan', planId: 'p', plan: { steps: ['Look up ROCE'], companies: [], sections: [] }, status: 'APPROVED', expiresAt: '2027-01-01T00:00:00.000Z' };
+  const answer: Content = { type: 'error', message: 'x', charged: false }, item = (content: Content, i: number) => ({ key: String(i), runId: null, content });
+  const contents: Content[] = [{ type: 'question', text: 'Healthy?', depth: 'deep' }, plan, answer, answer], items = contents.map(item);
+  assert.equal(questionOf(items, 2)?.depth, 'deep');
+  assert.equal(questionOf(items, 3), undefined);
 });

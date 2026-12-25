@@ -60,6 +60,7 @@ test('a guide cannot go live until it passes its check', async ({ page }) => {
   await expect(live).toBeEnabled();
   await live.click();
   await expect(page.getByText('Version 2 is live. Customers can choose it.')).toBeVisible();
+  await expect(page.getByText('This guide is live, so it cannot be deleted.')).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Change log' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Change log' })).toBeVisible();
@@ -128,4 +129,14 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await expect(listed.getByRole('button')).toHaveCount(0);
   await listed.getByRole('link', { name: /^Open it/ }).click();
   await expect(page.getByRole('button', { name: /^View version/ })).toHaveCount(1);
+
+  // A draft that is not wanted goes for good, after a second question. The sample is then offered again.
+  await page.getByRole('button', { name: 'Delete this guide' }).click();
+  await expect(page.getByText('this cannot be undone')).toBeVisible();
+  await accessible(page);
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await page.getByRole('button', { name: 'Delete this guide' }).click();
+  await page.getByRole('button', { name: 'Yes, delete it' }).click();
+  await expect(page).toHaveURL(/\/admin\/lenses$/);
+  await expect(listed.getByRole('button', { name: /^Use this sample/ })).toBeVisible();
 });

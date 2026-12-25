@@ -36,6 +36,10 @@ If AI is not configured, only the static checks run, and the report says so. A c
 
 The automatic test uses made-up companies. To see answers about real ones, use a test question.
 
+### A lens is followed point by point
+
+A model given a longer lens quietly drops parts of it. So code reads which measures the lens names (`agents/guide.ts`) and looks for each in the answer. One that is not there is added from our own figures, with the direction in words when the lens asks for it. One we do not have is named. Other wishes, such as tone, are for the model alone: code cannot tell whether they were met.
+
 ### Writing a good lens
 
 - Say what evidence to look at first, and why it matters.

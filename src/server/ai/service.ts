@@ -1,5 +1,5 @@
 import 'server-only';
-import { BOARD_LIMITS, messageContentSchema, type AiService, type Board, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
+import { BOARD_LIMITS, messageContentSchema, PLAN_SECTIONS, type AiService, type Board, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
 import type { AiRun, Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
@@ -190,6 +190,14 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
   }
 
+  /** A report was promised with a board. What the writer did not draw is drawn by the rules, and what cannot be drawn is named. */
+  async function drawReport({ sections, companies: about }: ApprovedPlan, companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string): Promise<CopilotOutcome> {
+    const { answer, citations, evidence } = outcome;
+    try { await layOut({ question, companies: companies.length ? companies : await resolveInstruments(getDeps(), about.map((c) => c.id)), planned: sections, citations, evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+    const missing = sections.filter((s) => !desk.board?.blocks.some((b) => b.type === s));
+    return missing.length ? { ...outcome, answer: { ...answer, gaps: [...answer.gaps, `Planned for the board but not on it, because there was nothing to show: ${list(missing.map((s) => PLAN_SECTIONS[s].toLowerCase()))}.`] } } : outcome;
+  }
+
   /** The model answered and left the board as it was. When the question was about figures we hold, the rules draw them, as they do without a model. */
   async function drawUndrawn(question: string, named: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, deps: Pick<AiDeps, 'market'>): Promise<CopilotOutcome> {
     // Beside a refusal to give advice a board would look like a hint.
@@ -325,7 +333,8 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         // Which charts a comparison of many needs does not depend on a model, so the reader sees them while it still writes.
         const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, change: many.change, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
         [outcome] = await Promise.all([runCopilot(copilot, deps), drawn]);
-        if (!outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) {
+        if (approved && !outcome.cancelled && !controller.signal.aborted) outcome = await drawReport(approved, scope.companies, outcome, board, request.question);
+        else if (!outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) {
           // The model could not answer. The figures shown instead get a board as well.
           outcome = outcome.outcome === 'FACTS_ONLY' ? await drawWithoutAi(scope.companies, outcome, board, request.question, many) : await drawUndrawn(request.question, scope.companies, outcome, board, deps);
         }

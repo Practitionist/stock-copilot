@@ -23,7 +23,7 @@ export function safeTitle(title: string, companies: Iterable<string>): string {
 /** Gaps our own code adds. They pass as they are. */
 export const CODE_GAPS = {
   removedOne: 'We removed one statement because it did not match its source.', removedMany: 'We removed some statements because they did not match their sources.',
-  unfinished: 'Part of the research did not finish.', noWriteUp: 'The final write-up did not finish, so these are the checked findings.',
+  noWriteUp: 'The final write-up did not finish, so these are the checked findings.',
 } as const;
 const CODE = new Set<string>(Object.values(CODE_GAPS));
 export const isCodeGap = (gap: string) => CODE.has(gap);

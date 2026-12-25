@@ -17,8 +17,8 @@ import { findTerms } from './terms.ts';
  * A sentence without such a figure stays refused.
  */
 const what = (f: Fact) => { const m = /:\s*(.+?),\s*(?:year|quarter) to\b/i.exec(f.label); return m ? m[1].replace(/\s*\([^)]*\)/g, '') : null; };
-const small = (label: string) => (/^\p{Lu}\p{Ll}/u.test(label) && !/^(?:Beneish|Piotroski|Altman)/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label);
-const owner = (f: Fact) => { const n = shortName(f.company!); return `${n}${/s$/.test(n) && !/[’']s$/.test(n) ? '’' : /[’']s$/.test(n) ? '' : '’s'}`; };
+export const small = (label: string) => (/^\p{Lu}\p{Ll}/u.test(label) && !/^(?:Beneish|Piotroski|Altman)/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label);
+export const owner = (f: Fact) => { const n = shortName(f.company!); return `${n}${/s$/.test(n) && !/[’']s$/.test(n) ? '’' : /[’']s$/.test(n) ? '' : '’s'}`; };
 const when = (f: Fact) => periodLabel(f.periodType!, f.periodEnd!);
 const usable = (f: Fact) => f.company !== undefined && f.periodEnd != null && f.periodType !== undefined && f.metricKeys?.length === 1 && !f.derived && what(f) !== null;
 const newestFirst = (a: Fact, b: Fact) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? '');

@@ -19,7 +19,7 @@ Both staff roles must turn on two-factor sign-in first. Until then the account w
 3. **Judge.** They read the answer with its sources and mark it **Good** or **Needs work**. "Needs work" needs a note.
 4. **Fix.** The operator reads the note in `/admin/test-results` and opens the AI run for its steps, time and cost. If the guide is at fault, the business person saves a new version. If the prompt, the data or the code is at fault, the operator fixes it.
 5. **Run again.** "Run all" asks every question again. New answers wait for a verdict, and the verdict before stays in view, so an answer that got worse stands out.
-6. **Live.** When nothing got worse, the business person checks the version and makes it live. Customers can now choose it beside the question box. Taking it offline, or going back to an earlier version, is one step.
+6. **Live.** When nothing got worse, the business person checks the version and makes it live. Customers can now choose it beside the question box. Taking it offline, or going back to an earlier version, is one step. A guide that is not live can be deleted.
 
 ## Samples to start from
 

@@ -1,6 +1,7 @@
 import type { BlockContent, Board, BoardCompany, BoardOperation, BoardPassage, BoardSpan } from '../../../contracts/board.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
+import type { PlanSection } from '../../../contracts/plan.ts';
 import { applyOperations } from '../../../lib/board/reduce.ts';
 import { applies, autoTitle, briefLabel, list, newBoard, type Companies } from '../../../lib/board/rules.ts';
 import { inAskedOrder, isRiskQuestion, overviewMetrics, topicMetrics } from '../evidence/topics.ts';
@@ -157,6 +158,22 @@ export function composeBoard(input: { question: string; /** Named in the questio
     ...(ids.length > board.companyIds.length ? [{ op: 'setCompanies' as const, companyIds: ids }] : []), ...(span ? [{ op: 'setSpan' as const, span }] : []),
     ...blocks.map(add), ...(quotes.length && old ? [{ op: 'updateBlock' as const, blockId: old.id, block: quotes[0] }] : quotes.map(add)),
   ], known);
+}
+
+/** The parts of the board that an approved plan names and that are not there yet. What the board refuses, or what we have nothing for, is left out. */
+export function plannedParts(input: { sections: readonly PlanSection[]; companies: readonly BoardCompany[]; board: Board | null; known: Companies; held: Held; passages?: readonly BoardPassage[] }): BoardOperation[] {
+  const { sections, known, held, passages = [] } = input, start = input.board ?? newBoard('');
+  const ids = [...new Set([...start.companyIds, ...input.companies.map((c) => c.id)])].slice(0, BOARD_LIMITS.companies), about = ids.flatMap((id) => known.get(id) ?? []);
+  const holds = (k: string) => about.some((c) => held.get(c.id)?.has(k)), main = [...new Set([...about.flatMap((c) => overviewMetrics(c.entityType)), 'roe', 'net_margin'])].filter(holds), first = about.slice(0, 2);
+  const make: Record<PlanSection, () => BlockContent[]> = {
+    tiles: () => (main.length ? [{ type: 'tiles', metricKeys: main.slice(0, 6) }] : []), chart: () => chartsFor(main, about, { companyIds: ids }).slice(0, 2),
+    compare: () => (main.length ? [{ type: 'compare', over: about.length > 1 ? 'latest' : 'span', metricKeys: main.slice(0, BOARD_LIMITS.compareMetrics) }] : []),
+    statements: () => first.map((c) => ({ type: 'statements', companyId: c.id, statement: 'income' })), moneyFlow: () => first.map((c) => ({ type: 'moneyFlow', companyId: c.id })), redFlags: () => [{ type: 'redFlags' }],
+    quotes: () => (passages.length ? [{ type: 'quotes', passages: passages.slice(0, BOARD_LIMITS.passages) }] : []), note: () => [],
+  };
+  if (!about.some((c) => held.get(c.id)?.size) && !passages.length) return [];
+  const blocks = sections.filter((s) => !start.blocks.some((b) => b.type === s)).flatMap((s) => make[s]());
+  return keepValid(start, [...(ids.length > start.companyIds.length ? [{ op: 'setCompanies' as const, companyIds: ids }] : []), ...blocks.map((block): BoardOperation => ({ op: 'addBlock', block }))], known);
 }
 
 /** "Which companies have ROCE above 20%" is a list to look up, not a company to read about. */

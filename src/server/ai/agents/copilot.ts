@@ -21,7 +21,9 @@ import { leadWithNewest, movedToGaps, settle, withHeld } from '../validation/set
 import { tidyDraft } from '../validation/tidy.ts';
 import { changeHeadline, lackingNotes, marginNotes, needsNoTools, readyFor, withCore } from './many.ts';
 import { ABOUT_BOARD } from '../board/when.ts';
-import { planMemo, runDeep, type Plan } from './deep.ts';
+import { planMemo, runDeep, type Plan, type ReportOutput } from './deep.ts';
+import { followGuide } from './guide.ts';
+import { account } from './report.ts';
 import { documentsOnly, figuresNotThere, inDocument, notFound, saysNothing } from './documents.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
@@ -129,10 +131,19 @@ export async function runPlanner(input: CopilotInput, deps: AiDeps): Promise<Pla
 
 /** The agent loop of the plan: draft, check, repair once, then remove what still fails. Touches no database. */
 export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<CopilotOutcome> {
+  const report: { of?: ReportOutput } = {}, o = await run(asked, deps, report), { steps, written } = report.of ?? {};
+  if (!steps || o.cancelled) return o;
+  // The person approved a plan. They get each step of it, or a sentence that says which one is missing and why.
+  const { done, notes } = account(o.answer, steps);
+  if (o.outcome === 'FACTS_ONLY') return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, 'This is not the full report of your plan. None of its steps could be written up.'] } };
+  // Half a report is not what was paid for.
+  return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] }, chargeable: o.chargeable && written === true && done * 2 >= steps.length };
+}
+async function run(asked: CopilotInput, deps: AiDeps, report: { of?: ReportOutput }): Promise<CopilotOutcome> {
   let input = asked;
   const session = new CopilotSession(input, deps);
   const { ledger } = session;
-  const { answer: written, failure, asksForAdvice } = await (input.depth === 'deep' ? runDeep(session) : runQuick(session));
+  const { answer: written, failure, asksForAdvice } = input.depth === 'deep' ? (report.of = await runDeep(session)) : await runQuick(session);
   if (input.signal.aborted) return cancelled(session);
   if (!written) return factsOnly(input, deps, { code: `ai_${failure ?? 'failed'}`, text: 'The AI could not finish this answer, so here are the figures and passages we found. It did not use your allowance.' }, session);
 
@@ -156,7 +167,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
   input.onProgress('checking', 'Checking every number and source');
   // Called missing, and we have it: the figure takes the place of the note.
   const complete = async (a: Answer, gaps = a.gaps) => { await lookUpMissing(a, ledger, deps); return withHeld(a, heldAfterAll(gaps, ledger, input.question), ledger, Boolean(many)); };
-  const draft = await complete(tidied);
+  const { answer: draft, notes: guideNotes } = await followGuide(await complete(tidied), session);
   const first = validateAnswer(draft, ledger);
   const settled = (a: Answer, v: AnswerValidation) => (v.ok ? a : settle(a, ledger, new Set(v.issues.map((i) => i.where)), blockKey));
   let answer = settled(draft, first);
@@ -170,7 +181,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
     ].join('\n\n'), answerSchema, LIMITS.repair);
     if (input.signal.aborted) return cancelled(session);
     if (fixed.output) {
-      const mended = await complete(cored(tidy(fixed.output)), [...draft.gaps, ...fixed.output.gaps]), again = settled(mended, validateAnswer(mended, ledger)), second = validateAnswer(again, ledger);
+      const mended = (await followGuide(await complete(cored(tidy(fixed.output)), [...draft.gaps, ...fixed.output.gaps]), session)).answer, again = settled(mended, validateAnswer(mended, ledger)), second = validateAnswer(again, ledger);
       // A repair that is worse than the draft is thrown away.
       if (second.ok || trimAnswer(again, ledger).kept >= trimAnswer(answer, ledger).kept) { answer = again; last = second; }
     }
@@ -183,7 +194,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
   }
   const original = Math.max(countBlocks(draft), countBlocks(answer));
   const outcome = last.ok ? 'VERIFIED' : 'TRIMMED';
-  const final = finalise(leadWithNewest(trimmed.answer, ledger, input.question), session, advice);
+  const clean = finalise(leadWithNewest(trimmed.answer, ledger, input.question), session, advice), final = { ...clean, gaps: [...clean.gaps, ...guideNotes] };
   if (deps.adviceCheck && !(await isFreeOfAdvice(session, final))) {
     if (input.signal.aborted) return cancelled(session);
     // No verdict counts as a bad verdict: an answer nobody could check is not shown.
