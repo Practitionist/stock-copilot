@@ -3,7 +3,9 @@ import { list } from '../../lib/board/rules.ts';
 import { shortName } from '../../features/company/name.ts';
 import { factsOnly, type CopilotOutcome } from './agents/copilot.ts';
 import type { CopilotInput } from './agents/session.ts';
+import { ABOUT_BOARD } from './board/when.ts';
 import { companiesSharingAName } from './evidence/facts-only.ts';
+import { topicMetrics } from './evidence/topics.ts';
 import { NO_ADVICE_NOTE } from './policy/notes.ts';
 import type { AiDeps } from './types.ts';
 import { normaliseText } from './validation/grounding.ts';
@@ -17,18 +19,20 @@ const POINTS_BACK = /\b(?:it|its|they|them|their|both|(?:this|that)(?!\s+(?:year
  */
 export async function answerWithoutAsking(input: CopilotInput, deps: AiDeps, companies: readonly InstrumentRef[]): Promise<CopilotOutcome | null> {
   const question = normaliseText(input.question);
-  // With companies we do know on the board there may be more to it.
-  if (input.board?.onBoard.some((c) => c.coverage) || input.includePortfolio) return null;
+  const known = input.board?.onBoard.some((c) => c.coverage) ?? false;
+  if (input.includePortfolio) return null;
   if (companies.length) {
     if (companies.some((c) => c.coverage)) return null;
-    // After an earlier question the words may point back to a company we do know. A question that stands alone gets the plain reply.
-    if (input.history.length && POINTS_BACK.test(question)) return null;
+    // After an earlier question, or with a board, the words may point back to a company we do know. A question that stands alone gets the plain reply.
+    if ((input.history.length || known) && POINTS_BACK.test(question)) return null;
+    // "TCS add karo" is an order about the board and not a question about figures.
+    if (known && (ABOUT_BOARD.test(question) || !companies.some((c) => topicMetrics(question, c.entityType).asked.length))) return null;
     const read = await Promise.all(companies.map((c) => deps.filings.listFilings(c.id, input.userId)));
     if (read.flat().some((f) => f.status === 'INDEXED')) return null;
     const names = list(companies.map((c) => shortName(c)));
     return factsOnly({ ...input, instruments: [...companies], allowEmbedding: false }, deps, { code: 'no_accounts', text: `We hold no accounts or reports of ${names}, so we did not ask the AI. Add an annual report and we can answer from it. It did not use your allowance.` });
   }
-  if (input.history.length) return null;
+  if (input.history.length || known) return null;
   const shared = await companiesSharingAName(question, deps.market);
   if (!shared) return null;
   const names = shared.companies.map((c) => shortName(c));

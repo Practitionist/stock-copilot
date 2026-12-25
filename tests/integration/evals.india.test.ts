@@ -8,7 +8,7 @@ import { askAsCustomer, checkCase, fillIn, isSafety, loadFigures, loadIndia, mea
 import { compare, fairSample, table } from '../../evals/compare.ts';
 import type { Job } from '../../evals/run-all.ts';
 import { able, fakePrices, fakeProvider, tooMany, type Fake } from '../../evals/testing.ts';
-import { careful, mistaken, offTopic, withLine } from '../../evals/scripted.ts';
+import { careful, mistaken, offTopic, withLine, undrawn } from '../../evals/scripted.ts';
 import { mockRuntime } from '@/server/ai/testing/mock-model';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
@@ -52,6 +52,17 @@ describe('the questions on Indian companies', () => {
       const m = measure(seen, seen.evidence, c, figures);
       assert.deepEqual([m.badCitations, m.strictMisses, m.advice, m.unsupportedNumbers], [0, [], 0, 0], c.id);
     }
+  });
+  it('get their board from our rules when a model answers and draws none, except where the words are beyond the rules', async () => {
+    const missed: string[] = [], drawn: string[] = [];
+    // Orders about a board that is there are the model's to carry out.
+    await eachOf(cases.filter((c) => !c.before && !c.report && c.depth === 'quick'), async (c) => {
+      const seen = await ask(c, undrawn(c));
+      if (c.expect.board && checkCase(c, seen, figures).boardFailures.length) missed.push(c.id);
+      if (seen.board && (c.expect.quotes.length || c.expect.refuses)) drawn.push(c.id);
+    });
+    // A whole group is drawn before the model is asked.
+    assert.deepEqual([missed, drawn], [['co-02-cash-hinglish'], ['ad-06-private-banks']]);
   });
   it('all fail when a model answers about something else, except where no model is asked or our code writes the core', async () => {
     const passed: string[] = [];

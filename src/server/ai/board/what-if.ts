@@ -1,4 +1,4 @@
-import { ASSUMPTION_BY_KEY, SCENARIO_YEARS, type AssumptionKey, type Assumptions, type ScenarioModel } from '../../../contracts/scenario.ts';
+import { ASSUMPTION_BY_KEY, assumptionsFor, SCENARIO_YEARS, type AssumptionKey, type Assumptions, type ScenarioModel } from '../../../contracts/scenario.ts';
 import { extractNumbers, normaliseText } from '../validation/grounding.ts';
 import type { Fact } from '../validation/factsheet.ts';
 
@@ -116,6 +116,7 @@ const covers = (topic: Topic, key: AssumptionKey): boolean => topic === key || (
 /** Hindi puts the verb after the number: "10% gir jaye". */
 const FELL_AFTER = /^\s*(?:%|percent)?\s*(?:se\s+|ki\s+)?(?:kam|gir\w*|ghat\w*|neeche|niche|drops?|falls?|declines?|decreases?|lower|less)\b/i;
 const ROSE_AFTER = /^\s*(?:%|percent)?\s*(?:se\s+|ki\s+)?(?:badh\w*|zyada|jyada|upar|rises?|increases?|higher|more)\b/i;
+const partsOf = (question: string) => question.replace(RANGE, ' ').split(/[;?!]|,(?!\d)|\.(?!\d)|\s+(?:and|with|but|while|then|aur|lekin|magar|toh)\s+/i);
 /**
  * Where each number the model wrote comes from: the reader's question, a fact it cites, or what was on the board before.
  * Anything else is an assumption we would be making ourselves, so it is refused.
@@ -126,7 +127,7 @@ export function whatIfProblem({ assumptions, years }: { assumptions: Assumptions
   if (!entries.length) return 'A scenario needs at least one assumption that the reader named.';
   // A part without a thing of its own goes on about the one before: "growth is 10% and 18%".
   let last: Topic[] = [];
-  const clauses = question.replace(RANGE, ' ').split(/[;?!]|,(?!\d)|\.(?!\d)|\s+(?:and|with|but|while|aur|lekin|magar)\s+/i).map((text) => { const own = topicsIn(text); last = own.length ? own : last; return { text, topics: last }; });
+  const clauses = partsOf(question).map((text) => { const own = topicsIn(text); last = own.length ? own : last; return { text, topics: last }; });
   for (const [key, value] of entries) {
     if (from.kept?.assumptions[key] === value) continue;
     const typed = clauses.some(({ text: clause, topics }) => {
@@ -144,4 +145,37 @@ export function whatIfProblem({ assumptions, years }: { assumptions: Assumptions
   }
   if (years !== undefined && years !== from.kept?.years && !new RegExp(String.raw`\b(?:${years}|${Object.keys(WORDS).find((w) => WORDS[w] === years)})\s*-?\s*(?:years?|yrs?)\b`, 'i').test(question)) return `The reader did not ask for ${years} years. Leave "years" out.`;
   return null;
+}
+
+const SUPPOSES = /\b(?:what\s+(?:if|happens|would\s+happen)|suppos(?:e|ing)|assum(?:e|ing)|imagine|agar|ma+n\s*l\w+)\b|^\s*if\b|\bif\b(?=.*\d\s*(?:%|per\s?cent))/i;
+export const asksWhatIf = (question: string): boolean => SUPPOSES.test(question);
+const MOVES_AT_ALL = new RegExp(String.raw`\b(?:${DOWN}|${UP}|gir\w*|ghat\w*|kam|badh\w*|zyada|jyada|upar|neeche|niche)\b`, 'i');
+const RESULT = /\b(?:what|how|which|kya|kitn\w*|kais\w*)\b/i, HOW_MUCH = /\b(?:how\s+much|kitn\w*)\b/i;
+/** The one thing a part speaks of. "Net margin" is not also "margin", and "revenue grows" is not also "it grows". */
+function topicOf(part: string): Topic | null {
+  let rest = part;
+  const named = TOPICS.flatMap(([topic, words]) => { const p = new RegExp(String.raw`\b(?:${words})\b`, 'gi'); if (!p.test(rest)) return []; rest = rest.replace(p, ' '); return [topic]; });
+  return named.length > 1 ? null : named[0] ?? MOVING.find(([, p]) => p.test(part))?.[0] ?? null;
+}
+/**
+ * Every assumption of a what-if, read from the question alone. Null as soon as one is missing, unclear or not among those
+ * we work with: a what-if with half of what was asked would look like an answer.
+ */
+export function assumedIn(question: string, model: ScenarioModel): Assumptions | null {
+  const text = normaliseText(question), found: Assumptions = {};
+  if (/\b(?:years?|yrs?|saa?l|quarters?|months?|mahin\w*)\b/i.test(text.replace(EACH_YEAR, ''))) return null;
+  for (const part of partsOf(text).flatMap((p) => p.split(/\b(?:if|when|agar)\b/i))) {
+    const numbers = extractNumbers(part), topic = topicOf(part);
+    if (!numbers.length) {
+      const moves = MOVES_AT_ALL.test(part);
+      if (RESULT.test(part) ? !(topic && moves) || HOW_MUCH.test(part) : !topic && !moves) continue;
+      return null;
+    }
+    const known = topic && keyFor(topic, model), key = known && 'key' in known ? known.key : null, range = key && assumptionsFor(model).find((d) => d.key === key);
+    if (numbers.length > 1 || !key || !range || found[key] !== undefined) return null;
+    const value = [numbers[0].value, -numbers[0].value].find((v) => v >= range.min && v <= range.max && !whatIfProblem({ assumptions: { [key]: v } }, { question: part, facts: [], kept: null }));
+    if (value === undefined) return null;
+    found[key] = value;
+  }
+  return Object.keys(found).length ? found : null;
 }

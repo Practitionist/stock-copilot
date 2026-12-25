@@ -13,7 +13,7 @@ export type Held = ReadonlyMap<string, ReadonlySet<string>>;
 
 const NUMBER: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20 };
 const COUNT = `(\\d{1,2}|${Object.keys(NUMBER).join('|')})`;
-export const SPAN = new RegExp(`(?:the\\s+)?(?:last\\s+|past\\s+|previous\\s+)?${COUNT}\\s*-?\\s*(years?|yrs?|quarters?|qtrs?)(?:\\s+of\\s+(?:history|data|figures))?`, 'i');
+export const SPAN = new RegExp(`(?:the\\s+)?(?:last\\s+|past\\s+|previous\\s+)?${COUNT}\\s*-?\\s*(years?|yrs?|saa?l|quarters?|qtrs?)(?:\\s+of\\s+(?:history|data|figures))?`, 'i');
 export function spanIn(text: string): BoardSpan | null {
   const m = SPAN.exec(text);
   return m ? { count: NUMBER[m[1].toLowerCase()] ?? Number(m[1]), periodType: /^q/i.test(m[2]) ? 'QUARTER' : 'ANNUAL' } : null;

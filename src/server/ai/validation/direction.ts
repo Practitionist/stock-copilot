@@ -41,13 +41,6 @@ function hitsIn(text: string): Hit[] {
 export const saysMovement = (word: string): boolean => MOVES.test(word);
 const MOVES = new RegExp(`^(?:${UP_WORDS}|${DOWN_WORDS})$`, 'i');
 
-/** The sentence says that a measure moved, and all we cite of that measure is that we have no figure. */
-export function movedWithoutFigure(sentence: string, facts: readonly Fact[]): string | null {
-  if (!hitsIn(sentence).length) return null;
-  const lost = findTerms(sentence).find((t) => { const mine = facts.filter((f) => f.metricKeys?.length === 1 && t.keys.has(f.metricKeys[0])); return mine.length > 0 && mine.every((f) => f.value === null); });
-  return lost ? `says "${lost.text}" moved, but the cited source has no figure of it` : null;
-}
-
 /** Parts that can each say something of their own. "ROCE and margin rose" stays one part: its first half says nothing yet. */
 const BREAK = /[;,:](?=\s|$)|\s[-–—]\s|—|\b(?:and|while|whereas|but|although|though|even\s+as|yet|as)\b/gi;
 function partsOf(sentence: string, terms: readonly Term[]): { start: number; end: number }[] {
@@ -70,7 +63,7 @@ const yearOf = (f: Fact) => Number(f.periodEnd?.slice(0, 4));
 const byNewest = (a: Fact, b: Fact) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? '');
 const holds = (text: string, f: Fact) => (text.replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).some((n) => f.value !== null && [1, 1e5, 1e7, 1e9, 1e12].some((s) => Math.abs(Number(n) - Math.abs(f.value!) / s) < 0.0051));
 
-export interface DirectionSources { facts: readonly Fact[]; /** Every fact of the run. */ allFacts: readonly Fact[]; companiesIn?: (text: string) => CompanySpot[] }
+export interface DirectionSources { facts: readonly Fact[]; passages?: readonly string[]; /** Every fact of the run. */ allFacts: readonly Fact[]; companiesIn?: (text: string) => CompanySpot[] }
 /** What is wrong with the movement a sentence claims, or null. `carried` are the measures of the sentence before, for "It improved". */
 export function directionProblem(sentence: string, src: DirectionSources, carried: readonly Term[] = []): string | null {
   const terms = findTerms(sentence).filter((t) => !/^earned$/i.test(t.text));
@@ -89,7 +82,10 @@ export function directionProblem(sentence: string, src: DirectionSources, carrie
     const own = inside.length ? inside : terms.length ? terms.filter((t) => t.end <= part.start).slice(-1) : carried;
     const companies = named.filter((c) => c.start >= part.start && c.end <= part.end);
     const ids = new Set((companies.length ? companies : named.filter((c) => c.end <= part.start).slice(-1)).map((c) => c.id));
-    const mine = usable.filter((f) => !ids.size || !f.company || ids.has(f.company.id));
+    const theirs = (f: Fact) => !ids.size || !f.company || ids.has(f.company.id), mine = usable.filter(theirs);
+    // All we cite of it may be that we have no figure.
+    const empty = src.passages?.length ? undefined : own.find((t) => { const all = src.facts.filter((f) => theirs(f) && f.metricKeys?.length === 1 && t.keys.has(f.metricKeys[0])); return all.length > 0 && all.every((f) => f.value === null); });
+    if (empty) return `says "${empty.text}" moved, but the cited source has no figure of it`;
     const groups = own.length ? own.map((t) => ({ what: t.text, growth: /growth|cagr/i.test(t.text), facts: mine.filter((f) => t.keys.has(f.metricKeys![0])) }))
       : [{ what: 'it', growth: false, facts: new Set(mine.map((f) => f.metricKeys![0])).size === 1 ? mine : mine.filter((f) => holds(text, f)) }];
     for (const g of groups) {

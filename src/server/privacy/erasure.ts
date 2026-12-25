@@ -36,10 +36,15 @@ export async function eraseAccount(identity: Identity, password: string | undefi
   const person = await db.user.findUnique({ where: { id: userId }, select: { accounts: { where: { providerId: 'credential', password: { not: null } }, select: { password: true } } } });
   if (!person) throw new AppError('NOT_FOUND', 'This account no longer exists.');
   await assertItIsThem(identity, person.accounts[0]?.password, password);
+  return eraseUnasked(identity.user);
+}
+
+/** The same without asking who it is. Only for our own scripts: whoever calls this must have a reason of their own. */
+export async function eraseUnasked({ id: userId, email }: { id: string; email: string }): Promise<ErasureReport> {
   // From here on nobody can sign in, on this device or another, unless something fails and we say so.
   try {
     const [, request] = await Promise.all([blockSignIns(userId), db.privacyRequest.create({ data: { userId, type: 'ERASURE', status: 'IN_PROGRESS', dueAt: dueDate() } })]);
-    return await erase({ id: userId }, identity.user.email, request.id);
+    return await erase({ id: userId }, email, request.id);
   } catch (error) {
     await allowSignIns(userId).catch(() => log.error('privacy.erasure_block_not_lifted'));
     throw error;

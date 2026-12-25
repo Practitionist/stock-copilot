@@ -27,7 +27,10 @@ import { BoardDesk } from './board/desk';
 import { boardPort } from './board/port';
 import { askedChange } from './evidence/change';
 import { loadMany } from './agents/many';
-import { layOut, runCommand } from './board/without-ai';
+import { companiesToDraw } from './board/when';
+import { asksWhatIf } from './board/what-if';
+import { drawWhatIf, layOut, runCommand } from './board/without-ai';
+import { WHAT_IF_NOTE } from './policy/notes';
 import { companiesInQuestion } from './evidence/facts-only';
 import { activeLens } from './lens-context';
 import { asJson, declineMessage, toMessage } from './messages';
@@ -187,6 +190,19 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
   }
 
+  /** The model answered and left the board as it was. When the question was about figures we hold, the rules draw them, as they do without a model. */
+  async function drawUndrawn(question: string, named: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, deps: Pick<AiDeps, 'market'>): Promise<CopilotOutcome> {
+    // Beside a refusal to give advice a board would look like a hint.
+    if (outcome.validation.advice) return outcome;
+    const cited = new Set(outcome.citations.map((c) => c.id)), ids = [...new Set(outcome.evidence.facts.flatMap((f) => (cited.has(f.id) && f.value !== null && f.company ? [f.company.id] : [])))];
+    const known = named.length ? [] : (await Promise.all(ids.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null);
+    const companies = companiesToDraw({ question, named, known, board: desk.board, cited: ids, quotes: outcome.citations.some((c) => c.type === 'passage') });
+    if (!companies.length) return outcome;
+    if (!asksWhatIf(question)) return drawWithoutAi(companies, outcome, desk, question, undefined);
+    try { await drawWhatIf(question, companies[0], desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+    return desk.whatIf ? { ...outcome, answer: { ...outcome.answer, gaps: [WHAT_IF_NOTE, ...outcome.answer.gaps] } } : outcome;
+  }
+
   async function ask(input: AskInput): Promise<void> {
     const { userId, emit } = input;
     const idempotencyKey = input.request.plan ? planRunKey(userId, input.request.plan.id) : runKey(userId, input.request.idempotencyKey);
@@ -309,8 +325,10 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         // Which charts a comparison of many needs does not depend on a model, so the reader sees them while it still writes.
         const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, change: many.change, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
         [outcome] = await Promise.all([runCopilot(copilot, deps), drawn]);
-        // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question, many);
+        if (!outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) {
+          // The model could not answer. The figures shown instead get a board as well.
+          outcome = outcome.outcome === 'FACTS_ONLY' ? await drawWithoutAi(scope.companies, outcome, board, request.question, many) : await drawUndrawn(request.question, scope.companies, outcome, board, deps);
+        }
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };

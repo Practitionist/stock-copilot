@@ -109,7 +109,12 @@ Before each upload the app makes sure the bucket accepts files from this site's 
 
 ## Demo accounts on a test site
 
-Set `DEMO_PASSWORD` in Vercel for **Preview only**, then deploy. The build makes `investor@demo.test`, `business@demo.test` and `engineer@demo.test` with that password and extra answers (`scripts/preview-demo.ts`). The two staff ones skip two-step sign-in, so keep the site private while they exist. Remove the setting and deploy again to turn that off. Production ignores it.
+Set `DEMO_PASSWORD` in Vercel for **Preview only**, then deploy. The build makes `investor@demo.test`, `business@demo.test` and `engineer@demo.test` with that password and extra answers (`scripts/preview-demo.ts`). The two staff ones skip two-step sign-in, so keep the site private while they exist. Production ignores the setting.
+
+- An account that someone else opened with one of these addresses is deleted with all it holds, and a new one is made. An account the build made before keeps its content.
+- A new password signs everyone out. A build that changes nothing does not.
+
+**Before launch, retire them:** remove `DEMO_PASSWORD` from Vercel and deploy the preview once more. That build removes their sign-in and sessions, turns off two-step sign-in and makes them ordinary investors. The build log says "taken out of use". Do this for each preview that has its own database. Their content stays, so setting a password again brings them back.
 
 The same step makes the file bucket named in `STORAGE_BUCKET` if it is missing. It is always private.
 

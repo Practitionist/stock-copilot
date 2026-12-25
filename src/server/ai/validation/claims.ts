@@ -1,11 +1,12 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { changeProblem } from './changes.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
-import { directionProblem, movedWithoutFigure, saysMovement } from './direction.ts';
+import { directionProblem, saysMovement } from './direction.ts';
 import type { Fact } from './factsheet.ts';
 import { rankingProblem } from './ranking.ts';
 import { sentencesOf } from './sentences.ts';
 import { readStates } from './state.ts';
+import { clausesOf } from './missing.ts';
 import { baseKey, findTerms, shareKey, type Term } from './terms.ts';
 
 /**
@@ -137,6 +138,9 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     const state = readStates(own, { ...src, passageSentences });
     for (const p of state.problems) add('unsupported_claim', p);
     let rest = state.rest;
+    // "The margin rose, but free cash flow is not available": the second half is read whole, like such a sentence by itself.
+    const parts = src.companiesIn ? clausesOf(own, src.companiesIn) : [];
+    if (parts.some((c) => !c.missing)) for (const c of parts) if (c.missing && missingProblem(c.text, src.facts, src.allFacts, src.companiesIn!) === '') rest = rest.replace(c.text, ' ');
     for (const s of SERIOUS) {
       if (!s.pattern.test(own)) continue;
       const scoreItself = s.metric !== undefined && metrics.has(s.metric) && findTerms(own).some((t) => t.keys.has(s.metric!));
@@ -172,7 +176,7 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     const allowed = !src.passages.length ? (oneVerb ? 1 : 0) : Math.max(Math.floor(content.length * MISSING_SHARE), anchored && !strict ? 1 : 0);
     if (missing.length > allowed) add('unsupported_claim', `uses words the cited ${src.passages.length ? 'sources do' : 'figures do'} not support: ${missing.slice(0, 5).join(', ')}`);
     // Also beside a passage: whatever the words of a filing are, our figure moved the way it moved.
-    const direction = compared === null ? directionProblem(own, src, before) ?? (src.passages.length ? null : movedWithoutFigure(own, src.facts)) : null;
+    const direction = compared === null ? directionProblem(own, src, before) : null;
     before = findTerms(own);
     if (direction) add('unsupported_claim', direction);
   }

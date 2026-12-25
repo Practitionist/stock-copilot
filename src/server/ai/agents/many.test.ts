@@ -103,6 +103,16 @@ describe('a comparison of many through the whole loop', () => {
     assert.equal(plain.answer.sections[0].title, 'How far each moved since 2022');
     assert.ok(plain.answer.sections.flatMap((s) => s.blocks).every((b) => b.citationIds.length));
   });
+  it('writes a figure once and a note once when one sentence calls several things missing', async () => {
+    const both = 'Net NPA for Alpha Bank for 2025 and net NPA for Omega Bank for 2022 are not in the sources.';
+    // With an answer of its own, and with none, when the figures shown instead must not repeat either.
+    for (const headline of ['Net NPA moved at each of them.', '']) {
+      const { r } = await run(Q, { headline, headlineCitationIds: headline ? ['f1'] : [], sections: [], gaps: [both, 'Net NPA for Omega Bank for 2022 is missing.'] }), text = JSON.stringify([r.answer.headline, r.answer.sections]);
+      assert.equal(about(r.answer.gaps, 'Omega').length, 1, r.answer.gaps.join(' | '));
+      assert.deepEqual(about(r.answer.gaps, 'Alpha'), []);
+      assert.equal(text.split('0.43%').length - 1, 1, text);
+    }
+  });
   it('says that nobody has it when nobody does', async () => {
     const none = { ...market, getMetrics: async () => [] } as AiDeps['market'], many = await loadMany({ companies, focus: null }, 'CASA ratio of all private banks', { market: none });
     assert.deepEqual(lackingNotes({ input: { question: 'CASA ratio of all private banks', many }, ledger: new EvidenceLedger() }), ['CASA ratio: we do not have a figure of any of these companies.']);

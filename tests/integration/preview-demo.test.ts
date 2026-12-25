@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { Browser, closeDb } from './auth.support.ts';
-import { makeAccounts, makeBucket } from '../../scripts/preview-demo.ts';
+import { makeAccounts, makeBucket, retireAccounts } from '../../scripts/preview-demo.ts';
 import { DEMO_ACCOUNTS } from '@/server/auth/demo';
 import { getIdentity } from '@/server/auth/session';
 import { db } from '@/server/db';
@@ -14,51 +14,84 @@ const forgetTries = () => db.rateLimit.deleteMany({ where: { OR: [{ key: { start
 const signIn = async (email: string, password: string) => { const b = new Browser(); return { b, status: (await b.auth('/sign-in/email', { email, password })).status }; };
 const signedIn = async (b: Browser) => (await getIdentity(b.request('/').headers))?.user.role ?? null;
 const said: string[] = [], print = console.log;
-before(async () => { await clear(); await forgetTries(); console.log = (...words: unknown[]) => { said.push(words.join(' ')); }; });
+before(() => { console.log = (...words: unknown[]) => { said.push(words.join(' ')); }; });
 after(async () => { console.log = print; await clear(); await closeDb(); });
+/** Someone who is really signed in, or a session that "ended" would prove nothing. */
+const enter = async (password: string) => { const { b, status } = await signIn(STAFF, password); assert.equal(status, 200); assert.ok(await signedIn(b)); return b; };
 
 describe('the demo accounts of a preview', () => {
-  it('are made once, and a build that changes nothing signs nobody out', async () => {
-    await makeAccounts(FIRST);
-    assert.equal(await db.session.count({ where: { user: { email: { in: EMAILS } } } }), 0, 'making them leaves no session behind');
-    const { b, status } = await signIn(STAFF, FIRST);
-    assert.equal(status, 200);
+  beforeEach(async () => { await clear(); await forgetTries(); await makeAccounts(FIRST); });
+  it('are made without a session, and a build that changes nothing signs nobody out', async () => {
+    assert.equal(await db.session.count({ where: { user: { email: { in: EMAILS } } } }), 0);
+    const b = await enter(FIRST);
     await makeAccounts(FIRST);
     assert.ok(await signedIn(b));
   });
   it('end every session when the password changes', async () => {
-    const { b } = await signIn(STAFF, FIRST);
+    const b = await enter(FIRST);
     await makeAccounts(SECOND);
     assert.equal(await signedIn(b), null);
     assert.notEqual((await signIn(STAFF, FIRST)).status, 200);
-    assert.equal((await signIn(STAFF, SECOND)).status, 200);
+    await enter(SECOND);
   });
-  it('do not keep the session of someone who had the address first, also when they knew the password', async () => {
-    for (const change of [{ role: 'investor' }, { emailVerified: false }]) {
-      await db.user.update({ where: { email: STAFF }, data: change });
-      const { b, status } = await signIn(STAFF, SECOND);
-      assert.equal(status, 200);
-      await makeAccounts(SECOND);
-      assert.equal(await signedIn(b), null, JSON.stringify(change));
-    }
+  for (const change of [{ role: 'investor' }, { emailVerified: false }]) it(`end the sessions of an account that was not a demo one yet: ${Object.keys(change)}`, async () => {
+    await db.user.update({ where: { email: STAFF }, data: change });
+    const b = await enter(FIRST);
+    await makeAccounts(FIRST);
+    assert.equal(await signedIn(b), null);
+  });
+  it('do not keep the session of someone who had the address first', async () => {
     await clear();
     const early = new Browser();
     await early.auth('/sign-up/email', { name: 'Early', email: STAFF, password: 'someone-elses-password-3' });
     assert.ok(await signedIn(early));
-    await makeAccounts(SECOND);
+    const { id } = await db.user.update({ where: { email: STAFF }, data: { role: 'business_admin', emailVerified: true } });
+    await db.conversation.create({ data: { userId: id, title: 'Private chat' } });
+    await db.filing.create({ data: { ownerUserId: id, type: 'OTHER', title: 'Private report', source: 'upload', licence: 'USER', status: 'INDEXED' } });
+    await makeAccounts(FIRST);
     assert.equal(await signedIn(early), null);
+    const now = await db.user.findUniqueOrThrow({ where: { email: STAFF } });
+    assert.notEqual(now.id, id);
+    assert.deepEqual([await db.conversation.count({ where: { title: 'Private chat' } }), await db.filing.count({ where: { title: 'Private report' } }), now.role], [0, 0, 'business_admin']);
+    await enter(FIRST);
+  });
+  it('keep what they hold when this script made them, also after they were retired', async () => {
+    const { id } = await db.user.findUniqueOrThrow({ where: { email: STAFF } });
+    await db.conversation.create({ data: { userId: id, title: 'Demo chat' } });
+    await makeAccounts(SECOND);
+    await retireAccounts();
+    await makeAccounts(FIRST);
+    assert.equal(await db.conversation.count({ where: { userId: id, title: 'Demo chat' } }), 1);
+    await enter(FIRST);
+  });
+  it('are taken out of use when the password is gone, however often that runs', async () => {
+    const b = await enter(FIRST), { id } = await db.user.update({ where: { email: STAFF }, data: { twoFactorEnabled: true } });
+    await db.twoFactor.create({ data: { userId: id, secret: 'x', backupCodes: 'x' } });
+    for (let run = 0; run < 2; run += 1) {
+      await retireAccounts();
+      assert.equal(await signedIn(b), null);
+      assert.notEqual((await signIn(STAFF, FIRST)).status, 200);
+      const users = await db.user.findMany({ where: { email: { in: EMAILS } }, include: { accounts: true, sessions: true } });
+      assert.deepEqual(users.map((u) => [u.role, u.twoFactorEnabled, u.accounts.length, u.sessions.length]), EMAILS.map(() => ['investor', false, 0, 0]));
+      assert.equal(await db.twoFactor.count({ where: { userId: id } }), 0);
+    }
+    await clear();
+    const everyone = await db.user.count();
+    await retireAccounts();
+    assert.equal(await db.user.count(), everyone);
   });
   it('can sign in again when their sign-in record was lost', async () => {
     await db.account.deleteMany({ where: { user: { email: STAFF } } });
-    await makeAccounts(SECOND);
-    assert.equal((await signIn(STAFF, SECOND)).status, 200);
+    assert.notEqual((await signIn(STAFF, FIRST)).status, 200);
+    await makeAccounts(FIRST);
+    await enter(FIRST);
     assert.equal(await db.account.count({ where: { user: { email: STAFF } } }), 1);
   });
   it('need no second step, so their settings have nothing to warn of', async () => {
-    const { b } = await signIn(STAFF, SECOND);
+    const b = await enter(FIRST);
     const look = async () => { const i = await getIdentity(b.request('/').headers); return [i?.user.role, i?.needsTwoFactor, i?.user.twoFactorEnabled]; };
     assert.deepEqual(await look(), ['investor', true, false]);
-    Object.assign(process.env, { PREVIEW_URLS: 'https://app-x.vercel.app', DEMO_PASSWORD: SECOND });
+    Object.assign(process.env, { PREVIEW_URLS: 'https://app-x.vercel.app', DEMO_PASSWORD: FIRST });
     try { assert.deepEqual(await look(), ['business_admin', false, false]); } finally { delete process.env.PREVIEW_URLS; delete process.env.DEMO_PASSWORD; }
   });
   it('never put the password in the log of the build', () => assert.ok(said.length > 0 && !said.join().includes(FIRST) && !said.join().includes(SECOND)));

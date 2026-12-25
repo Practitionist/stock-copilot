@@ -16,11 +16,11 @@ import { sentencesOf } from '../validation/sentences.ts';
 import { parseComparison } from '../validation/comparison.ts';
 import { checkText, blockKey, heldAfterAll, NEUTRAL_HEADLINE, cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
 import { withoutDefinitions, withoutDenial } from '../validation/explain.ts';
-import { isAt, measureOf, SAYS_MISSING, saysTheSame, spanOf, type Span } from '../validation/missing.ts';
+import { clausesOf, isAt, isIt, SAYS_MISSING, saysTheSame, type Span } from '../validation/missing.ts';
 import { leadWithNewest, movedToGaps, settle, withHeld } from '../validation/settle.ts';
-import { findTerms } from '../validation/terms.ts';
 import { tidyDraft } from '../validation/tidy.ts';
 import { changeHeadline, lackingNotes, marginNotes, needsNoTools, readyFor, withCore } from './many.ts';
+import { ABOUT_BOARD } from '../board/when.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { documentsOnly, figuresNotThere, inDocument, notFound, saysNothing } from './documents.ts';
 import { runQuick } from './quick.ts';
@@ -100,8 +100,11 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
   else if (draft && session) {
     const companies = new Map([...session.ledger.companies, ...ledger.companies]), notes = { ...draft, headline: '', headlineCitationIds: [], sections: [] };
     await lookUpMissing(notes, ledger, deps, companies);
-    const more = withHeld(answer, heldAfterAll(draft.gaps, { ...ledger, facts: ledger.facts, passages: ledger.passages, companies }, input.question), ledger.facts.values(), Boolean(input.many)), first = more.sections[0]?.blocks[0];
+    const known: EvidenceIndex = { facts: ledger.facts, passages: ledger.passages, companies }, held = heldAfterAll(draft.gaps, known, input.question), more = withHeld(answer, held, known, Boolean(input.many)), first = more.sections[0]?.blocks[0];
     answer = answer.sections.length || !first ? more : { ...more, headline: first.text, headlineCitationIds: first.citationIds, gaps: more.gaps.filter((g) => !g.startsWith('We could not tell which company')) };
+    // "The figures here are not for 2024" was true before one of 2024 was added.
+    const shown = held.map((f) => f.periodEnd?.slice(0, 4));
+    answer = { ...answer, gaps: answer.gaps.filter((g) => !shown.includes(/^The figures here are not for (\d{4})/.exec(g)?.[1])) };
     const theirs = cleanUncited(notes, together(session.ledger, ledger), input.question).gaps;
     answer.gaps.splice(1, 0, ...withoutRepeats(answer.gaps, theirs, { companies }).slice(answer.gaps.length));
   }
@@ -145,14 +148,14 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
     // Nothing in it could be checked, so a second try would only cost money.
     // A model in doubt calls an order about a chart a question for advice. With nothing said there is no advice in it.
     // And a question whose answer we lack still gets the figures we have.
-    const order = /\b(?:chart|board|table|graph|tiles?|block)s?\b/i.test(input.question);
+    const order = ABOUT_BOARD.test(input.question);
     if (drawn && input.depth === 'quick' && (order ? !asked.reframe : !input.reframe && !SAYS_MISSING.test(written.headline))) return boardOnly(tidied, session);
     return factsOnly(input, deps, { code: 'nothing_to_support', text: input.documents?.length ? notFound(session) : 'The AI found nothing in our sources that answers this, so here are the figures and passages we have. It did not use your allowance.' }, session, tidied);
   }
 
   input.onProgress('checking', 'Checking every number and source');
   // Called missing, and we have it: the figure takes the place of the note.
-  const complete = async (a: Answer, gaps = a.gaps) => { await lookUpMissing(a, ledger, deps); return withHeld(a, heldAfterAll(gaps, ledger, input.question), ledger.facts.values(), Boolean(many)); };
+  const complete = async (a: Answer, gaps = a.gaps) => { await lookUpMissing(a, ledger, deps); return withHeld(a, heldAfterAll(gaps, ledger, input.question), ledger, Boolean(many)); };
   const draft = await complete(tidied);
   const first = validateAnswer(draft, ledger);
   const settled = (a: Answer, v: AnswerValidation) => (v.ok ? a : settle(a, ledger, new Set(v.issues.map((i) => i.where)), blockKey));
@@ -203,13 +206,13 @@ function withoutExplaining(answer: Answer, { ledger, input }: CopilotSession): A
 async function lookUpMissing(answer: Answer, ledger: CopilotSession['ledger'], deps: AiDeps, companies: CopilotSession['ledger']['companies'] = ledger.companies): Promise<void> {
   if (ledger.aboutDocuments) return;
   const find = companyFinder(companies.values()), wanted = new Map<string, { id: string; key: string; span: Span }>();
-  for (const { text, citationIds } of [...usesOf(answer), ...answer.gaps.map((g) => ({ text: g, citationIds: [] as string[] }))]) for (const sentence of sentencesOf(text).filter((s) => SAYS_MISSING.test(s))) {
-    const named = find(sentence).map((c) => c.id), cited = citationIds.flatMap((id) => ledger.facts.get(id)?.company?.id ?? []), one = [...new Set([...ledger.facts.values()].flatMap((f) => f.company?.id ?? []))];
-    const ids = named.length ? named : cited.length ? cited : one.length === 1 ? one : [], span = spanOf(sentence);
-    const keys = findTerms(sentence).flatMap((t) => measureOf(t) ?? []);
-    for (const id of new Set(ids)) for (const key of keys) {
-      const have = [...ledger.facts.values()].filter((f) => f.company?.id === id && f.metricKeys?.length === 1 && f.metricKeys[0] === key);
-      if (span.ends.length ? span.ends.some((e) => !have.some((f) => isAt(f, span.type, e))) : !have.some((f) => !span.type || f.periodType === span.type)) wanted.set(`${id} ${key} ${span.type} ${span.ends.map((e) => e.text).join()}`, { id, key, span });
+  const facts = [...ledger.facts.values()], one = [...new Set(facts.flatMap((f) => f.company?.id ?? []))];
+  for (const { text, citationIds } of [...usesOf(answer), ...answer.gaps.map((g) => ({ text: g, citationIds: [] as string[] }))]) for (const c of sentencesOf(text).flatMap((s) => clausesOf(s, find))) {
+    if (!c.missing || !c.key) continue;
+    const cited = citationIds.flatMap((id) => ledger.facts.get(id)?.company?.id ?? []), { key, span } = c;
+    for (const id of new Set(c.who.length ? c.who.map((w) => w.id) : cited.length ? cited : one.length === 1 ? one : [])) {
+      const there = (ends: Span['ends']) => facts.some((f) => f.company?.id === id && isIt({ ...c, span: { ...span, ends } }, f));
+      if (span.ends.length ? span.ends.some((e) => !there([e])) : !there([])) wanted.set(`${id} ${key} ${span.type} ${span.ends.map((e) => e.text).join()}`, { id, key, span });
     }
   }
   await Promise.all([...wanted.values()].slice(0, MOST_LOOK_UPS).map(async ({ id, key, span }) => {

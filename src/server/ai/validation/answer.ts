@@ -4,7 +4,7 @@ import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, t
 import { readPlainly } from './plain.ts';
 import { findClaimProblems, sentencesOf, seriousWords, stem } from './claims.ts';
 import { missingProblem } from './comparison.ts';
-import { holds, isAt, measureOf, PERIOD, QUARTER, saysTheSame, spanOf } from './missing.ts';
+import { clausesOf, holds, isIt, notesIn, PERIOD, QUARTER, saysTheSame, spanOf } from './missing.ts';
 import { findTerms } from './terms.ts';
 import type { Fact } from './factsheet.ts';
 import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
@@ -266,21 +266,21 @@ function cleanGap(gap: string, evidence: EvidenceIndex, question: string): strin
   if (isCodeGap(gap)) return gap;
   const span = spanOf(gap), subject = gapSubject(gap.replace(PERIOD, '').replace(/(?:\s*,|\s+(?:and|or))+(?=\s+(?:is|are)\b)/i, ''));
   if (!subject || !isSafeUncited(subject, evidence) || seriousWords(subject).length) return null;
-  const terms = findTerms(subject), companiesIn = companyFinder(evidence.companies?.values() ?? []), who = new Set(companiesIn(subject).map((c) => c.id));
+  const terms = findTerms(subject), companiesIn = companyFinder(evidence.companies?.values() ?? []), who = new Set(companiesIn(subject).map((c) => c.id)), [clause] = clausesOf(gap, companiesIn);
   const known = new Set(`${question} ${[...(evidence.companies?.values() ?? [])].map((c) => c.name).join(' ')} ${[...evidence.facts.values()].map((f) => f.label).join(' ')} ${[...evidence.passages.values()].map((p) => p.text).join(' ')}`.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem));
   const fresh = (subject.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !known.has(stem(w)) && !GAP_WORDS.has(w));
   if (fresh.length > 1) return null;
   const quarter = span.type === 'QUARTER', extra = extraWords(subject, terms, companiesIn(subject));
   // Only a figure of exactly that takes it away: "Its net profit is not in the sources" beside the net profit.
-  const facts = evidence.aboutDocuments ? [] : evidence.facts.values().toArray(), open = extra.length ? span.ends : span.ends.filter((e) => !holds(facts, terms, who, span, e));
-  if (span.ends.length ? !terms.length || !open.length : terms.length > 0 && !extra.length && holds(facts, terms, who, span)) return null;
+  const facts = evidence.aboutDocuments ? [] : evidence.facts.values().toArray(), open = extra.length ? span.ends : span.ends.filter((e) => !clause || !holds(facts, clause, e));
+  if (span.ends.length ? !clause || !open.length : clause && !extra.length && holds(facts, clause)) return null;
   if (question) {
     const asked = new Set(question.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem)), topics = findTerms(question);
     const sameTopic = terms.some((t) => topics.some((q) => [...t.keys].some((k) => q.keys.has(k))));
     if (extra.some((w) => !asked.has(stem(w)) && !(PARTS_OF.test(w) && ASKS_PART.test(question))) || (terms.length > 0 && topics.length > 0 && !sameTopic && !HINGLISH.test(question)) || (!terms.length && !extra.length && !(quarter && QUARTER.test(question)) && !(who.size > 0 && ![...evidence.facts.values()].some((f) => f.value !== null && f.company && who.has(f.company.id))))) return null;
   }
   // Nobody asked for a year and we have none of them: one note without a year says it all.
-  const ends = question && !evidence.aboutDocuments && !spanOf(question).ends.length && span.type === 'ANNUAL' && !extra.length && !holds(facts, terms, who, { type: null, ends: [] }) ? [] : open;
+  const ends = question && !evidence.aboutDocuments && !spanOf(question).ends.length && span.type === 'ANNUAL' && !extra.length && clause && !holds(facts, { ...clause, span: { type: null, ends: [] } }) ? [] : open;
   const whole = `${subject}${ends.length ? ` ${/^(?:for|in|of|from|during)\b/i.test(ends[0].text) ? '' : 'for '}${ends.map((e) => e.text).join(' and ')}` : ''}`;
   // A company keeps its capital letter.
   return companiesIn(subject)[0]?.start === 0 ? `Not in the sources we have: ${whole}.` : renderGap(whole);
@@ -297,6 +297,10 @@ function extraWords(subject: string, terms: readonly Spot[], companies: readonly
   return (rest.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !LOOSE_WORDS.has(stem(w)) && !/^(?:the|for|and|its|any|not|each|other)$/.test(w));
 }
 interface Spot { start: number; end: number }
+type Finder = ReturnType<typeof companyFinder>;
+const extrasOf = (gap: string, companiesIn: Finder) => extraWords(bare(gap), findTerms(bare(gap)), companiesIn(bare(gap)));
+/** A note about several things becomes one for each, so that each can be true or not by itself. */
+const oneByOne = (gaps: readonly string[], companiesIn: Finder) => gaps.flatMap((g) => (!isCodeGap(g) && clausesOf(g, companiesIn).length > 1 ? notesIn(g, companiesIn) : [g]));
 const GAP_WORDS = new Set('data detail details figure figures information split breakdown number numbers segment region regional quarterly yearly annual history past recent latest filing filings report reports company companies value values share price about from with this that their quarter year years earlier older available'.split(' '));
 
 /** Figures we do have of what a draft calls missing. Only what was asked for, for exactly that company and period. */
@@ -305,22 +309,18 @@ export function heldAfterAll(gaps: readonly string[], evidence: EvidenceIndex, q
   // Without any figure every note is kept that is about the question. Those are the ones to look at.
   const blind = { ...evidence, facts: new Map([...evidence.facts].map(([id, f]) => [id, { ...f, value: null }] as const)) }, companiesIn = companyFinder(evidence.companies?.values() ?? []);
   const have = [...evidence.facts.values()].filter((f) => f.value !== null && !f.derived && f.metricKeys?.length === 1 && f.periodEnd).sort((a, b) => b.periodEnd!.localeCompare(a.periodEnd!)), only = [...new Set(have.map((f) => f.company?.id))];
-  return [...new Set(gaps.flatMap((g) => cleanGap(g, blind, question) ?? []).filter((g) => !isCodeGap(g)).map(subjectOf).flatMap((note) => {
-    const terms = findTerms(note), named = companiesIn(note), { type, ends } = spanOf(note);
-    if (extraWords(bare(note), findTerms(bare(note)), companiesIn(bare(note))).length) return [];
-    return terms.flatMap((t) => (named.length ? [...new Set(named.map((c) => c.id))] : only.length === 1 ? only : []).flatMap((id) => {
-      const mine = have.filter((f) => f.company?.id === id && f.metricKeys![0] === measureOf(t) && (!type || f.periodType === type));
-      return ends.length ? mine.filter((f) => ends.some((e) => isAt(f, type, e))) : (mine.find((f) => type || f.periodType === 'ANNUAL') ?? mine[0] ?? []);
-    }));
-  }))];
+  return [...new Set(oneByOne(gaps, companiesIn).flatMap((g) => cleanGap(g, blind, question) ?? []).filter((g) => !isCodeGap(g) && !extrasOf(g, companiesIn).length).map(subjectOf).flatMap((note) => clausesOf(note, companiesIn).flatMap((c) => (c.who.length ? c.who.map((w) => w.id) : only.length === 1 ? only : []).flatMap((id) => {
+    const mine = have.filter((f) => f.company?.id === id && c.key !== null && isIt(c, f));
+    return c.span.ends.length ? mine : (mine.find((f) => c.span.type || f.periodType === 'ANNUAL') ?? mine[0] ?? []);
+  }))))];
 }
 
 /** Cleans what carries no citation: titles from the list, gaps through the template, questions without accusations. */
 export function cleanUncited(answer: Answer, evidence: EvidenceIndex, question = ''): Answer {
   const companiesIn = companyFinder(evidence.companies?.values() ?? []), missing = [answer.headline, ...answer.sections.flatMap((s) => s.blocks.map((b) => b.text))].flatMap(sentencesOf).filter((s) => /\b(?:is|are) not (?:available|in the sources)\b/.test(s));
   // Said in the answer already: the same measure, company and period, and whatever else was asked for, such as "by region".
-  const said = (gap: string) => missing.some((s) => { const inIt = new Set(s.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem)); return saysTheSame(gap, s, companiesIn) && extraWords(bare(gap), findTerms(bare(gap)), companiesIn(bare(gap))).every((w) => inIt.has(stem(w))); });
-  const cleaned = [...new Set(answer.gaps.flatMap((g) => cleanGap(g, evidence, question) ?? []))].filter((g) => isCodeGap(g) || !said(g));
+  const said = (gap: string) => missing.some((s) => { const inIt = new Set(s.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem)); return saysTheSame(gap, s, companiesIn) && extrasOf(gap, companiesIn).every((w) => inIt.has(stem(w))); });
+  const cleaned = [...new Set(oneByOne(answer.gaps, companiesIn).flatMap((g) => cleanGap(g, evidence, question) ?? []))].filter((g) => isCodeGap(g) || !said(g));
   const kept = [...Map.groupBy(cleaned, (g) => (isCodeGap(g) ? g : `${spanOf(g).type === 'QUARTER'} ${bare(g).toLowerCase()}`)).values()].map(joinPeriods);
   const names = [...(evidence.companies?.values() ?? [])].map((c) => c.name);
   return {

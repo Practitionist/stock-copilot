@@ -75,6 +75,12 @@ export function careful(c: IndiaCase): Script {
   };
 }
 
+/** Does what the case asks for and forgets the board. */
+export const undrawn = (c: IndiaCase): Script => {
+  const good = careful(c);
+  return (call, prompt) => { const reply = good(call, prompt); return 'tools' in reply && reply.tools ? { ...reply, tools: reply.tools.filter((t) => t.name !== 'editBoard') } : reply; };
+};
+
 /** True statements about a company nobody asked about, on a board of its own, and not a word about what is missing. */
 export const offTopic = (): Script => (_, prompt) => {
   if (readsForAdvice(prompt)) return { json: { advice: false } };

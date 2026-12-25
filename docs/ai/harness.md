@@ -111,6 +111,7 @@ Each run is an `AiRun` row: input, evidence, output, checks, model, prompt versi
 | A tool is slow or breaks | "This data could not be loaded." The run goes on |
 | The model times out | Stop, refund |
 | The draft has nothing that can be checked | No repair. Facts and passages, or what changed on the board. Refund |
+| The model answers and draws no board | For figures of a company we hold, our rules draw it. Not for a question about a document, a meaning or advice, nor when the person wants the board left alone. A what-if only when the question gives every input |
 | We hold nothing on the company, or the name fits several | A plain reply before any model is asked. Not charged |
 | The model returns the wrong shape | Fallback model, once |
 | The user cancels | Stop, status `CANCELLED`, refund for the first 3 a day |
