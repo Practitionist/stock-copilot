@@ -195,3 +195,54 @@ describe('the number printed on a page', () => {
     assert.equal((await read(two(4), two(6), two(8))).printed?.['1'], '4-5');
   });
 });
+
+describe('where a blank is better than a guess', () => {
+  const TITLE = ['Consolidated Balance Sheet', 'Rs. in crore'];
+  const owed = (more: Row[]): Row[] => [{ label: 'Current liabilities' }, { label: 'Financial liabilities' }, { label: 'Borrowings', values: [100, 90], indent: 1 }, { label: 'Trade payables', values: [200, 180], indent: 1 }, { label: '', values: [300, 270] }, ...more, { label: 'Total equity and liabilities', values: [9000, 8000] }];
+  it('a sum in the middle of a section is not the sum of the section', async () => {
+    const got = year(await read(page(TITLE, [...ASSETS, ...EQUITY, ...owed([{ label: 'Other current liabilities', values: [50, 40] }, { label: '', values: [350, 310] }])])));
+    assert.deepEqual([got.currentLiabilities, got.totalAssets], [undefined, 9000e7]);
+    assert.equal(year(await read(page(TITLE, [...ASSETS, ...EQUITY, ...owed([])]))).currentLiabilities, 300e7);
+  });
+  it('titles beside the page that name both sets of accounts name neither', async () => {
+    const beside = (...texts: string[]): Draw[] => texts.map((text, i) => ({ x: 20 + i * 12, y: 500, text, up: true }));
+    const kinds = async (...texts: string[]) => (await read(page([], BALANCE, {}, {}, [...beside(...texts), { x: 60, y: 700, text: '(Rs. in crore)', up: true }]))).tables.map((t) => t.basis);
+    assert.deepEqual(await kinds('Consolidated Balance Sheet', 'Standalone Balance Sheet'), []);
+    assert.deepEqual(await kinds('Consolidated Balance Sheet', 'Consolidated Balance Sheet'), ['CONSOLIDATED']);
+  });
+  it('a last row with two small figures in a row is not a page number', async () => {
+    const rows: Row[] = [{ label: 'Revenue from operations', values: [5000, 4000] }, { label: 'Other income', values: [50, 40] }, { label: 'Profit for the year', values: [900, 800] }, { label: 'Earnings per equity share' }, { label: 'Basic', values: [5, 6] }];
+    assert.equal(year(readReport((await openPages(drawPdf([page(['Consolidated Statement of Profit and Loss', 'Rs. in crore'], rows)]))).map((p) => ({ ...p, page: 30 })))).eps, 5);
+  });
+  it('a page whose number does not follow the others keeps only its place in the file', async () => {
+    const at = (n: string): Draw[] => [{ x: 540, y: 810, text: n, right: true }];
+    const report = await read(...['21', '22', '23'].map((n) => page(['Notes', 'Rs. in crore'], ASSETS, {}, {}, at(n))), page(TITLE, BALANCE, {}, {}, at('30')));
+    assert.deepEqual([report.tables[0].pages, report.printed], [[4], {}]);
+  });
+});
+
+describe('the rules the accounts follow', () => {
+  const INCOME: Row[] = [{ label: 'Revenue from operations', values: [5000, 4000] }, { label: 'Other income', values: [50, 40] }, { label: 'Profit before tax', values: [900, 800] }, { label: 'Profit for the year', values: [680, 610] }];
+  const sheet = (rows: Row[], ...top: string[]) => page([...top, 'Rs. in crore'], rows);
+  const IFRS = 'Consolidated financial statements under IFRS', AS = 'Consolidated financial statements under Ind AS';
+  const B = 'Consolidated Balance Sheet', I = 'Consolidated Statement of Profit and Loss', C = 'Consolidated Statement of Cash Flows';
+  const more = (rows: Row[], by: number) => rows.map((r) => ({ ...r, values: r.values?.map((v) => (v ?? 0) + by) }));
+  const what = (r: ReadReport) => [year(r).totalAssets, year(r).revenue, year(r).operatingCashFlow].map((v) => v && v / 1e7);
+  it('a report under IFRS that says so on one page only is read whole', async () => {
+    const got = await read(sheet(BALANCE, IFRS, B), sheet(INCOME, I), sheet(CASH, C));
+    assert.deepEqual(what(got), [9000, 5000, 900]);
+    assert.doesNotMatch(got.notes.join(), /Indian rules/);
+  });
+  it('a statement goes on over a page that does not repeat them', async () => {
+    const got = year(await read(sheet([...ASSETS, ...EQUITY], IFRS, B), sheet(OWED, B)));
+    assert.deepEqual([got.totalAssets, got.totalDebt], [9000e7, 1000e7]);
+  });
+  it('two sets are not mixed, whichever pages say it', async () => {
+    const twice = await read(sheet(BALANCE, AS, B), sheet(INCOME, I), sheet(CASH, C), sheet(more(BALANCE, 7), IFRS, B), sheet(more(INCOME, 7), I), sheet(more(CASH, 7), C));
+    assert.deepEqual(what(twice), [9000, 5000, 900]);
+    assert.match(twice.notes.join(), /We read the ones under Indian rules/);
+    const silent = await read(sheet(BALANCE, B), sheet(INCOME, I), sheet(more(BALANCE, 7), IFRS, B), sheet(more(INCOME, 7), I), sheet(more(CASH, 7), C));
+    assert.deepEqual(what(silent), [9007, 5007, 907]);
+    assert.doesNotMatch(silent.notes.join(), /Indian rules/);
+  });
+});

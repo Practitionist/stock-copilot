@@ -58,10 +58,16 @@ describe('ledger', () => {
   });
   it('says why growth cannot be compared, to the writer and beside the answer, also for a year in between', () => {
     const l = new EvidenceLedger(), why = 'Not like for like: a merger.';
-    const add = (key: string, year: number, caution?: string) => l.addMetric(EXAMPLE, { key, periodType: 'ANNUAL', periodEnd: `${year}-03-31`, value: 10, currency: 'INR', status: 'OK', reason: null, formulaVersion: 'x', provenance: null, ...(caution ? { caution } : {}) })!.id;
+    const add = (key: string, year: number, caution?: string) => l.addMetric(EXAMPLE, { key, periodType: 'ANNUAL', periodEnd: `${year}-03-31`, value: 10, currency: 'INR', status: 'OK', reason: null, formulaVersion: 'x', provenance: null, breaks: [{ end: '2024-03-31', text: why, items: null, partYear: false }], ...(caution ? { caution } : {}) })!.id;
     const [y23, y24, y25, growth, margin] = [add('revenue', 2023), add('revenue', 2024, why), add('revenue', 2025), add('revenue_growth_yoy', 2024, why), add('net_margin', 2024)];
     assert.match(l.factLine(l.facts.get(growth)!), / \| NOTE: Not like for like: a merger\.$/);
     assert.deepEqual([[growth], [y24], [y24, y23], [y25, y23], [y25, y24], [margin]].map((ids) => l.cautionsFor(ids).length), [1, 0, 1, 1, 0, 0]);
+  });
+  it('does not carry a yearly break over to quarters', () => {
+    const l = new EvidenceLedger(), breaks = [{ end: '2024-03-31', text: 'Not like for like: a merger.', items: null, partYear: false }];
+    const add = (periodType: 'ANNUAL' | 'QUARTER', periodEnd: string) => l.addMetric(EXAMPLE, { key: 'revenue', periodType, periodEnd, value: 10, currency: 'INR', status: 'OK', reason: null, formulaVersion: 'x', provenance: null, ...(periodType === 'ANNUAL' ? { breaks, caution: 'Not like for like: a merger.' } : {}) })!.id;
+    add('ANNUAL', '2024-03-31');
+    assert.deepEqual(l.cautionsFor([add('QUARTER', '2023-12-31'), add('QUARTER', '2024-06-30')]), []);
   });
   it('quotes the sentence that carries the claim, word for word', () => {
     assert.deepEqual(passagesUsed(PASSAGES[0].text, ['Capex of ₹300 crore is planned.']), ['We expect capex of ₹300 crore in FY27 for the Pune plant.']);

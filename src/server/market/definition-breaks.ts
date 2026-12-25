@@ -14,7 +14,7 @@ export function readDefinition(items: unknown): DefinitionNote {
 export interface SeriesBreak { item: LineItem; periodType: 'ANNUAL' | 'QUARTER'; from: string; label: string }
 
 /** Closing balances: averages and year-on-year scores read them at two dates. Every other item covers a period. */
-const BALANCES: ReadonlySet<string> = new Set<LineItem>([
+export const BALANCES: ReadonlySet<string> = new Set<LineItem>([
   'receivables', 'inventory', 'currentAssets', 'ppeNet', 'securities', 'totalAssets', 'currentLiabilities', 'longTermDebt', 'totalDebt', 'totalLiabilities', 'retainedEarnings', 'shareholdersEquity', 'minorityInterest',
   'cashAndEquivalents', 'sharesOutstanding', 'averageEarningAssets', 'grossAdvances', 'grossNpaAmount', 'netNpaAmount', 'netAdvances', 'riskWeightedAssets', 'totalCapital', 'deposits', 'casaDeposits', 'borrowings',
 ]);

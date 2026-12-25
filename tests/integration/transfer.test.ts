@@ -22,8 +22,8 @@ const useStore = (on: boolean) => { for (const [name, value] of Object.entries(s
 let p: Person;
 /** In megabytes. They are counted in quarters. Screens opened are counted one by one. */
 const unit = (what: string) => (what === 'views' ? 1 : TRANSFER_UNITS);
-const used = async (what = 'transfer') => ((await db.rateLimit.findFirst({ where: { key: `app:${what}:${p.id}` } }))?.count ?? 0) / unit(what);
-const setUsed = (amount: number, what = 'transfer') => { const count = amount * unit(what), key = `app:${what}:${p.id}`, lastRequest = Date.now(); return db.rateLimit.upsert({ where: { key }, create: { key, count, lastRequest }, update: { count, lastRequest } }); };
+const used = async (what = 'sent') => ((await db.rateLimit.findFirst({ where: { key: `app:${what}:${p.id}` } }))?.count ?? 0) / unit(what);
+const setUsed = (amount: number, what = 'sent') => { const count = amount * unit(what), key = `app:${what}:${p.id}`, lastRequest = Date.now(); return db.rateLimit.upsert({ where: { key }, create: { key, count, lastRequest }, update: { count, lastRequest } }); };
 const filler = 'The company describes its business in plain words so that this page holds enough readable text. ';
 const pdf = (word: string) => makePdf([[filler, filler, `About ${word}`], [filler, filler, `More about ${word}`]]);
 /** The same PDF with an unused object of that size in the middle, as large pictures are. */
@@ -54,7 +54,7 @@ describe('a limit that is spent in different amounts', () => {
   });
   it('starts again after its hour, also for something larger than all of it', async () => {
     await setUsed(200);
-    await db.rateLimit.updateMany({ where: { key: `app:transfer:${p.id}` }, data: { lastRequest: Date.now() - 3_700_000 } });
+    await db.rateLimit.updateMany({ where: { key: `app:sent:${p.id}` }, data: { lastRequest: Date.now() - 3_700_000 } });
     await spendTransfer(p.id, 900 * MB);
     assert.equal(await used(), 200);
   });
@@ -135,6 +135,48 @@ describe('every read of a stored file is counted', () => {
     assert.equal((await read()).body.status, 'REVIEW');
     assert.ok(store.sent > 0 && store.sent < large.byteLength / 2, `${store.sent} of ${large.byteLength}`);
   });
+  it('a store that knows no parts sends the whole file, and that is what counts', async () => {
+    const pathname = pathFor(), bytes = new Uint8Array(await withFiller(testReports()[0].pdf, 3 * MB));
+    store.add(pathname, bytes);
+    const { id } = (await complete(pathname)).body.document as { id: string };
+    await setUsed(0);
+    store.wholeOnly = true;
+    const ask = () => { const r = p.browser.request('/x'); r.headers.set('range', 'bytes=5-24'); return fileRoute.GET(r, { params: Promise.resolve({ id }) }); };
+    assert.deepEqual(Buffer.from(await (await ask()).arrayBuffer()), Buffer.from(bytes.slice(5, 25)));
+    assert.equal(await used(), 3.25);
+    await setUsed(198);
+    assert.equal((await ask()).status, 429);
+  });
+  it('a reading that fetches more than was paid for at the start pays for the rest as it comes', async () => {
+    const company = (await makeInstrument({ country: 'IN' })).id, pathname = pathFor(), bytes = new Uint8Array(await withFiller(testReports()[0].pdf, 9 * MB));
+    store.add(pathname, bytes);
+    const { id } = (await complete(pathname)).body.document as { id: string };
+    const read = () => call(figuresRoute.POST, p.browser.request('/x', 'POST', { instrumentId: company }), { id });
+    store.wholeOnly = true; store.sent = 0;
+    await setUsed(0);
+    assert.equal((await read()).body.status, 'REVIEW');
+    assert.ok(store.sent > 9 * MB);
+    assert.ok(await used() >= store.sent / MB - 1 && await used() <= store.sent / MB + 3, `${await used()} counted, ${store.sent / MB} sent`);
+  });
+  it('a reading that runs out on the way says how long to wait, and can be tried again', async () => {
+    const company = (await makeInstrument({ country: 'IN' })).id, pathname = pathFor(), bytes = new Uint8Array(await withFiller(testReports()[0].pdf, 9 * MB));
+    store.add(pathname, bytes);
+    const { id } = (await complete(pathname)).body.document as { id: string };
+    const read = () => call(figuresRoute.POST, p.browser.request('/x', 'POST', { instrumentId: company }), { id });
+    store.wholeOnly = true;
+    await setUsed(190);
+    const stopped = (await read()).body as unknown as { status: string; error: string };
+    assert.deepEqual([stopped.status, /^Too many requests\. Please wait/.test(stopped.error)], ['FAILED', true]);
+    await setUsed(0); store.wholeOnly = false;
+    assert.equal((await read()).body.status, 'REVIEW');
+  });
+  it('a count from before, in whole megabytes, is not read as quarters', async () => {
+    const pathname = pathFor(), bytes = testReports()[0].pdf;
+    store.add(pathname, new Uint8Array(bytes));
+    const { id } = (await complete(pathname)).body.document as { id: string };
+    await setUsed(0); await setUsed(200, 'transfer');
+    assert.equal((await fileRoute.GET(p.browser.request('/x'), { params: Promise.resolve({ id }) })).status, 200);
+  });
   it('reading a report costs only the request that reads it, and a refusal leaves the report as it was', async () => {
     const company = (await makeInstrument({ country: 'IN' })).id;
     const document = async (bytes: Uint8Array = pdf(randomUUID())) => { const pathname = pathFor(); store.add(pathname, bytes); return ((await complete(pathname)).body.document as { id: string }).id; };
@@ -162,7 +204,7 @@ describe('a person’s own data', () => {
     await setUsed(200);
     assert.equal((await download()).status, 200);
     assert.equal(await used(), 200);
-    assert.equal(await used('export-size'), 1);
+    assert.equal(await used('export-sent'), 1);
   });
   it('counts by its real size, with chats, answers and boards and not only documents', async () => {
     const text = 'word '.repeat(200_000);
@@ -171,7 +213,7 @@ describe('a person’s own data', () => {
     const [estimate, real] = [await exportBytes(db, { id: p.id }), JSON.stringify(await Promise.all(Object.values(USER_TABLES).map((t) => t.load(db, { id: p.id })))).length];
     assert.ok(estimate > real * 0.8 && estimate < real * 1.5, `${estimate} for ${real}`);
     assert.equal((await download()).status, 200);
-    assert.ok((await used('export-size')) >= 3);
+    assert.ok((await used('export-sent')) >= 3);
   });
 });
 

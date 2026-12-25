@@ -30,20 +30,22 @@ async function refusal(key: string, windowStart: number, on: Tx): Promise<AppErr
  * Counted in quarters of a megabyte, because pages of a large report are sent in pieces of that size.
  */
 export const TRANSFER_UNITS = 4;
+/** Not `transfer:`, which counted whole megabytes. A count under that name would be read as a quarter of what it was. */
+const sentTo = (userId: string) => `sent:${userId}`;
 const TRANSFER: Rule = { max: 200 * TRANSFER_UNITS, windowSec: 3600 };
 const megabytes = (bytes: number) => Math.min(Math.max(Math.ceil(bytes / 1024 / 1024), 1) * TRANSFER_UNITS, TRANSFER.max);
 /** Before every read of a stored file. */
-export const spendTransfer = (userId: string, bytes: number, on?: Tx) => rateLimit(`transfer:${userId}`, TRANSFER, megabytes(bytes), on);
-/** Before a part of a stored file is sent. */
-export const spendPart = (userId: string, bytes: number) => rateLimit(`transfer:${userId}`, TRANSFER, Math.max(1, Math.ceil(bytes * TRANSFER_UNITS / 1024 / 1024)));
+export const spendTransfer = (userId: string, bytes: number, on?: Tx) => rateLimit(sentTo(userId), TRANSFER, megabytes(bytes), on);
+/** Before a part of a stored file is sent, with what the store really sends. */
+export const spendPart = (userId: string, bytes: number) => rateLimit(sentTo(userId), TRANSFER, Math.max(1, Math.ceil(bytes * TRANSFER_UNITS / 1024 / 1024)));
 /** Before an upload that will be read back: refuses, without counting anything, what could not be read. */
 export async function assertTransferLeft(userId: string, bytes: number): Promise<void> {
-  const key = `transfer:${userId}`, windowStart = Date.now() - TRANSFER.windowSec * 1000;
+  const key = sentTo(userId), windowStart = Date.now() - TRANSFER.windowSec * 1000;
   const full = await db.rateLimit.count({ where: { key: `app:${key}`, lastRequest: { gte: windowStart }, count: { gt: TRANSFER.max - megabytes(bytes) } } });
   if (full) throw await refusal(key, windowStart, db);
 }
 /** For the download of a person's own data. Apart from the rest: their right to it does not depend on what they uploaded. */
-export const spendExport = (userId: string, bytes: number) => rateLimit(`export-size:${userId}`, TRANSFER, megabytes(bytes));
+export const spendExport = (userId: string, bytes: number) => rateLimit(`export-sent:${userId}`, TRANSFER, megabytes(bytes));
 
 /** For screens that read a few hundred kilobytes each time: ten a minute for an hour, which only a program reaches. Says how long to wait, or null. */
 export async function tooManyViews(userId: string): Promise<string | null> {
