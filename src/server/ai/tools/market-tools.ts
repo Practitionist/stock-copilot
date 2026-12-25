@@ -4,6 +4,7 @@ import { isMetricKey, METRIC_BY_KEY, METRICS } from '../../../contracts/metrics.
 import { screenQuerySchema } from '../../../contracts/screener.ts';
 import type { Fact, FactUnit } from '../validation/factsheet.ts';
 import { extractNumbers, normaliseText } from '../validation/grounding.ts';
+import { fundingOf } from '../evidence/lender-debt.ts';
 import { safeLabel } from '../evidence/untrusted.ts';
 import { reportsBehind, reportSource } from '../../reports/source.ts';
 import { defineTool, instrumentOrThrow, ToolInputError, type ToolContext } from './registry.ts';
@@ -43,6 +44,20 @@ const getFacts = defineTool({
     ctx.onProgress('reading', `Reading ${safeLabel(instrument.name, 60)}’s reported numbers`);
     const { facts, missing } = await addMetrics(ctx, instrument, input.metricKeys, input.periodType, input.periods);
     return [...facts.map(ctx.ledger.factLine), ...missing.map((k) => `${METRIC_BY_KEY.get(k)?.label ?? k}: not available for this company.`)].join('\n') || 'No numbers are available for this company.';
+  },
+});
+
+const getFunding = defineTool({
+  name: 'getFunding', scope: 'public', timeoutMs: 8000, maxChars: 3000,
+  description: 'What a bank or finance company owes: borrowings, customer deposits (banks) and equity to assets, for the last years. Use it for any question about the debt or deposits of a lender. Other companies: getFacts with debt_to_equity.',
+  inputSchema: z.object({ instrumentId, periods: z.number().int().min(1).max(5).default(3) }),
+  async execute(input, ctx) {
+    const instrument = await instrumentOrThrow(ctx, input.instrumentId);
+    if (instrument.entityType !== 'BANK' && instrument.entityType !== 'NBFC') return 'This is only for banks and finance companies. Use getFacts with debt_to_equity.';
+    ctx.onProgress('reading', `Reading what ${safeLabel(instrument.name, 60)} owes`);
+    const rows = await fundingOf(instrument, input.periods, ctx);
+    const missing = rows.filter((r) => !r.facts.length).map((r) => `${r.what}: not available for this company.`);
+    return [...rows.flatMap((r) => r.facts.map(ctx.ledger.factLine)), ...missing, 'Deposits are customers’ money, not debt. Never call them debt or add them to borrowings.'].join('\n');
   },
 });
 
@@ -179,4 +194,4 @@ const calculate = defineTool({
   },
 });
 
-export const marketTools = [resolveCompany, getFacts, getForensics, compare, runScreen, calculate];
+export const marketTools = [resolveCompany, getFacts, getFunding, getForensics, compare, runScreen, calculate];

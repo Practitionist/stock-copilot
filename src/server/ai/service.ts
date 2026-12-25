@@ -16,6 +16,7 @@ import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
 import { evaluateGate } from './policy/gate';
+import { answerWithoutAsking } from './ask-first';
 import { BoardDesk } from './board/desk';
 import { boardPort } from './board/port';
 import { layOut, runCommand } from './board/without-ai';
@@ -207,7 +208,8 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
 
-      const [blocked, earlier, board] = await Promise.all([
+      const [scope, blocked, earlier, board] = await Promise.all([
+        companiesAsked(instruments, request.question, deps),
         blockedReason(userId, runId, request.depth), history(conversationId, runId), BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send),
       ]);
       desk = board;
@@ -223,9 +225,11 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         history: earlier, lens, board, ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
-      if (!blocked && request.depth === 'deep' && !approved) {
+      // Nothing to answer from: said at once, before a model or the allowance is used.
+      const plain = blocked || approved ? null : await answerWithoutAsking(copilot, deps, scope.companies);
+      if (!plain && !blocked && request.depth === 'deep' && !approved) {
         await assertDeepLeft(userId);
-        const { companies: named } = await companiesAsked(instruments, request.question, deps);
+        const { companies: named } = scope;
         const companies = named.length ? named : board.onBoard;
         const { plan, modelId, prompts, usage } = await runPlanner({ ...copilot, instruments: companies }, deps);
         await steps.flush();
@@ -244,16 +248,15 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       let outcome: CopilotOutcome;
-      let scope: Asked;
-      if (blocked) {
+      if (plain) outcome = plain;
+      else if (blocked) {
         send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });
-        scope = await companiesAsked(instruments, request.question, deps);
         const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
         outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
         outcome = await drawWithoutAi(named, outcome, board, request.question);
       } else {
-        [scope] = await Promise.all([companiesAsked(instruments, request.question, deps), billingService.debitForRun({ userId, runId, depth: request.depth })]);
+        await billingService.debitForRun({ userId, runId, depth: request.depth });
         outcome = await runCopilot(copilot, deps);
         // The model could not answer. The figures shown instead get a board as well.
         if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question);

@@ -101,6 +101,8 @@ Each run is an `AiRun` row: input, evidence, output, checks, model, prompt versi
 | A tool gets bad input | The model gets a readable error and can correct itself |
 | A tool is slow or breaks | "This data could not be loaded." The run goes on |
 | The model times out | Stop, refund |
+| The draft has nothing that can be checked | No repair. Facts and passages, or what changed on the board. Refund |
+| We hold nothing on the company, or the name fits several | A plain reply before any model is asked. Not charged |
 | The model returns the wrong shape | Fallback model, once |
 | The user cancels | Stop, status `CANCELLED`, refund for the first 3 a day |
 | The second advice check says yes, or fails | Facts and passages only, refund |

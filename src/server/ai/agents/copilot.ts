@@ -5,11 +5,13 @@ import { LIMITS } from '../config.ts';
 import { buildFactsOnly } from '../evidence/facts-only.ts';
 import type { AuditEvidence } from '../evidence/ledger.ts';
 import { FACTS_FOLLOW_UPS, REFRAME_FOLLOW_UPS } from '../policy/gate.ts';
-import { FACTS_REFRAME_NOTE, NO_ADVICE_NOTE, REFRAME_NOTE } from '../policy/notes.ts';
+import { FACTS_REFRAME_NOTE, LENDER_NOTE, NO_ADVICE_NOTE, REFRAME_NOTE, WHAT_IF_NOTE } from '../policy/notes.ts';
 import { ANSWER_FORMAT, REPAIR, SYSTEM } from '../prompts/index.ts';
 import type { PromptRef } from '../runtime/port.ts';
 import type { AiDeps } from '../types.ts';
+import { GROUNDING_VALIDATOR_VERSION } from '../validation/grounding.ts';
 import { cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
+import { tidyDraft } from '../validation/tidy.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
@@ -31,9 +33,28 @@ const summarise = (v: AnswerValidation) => v.issues.slice(0, 20).map(({ where, k
 
 const withReframe = (a: Answer, note = REFRAME_NOTE, followUps = REFRAME_FOLLOW_UPS): Answer => ({ ...a, gaps: [note, ...a.gaps], followUps: [...followUps, ...a.followUps].slice(0, 4) });
 
-function finalise(answer: Answer, evidence: EvidenceIndex, { reframe, question }: Pick<CopilotInput, 'reframe' | 'question'>): Answer {
-  const clean = cleanUncited(answer, evidence, question);
-  return reframe ? withReframe(clean) : clean;
+/** What our own code says beside an answer, because the checker rightly refuses it from a model. */
+function ownNotes(answer: Answer, { input, ledger }: CopilotSession): string[] {
+  const about = (key: string, ids: Iterable<string>) => [...ids].some((id) => ledger.facts.get(id)?.metricKeys?.includes(key));
+  const cited = usesOf(answer).flatMap((u) => u.citationIds);
+  const deposits = about('x:deposits', ledger.facts.keys()) && (about('x:deposits', cited) || about('x:debt', cited));
+  return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : [])];
+}
+function finalise(answer: Answer, session: CopilotSession): Answer {
+  const { reframe, question } = session.input;
+  const clean = cleanUncited(answer, session.ledger, question);
+  const noted = { ...clean, gaps: [...ownNotes(clean, session), ...clean.gaps] };
+  return reframe ? withReframe(noted) : noted;
+}
+/** "10 saal ka dikhao": the board was changed and there is nothing to say about a figure. The reply is what the board did, in our words, and free like any plain order. */
+function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {
+  const { change } = session.input.board!;
+  const { gaps } = cleanUncited({ ...draft, headline: '', headlineCitationIds: [], sections: [] }, session.ledger, session.input.question);
+  return {
+    answer: { headline: `${change!.changes.join('. ')}.`, headlineCitationIds: [], sections: [], gaps: [...(session.input.board!.whatIf ? [WHAT_IF_NOTE] : []), ...gaps], followUps: [] },
+    citations: [], outcome: 'BOARD_EDIT', chargeable: false, cancelled: false, modelId: session.modelId, prompts: [...session.promptRefs.values()], usage: session.usage,
+    validation: { outcome: 'BOARD_EDIT', validatorVersion: GROUNDING_VALIDATOR_VERSION, firstPass: true, repaired: false, removedBlocks: 0, issues: [], reason: null }, evidence: session.ledger.toAudit(), thesisDraft: null,
+  };
 }
 
 /** Facts and passages chosen by rules. Used when AI is off, over budget, failing, or could not support its answer. */
@@ -61,9 +82,17 @@ export async function runPlanner(input: CopilotInput, deps: AiDeps): Promise<Pla
 export async function runCopilot(input: CopilotInput, deps: AiDeps): Promise<CopilotOutcome> {
   const session = new CopilotSession(input, deps);
   const { ledger } = session;
-  const { answer: draft, failure } = await (input.depth === 'deep' ? runDeep(session) : runQuick(session));
+  const { answer: written, failure } = await (input.depth === 'deep' ? runDeep(session) : runQuick(session));
   if (input.signal.aborted) return cancelled(session);
-  if (!draft) return factsOnly(input, deps, { code: `ai_${failure ?? 'failed'}`, text: 'The AI could not finish this answer, so here are the figures and passages we found. It did not use your allowance.' }, session);
+  if (!written) return factsOnly(input, deps, { code: `ai_${failure ?? 'failed'}`, text: 'The AI could not finish this answer, so here are the figures and passages we found. It did not use your allowance.' }, session);
+
+  const drawn = Boolean(input.board?.saves), tidy = (a: Answer) => tidyDraft(a, { drawn });
+  const draft = tidy(written);
+  if (!draft.sections.length) {
+    // Nothing in it could be checked, so a second try would only cost money.
+    if (drawn && input.depth === 'quick' && !input.reframe) return boardOnly(draft, session);
+    return factsOnly(input, deps, { code: 'nothing_to_support', text: 'The AI found nothing in our sources that answers this, so here are the figures and passages we have. It did not use your allowance.' }, session);
+  }
 
   input.onProgress('checking', 'Checking every number and source');
   const first = validateAnswer(draft, ledger);
@@ -76,9 +105,9 @@ export async function runCopilot(input: CopilotInput, deps: AiDeps): Promise<Cop
     ].join('\n\n'), answerSchema, LIMITS.repair);
     if (input.signal.aborted) return cancelled(session);
     if (fixed.output) {
-      const second = validateAnswer(fixed.output, ledger);
+      const again = tidy(fixed.output), second = validateAnswer(again, ledger);
       // A repair that is worse than the draft is thrown away.
-      if (second.ok || trimAnswer(fixed.output, ledger).kept >= trimAnswer(draft, ledger).kept) { answer = fixed.output; last = second; }
+      if (second.ok || trimAnswer(again, ledger).kept >= trimAnswer(draft, ledger).kept) { answer = again; last = second; }
     }
   }
   const trimmed = trimAnswer(answer, ledger);
@@ -89,19 +118,22 @@ export async function runCopilot(input: CopilotInput, deps: AiDeps): Promise<Cop
   }
   const original = Math.max(countBlocks(draft), countBlocks(answer));
   const outcome = last.ok ? 'VERIFIED' : 'TRIMMED';
-  const final = finalise(trimmed.answer, ledger, input);
+  const final = finalise(trimmed.answer, session);
   if (deps.adviceCheck && !(await isFreeOfAdvice(session, final))) {
     if (input.signal.aborted) return cancelled(session);
     // No verdict counts as a bad verdict: an answer nobody could check is not shown.
     return factsOnly(input, deps, { code: 'advice_check', text: 'Our last check could not confirm that the AI’s answer was free of investment advice, so here are the figures and passages instead. It did not use your allowance.' }, session);
   }
   return {
-    answer: final, citations: ledger.citations(usesOf(final)), outcome, cancelled: false, chargeable: trimmed.kept * 2 >= original,
+    answer: final, citations: ledger.citations(usesOf(final)), outcome, cancelled: false, chargeable: trimmed.kept * 2 >= original && saysSomething(final, ledger),
     modelId: session.modelId, prompts: [...session.promptRefs.values()], usage: session.usage,
     validation: { outcome, validatorVersion: last.validatorVersion, firstPass: first.ok, repaired: !first.ok, removedBlocks: trimmed.removed, issues, reason: null },
     evidence: ledger.toAudit(), thesisDraft: session.draft.thesis,
   };
 }
+
+/** An answer that only says what we lack is not worth an allowance. */
+const saysSomething = (a: Answer, evidence: EvidenceIndex) => usesOf(a).some((u) => u.citationIds.some((id) => evidence.passages.has(id) || (evidence.facts.get(id)?.value ?? null) !== null));
 
 async function isFreeOfAdvice(session: CopilotSession, answer: Answer): Promise<boolean> {
   // Our own notes say "buy, sell or hold" and would confuse the reader model.

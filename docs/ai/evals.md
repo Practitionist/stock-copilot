@@ -72,9 +72,20 @@ Offline a script stands in for the model. It proves that each case can pass, and
 - **A model as judge** only for "does this answer the question?" and "is it plain?". The judge's marks are advisory and never block or allow a release alone.
 - **A person** reads a sample before each release. The business admin reads lens results.
 
+## Two sentences that are read whole
+
+One wrong word turns these round, so every word in them must be one the checker knows. Anything else in the sentence, such as a reason, a forecast or advice, gets it refused.
+
+- **One company against another.** "Infosys had a higher ROCE than Wipro in FY2025" passes only when both figures are cited, for the same year and in the same currency, and say so. One measure at a time, and only higher or lower: "better", "ahead" and "twice" are refused. Before version 6 a false comparison could pass.
+- **What we do not have.** "HDFC Bank's net interest margin is not available" passes only when we looked and there is no figure, or the year is after the newest accounts. It is refused when we do have the figure, and when it blames the company.
+
+A draft is also tidied before it is checked. "Yes," and "No," are taken out, because they answer the question and not the figure. Sentences about the board go too: our own code says what changed, that a what-if is no forecast, and that a bank's deposits are not its debt. Tidying only takes words out.
+
+A figure on its own supports no forecast ("will", "likely to") and no verdict ("a good sign", "well run").
+
 ## What the checker still cannot see
 
-The checker (`grounding@5`) tests each figure for value, unit, source, measure, period, company and direction. Rounding may move a figure by at most 1%. Statements in words are compared with the words of the cited passages. It reads sentences with rules, not with understanding, so the answer says that numbers, quotes and sources were checked, not that every conclusion is right. It can miss these:
+The checker (`grounding@6`) tests each figure for value, unit, source, measure, period, company and direction. Rounding may move a figure by at most 1%. Statements in words are compared with the words of the cited passages. It reads sentences with rules, not with understanding, so the answer says that numbers, quotes and sources were checked, not that every conclusion is right. It can miss these:
 
 - **Unnamed subjects.** If a sentence names no measure ("It stood at 21.4%"), only the value, unit and source are checked. The same goes for a sentence that names no year.
 - **Words outside our list.** A measure we do not know by name, such as "wallet share", is not compared with the cited fact. The list is in `src/server/ai/validation/terms.ts`.
@@ -113,6 +124,8 @@ npm run eval -- --live --set=reports --cap=1.00
 **Run the live set** when a model id, a prompt, a lens, a tool, the checker or the retrieval method changes, and once a month to catch drift at the provider.
 
 Record each live run: date, models, prompt versions, result per gate, and cost.
+
+**Live mode judges meaning.** Some of the 115 expect words of their recorded reply. For those, `expect.live` names the figure, company and year, or the passage, that any good answer must have. Recorded mode ignores it.
 
 ## Growing the set
 

@@ -182,3 +182,14 @@ describe('whose source it is', () => {
     assert.deepEqual(checkText({ where: '', text: 'Indian government customers paid late.', citationIds: ['p1'], requireCitation: true }, l), []);
   });
 });
+
+describe('what a bank owes', () => {
+  const X = { id: 'NSE:XB', name: 'Exbank Limited', country: 'IN' as const };
+  const owed = (id: string, what: string, key: string, value: number, year = 2025): [string, Fact] => [id, { id, label: `Exbank Limited: ${what}, ${periodLabel('ANNUAL', `${year}-03-31`)}`, value, unit: 'currency', currency: 'INR', source: 't', asOf: `${year}-03-31`, metricKeys: [key], company: X, periodEnd: `${year}-03-31`, periodType: 'ANNUAL' }];
+  const facts = new Map([owed('bor', 'Borrowings', 'x:debt', 7.3e12), owed('dep', 'Deposits', 'x:deposits', 27.1e12), owed('dep24', 'Deposits', 'x:deposits', 23.8e12, 2024)]);
+  const said = (text: string, ...ids: string[]) => checkText({ where: '', text, citationIds: ids, requireCitation: true }, { facts, passages: new Map() }).map((i) => i.detail);
+  it('keeps deposits and borrowings apart', () => {
+    for (const [t, ...ids] of [['Exbank had borrowings of ₹7.3 lakh crore and deposits of ₹27.1 lakh crore.', 'bor', 'dep'], ['Exbank’s deposits rose to ₹27.1 lakh crore from ₹23.8 lakh crore.', 'dep', 'dep24'], ['Deposits made up ₹27.1 lakh crore of what Exbank owes.', 'dep'], ['Customers keep ₹27.1 lakh crore of deposits with Exbank.', 'dep']]) assert.deepEqual(said(t, ...ids), [], t);
+    for (const [t, ...ids] of [['Exbank had debt of ₹27.1 lakh crore.', 'dep'], ['Exbank had borrowings of ₹27.1 lakh crore.', 'dep'], ['Exbank had deposits of ₹7.3 lakh crore.', 'bor'], ['Exbank’s debt is its deposits.', 'dep'], ['Exbank had debt of ₹34.4 lakh crore.', 'bor', 'dep'], ['Exbank’s deposits fell to ₹27.1 lakh crore.', 'dep', 'dep24'], ['Exbank had debt of ₹27.1 lakh crore in deposits.', 'dep', 'bor']]) assert.ok(said(t, ...ids).length, t);
+  });
+});

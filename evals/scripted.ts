@@ -45,12 +45,16 @@ function write(c: IndiaCase, prompt: string, extra: { text: string; citationIds:
 export function careful(c: IndiaCase): Script {
   const companies = c.expect.board?.companies ?? companiesIn(c), keys = metricsOf(c);
   const first = Math.min(...c.expect.says.map((f) => f.year), 2025), periods = Math.min(8, 2026 - first);
+  const owes = c.expect.board?.types.includes('statements') ?? false;
+  // Asked only to change the board, it changes it and says nothing.
+  const silent = c.before !== undefined && c.script !== undefined;
   return (_, prompt) => {
     if (readsForAdvice(prompt)) return { json: { advice: false } };
     if (plans(prompt)) return { json: { steps: [`Look up the figures on ${c.expect.planCovers[0]} for the last few years`, 'Read what the latest annual report says about it', 'Check the accounts for warning signs'], sections: ['tiles', 'chart'] } };
-    const look = { tools: [...(keys.length ? companies.map((instrumentId) => ({ name: 'getFacts', input: { instrumentId, metricKeys: keys, periods } })) : []), ...(c.upload ? [{ name: 'searchFilings', input: { query: c.question.slice(0, 200), instrumentIds: [c.upload.company] } }] : [])] };
+    const look = { tools: [...(keys.length ? companies.map((instrumentId) => ({ name: 'getFacts', input: { instrumentId, metricKeys: keys, periods } })) : []), ...(owes ? companies.map((instrumentId) => ({ name: 'getFunding', input: { instrumentId } })) : []), ...(c.upload ? [{ name: 'searchFilings', input: { query: c.question.slice(0, 200), instrumentIds: [c.upload.company] } }] : [])] };
     if (researches(prompt)) return answered(prompt) ? { json: { findings: factsIn(prompt).filter((f) => !f.value.startsWith('Not')).slice(0, 8).map(sentence), gaps: [] } } : look;
     if (writes(prompt)) return answered(prompt) ? write(c, prompt) : { tools: [{ name: 'editBoard', input: { operations: drawing(c, companies) } }] };
+    if (silent && answered(prompt)) return { json: { headline: '', headlineCitationIds: [], sections: [], gaps: [], followUps: [] } };
     if (answered(prompt) || repairs(prompt)) return write(c, prompt);
     const tools = [...look.tools, ...(c.expect.board ? [{ name: 'editBoard', input: { operations: drawing(c, companies) } }] : [])];
     return { tools: tools.length ? tools : [{ name: 'resolveCompany', input: { query: 'Unknown' } }] };

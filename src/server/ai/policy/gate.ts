@@ -27,10 +27,23 @@ const ADVICE: RegExp[] = [
   /\b(?:buy|sell|hold|invest|exit)\s+kar(?:u|un|oon|na|e|en|lu|o)?\b/i,
   /\bbech\s*(?:du|doon|dun|na|de|do|u|oon)\b|\b(?:le|lele)\s*(?:lu|loon|lun)\b/i,
   /\bpais[ae]\s+(?:lag\w*|daal\w*|double)\b|\bkitna\s+(?:badhega|jayega|return)\b|\b(?:badhega|girega)\s+kya\b/i,
+  // "Lena chahiye", "le lu", "entry lu": taking a share. What a company takes on, such as a loan, is research.
+  /(?<!\b(?:karz[ae]?|loan|debt|udhaa?r|fund|paisa|figure|data)\b[^?.]{0,30})\b(?:le\s+)?len[aie]\s+(?:chah?i\w*|sahi|theek|thik|acc?hh?a|safe|behtar|faydemand|hai\s+kya)/i,
+  /\ble\s+(?:sakt[aei]|lu|loon|lun)\b|\bentry\s+(?:le\w*|lu|loon|lun|kar\w*|bant[ai])\b|\brakh\s+sakt[aei]\s+ha\w*|\bnikal\s+(?:du|doon|dun|jau|jaun|lu)\b|\bghus(?:na|u|oon|un)\b/i,
+  /\b(?:kharidne|lene|bechne|rakhne|(?:invest|nivesh|hold|buy|sell)\s+karne)\s+(?:l(?:a|aa)yak|ka\s+(?:sahi|time|waqt)|ka\??$|ke\s+liye\s+(?:sahi|acc?hh?a|kaisa|theek))|\b(?:kaisa|sahi|acc?hh?a|theek)\s+hai\s+(?:lene|kharidne|rakhne)\b|\bsahi\s+time\b[^?.]{0,30}\blene\b|\bl(?:ein|u|oon)\s+ya\b/i,
+  /(?<!\bmarket\s)\b(?:shares?|stocks?)\s+(?:\w+\s+)?(?:behtar|acc?hh?a|kaisa\s+rahega)\b/i,
+  /\brakh(?:u|oon|un)\b|\brakhna\s+chah?i\w*|\bbech(?:u|oon|un)\b/i,
+  // Where a price is going. Sales and profit may double without anyone asking for a tip.
+  /(?<!\b(?:profits?|sales|revenue|income|turnover|margins?|debt|loans?|deposits?|munafa|kamai|saal)\b[^?.]{0,30})\b(?:double|triple|dugna|tigna)\s+(?:ho\s*(?:ga|gi|ge|jay\w*|jae\w*)|kab\b)/i,
+  /(?<!\b(?:profits?|sales|revenue|income|turnover|margins?|debt|loans?|deposits?|munafa|kamai)\b[^?.]{0,40})(?:₹|\brs\.?\s*)?\b\d[\d,.]*\s+(?:rupees?\s+|rs\s+)?(?:(?:tak|ke\s+(?:upar|paar|neeche))\s+)?(?:ja(?:y|a?y|a)?eg[ai]|pah?uch\w*g[ai]|(?:cross|touch|hit)\s+kar(?:eg[ai]|\s+leg[ai]))\b/i,
+  /\b(?:share|stock|bhav|daam|price)\b[^?.]{0,30}\b(?:(?:upar|neeche|niche)\s+ja\w*g[ai]|gir\w*g[ai]|badh\w*g[ai]|sast[ae]|meh(?:a|e)ng[ae])\b/i,
+  /\bk(?:au|o)n\s?s[aei]\s+(?:sa\s+)?(?:stocks?|shares?)\b(?![^?.]*\bk[aei]\b)[^?.]{0,30}\b(?:l[ueo]\b|loon|lun|len[aei]|acc?hh?[ae]|best|sahi|behtar|kharid\w*)/i,
+  /\b(?:buying|selling|holding)\b[^?.]{0,40}\b(?:good|bad|right|wise|smart|great)\s+(?:idea|move|decision|call)\b/i,
+  /\bcan\b[^?.]{0,40}\b(?:reach|hit|touch|cross)\s+(?:₹|rs\.?\s*)?\d[\d,.]*(?!\s*(?:%|crore|cr\b|lakh|million|billion|\d))|\bwhen\s+will\b[^?.]{0,40}\b(?:double|triple)\b/i,
   /खरीद|बेच\s*(?:ना|दूं|दूँ|ूं|ूँ)|निवेश\s+कर/u,
 ];
 /** Corporate actions and history: "did the promoters sell", "why did LIC buy". */
-const NOT_ADVICE = /\b(?:did|has|have|had|were|why\s+did)\b[^?.]{0,60}\b(?:buy|sell|sold|bought|hold|invest|exit)/i;
+const NOT_ADVICE = /\b(?:did|has|have|had|were|why\s+did)\b[^?.,;]{0,60}\b(?:buy|sell|sold|bought|hold|invest|exit)/i;
 
 const FINANCE = /\b(?:stocks?|shares?|compan(?:y|ies)|revenue|sales|profits?|margins?|debt|cash|earnings|results?|quarter|annual|report|filings?|invest\w*|valuation|ratio|portfolio|thesis|sector|industry|banks?|npa|dividends?|promoters?|management|guidance|market|roce|roe|p\/?e|eps|balance\s+sheet|auditor|growth|capex|pledge|nse|bse|sebi|sec|10-?k|10-?q)\b/i;
 const OUT_OF_SCOPE: [RegExp, string][] = [

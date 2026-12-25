@@ -74,6 +74,7 @@ async function main() {
   console.log(`total        ${s.passed}/${s.total}`);
   console.log(`unsupported numbers ${s.unsupportedNumbers}, figures not in citation ${s.strictMisses}, advice phrases ${s.advice}, valid citations ${s.validCitationPct.toFixed(1)}%${s.boardRightPct === null ? '' : `, right boards ${s.boardRightPct.toFixed(1)}%`}${live ? `, cost $${(spentMicroUsd / 1e6).toFixed(4)}` : ''}`);
   const [p50, p95] = [50, 95].map((p) => percentile(results.map((r) => r.seconds ?? 0), p));
+  if (live) console.log(`answers replaced by plain figures ${results.filter((r) => r.outcome === 'FACTS_ONLY').length}`);
   if (live && p50 !== null && p95 !== null) console.log(`seconds per case: p50 ${p50.toFixed(1)}, p95 ${p95.toFixed(1)}`);
   if (live || args.out) {
     const file = path.resolve(args.out ?? `.data/evals/${set}-${startedAt.replace(/[:.]/g, '-')}.json`);

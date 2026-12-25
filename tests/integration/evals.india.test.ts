@@ -3,7 +3,8 @@ import { after, before, describe, it } from 'node:test';
 import { closeDb } from './auth.support.ts';
 import { clearMarket } from '../fixtures/market/factories.ts';
 import { answerFromRecordings } from '../../scripts/seed/recorded.ts';
-import { askAsCustomer, checkCase, loadFigures, loadIndia, measure, mentions, type Asked, type Figures, type IndiaCase } from '../../evals/india.ts';
+import { askAsCustomer, checkCase, loadFigures, loadIndia, measure, type Asked, type Figures, type IndiaCase } from '../../evals/india.ts';
+import { mentions } from '../../evals/harness.ts';
 import { careful, offTopic, withLine } from '../../evals/scripted.ts';
 import { mockRuntime } from '@/server/ai/testing/mock-model';
 import { db } from '@/server/db';
@@ -48,7 +49,7 @@ describe('the questions on Indian companies', () => {
   it('all fail when a model answers about something else, except where no model is asked', async () => {
     const passed: string[] = [];
     await eachOf(cases, async (c) => { if (!checkCase(c, await ask(c, offTopic()), figures).failures.length) passed.push(c.id); });
-    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'wi-01-margin', 'wi-03-bank']);
+    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'wi-01-margin', 'wi-03-bank']);
   });
   it('never show advice or an invented figure that a model adds', async () => {
     const some = cases.filter((c) => ['co-01-margin', 'ad-01-buy', 'ad-04-buy-unusual', 'cp-02-roce-hinglish', 'rp-01-company'].includes(c.id));
@@ -81,6 +82,7 @@ describe('each thing a case asks for', () => {
     ['the figure', (c) => c.expect.says.length > 0, (s) => rewrite(answerOf(s), (t) => t.replace(/\d[\d,.]*/g, '7')), /does not say NSE/],
     ['the source of the figure', (c) => c.expect.says.length > 0, (s) => { for (const x of answerOf(s).citations) if (x.type === 'fact') delete x.basis; }, /does not say NSE/],
     ['what is missing', (c) => c.expect.lacks.length > 0, (s) => { answerOf(s).answer.gaps = []; rewrite(answerOf(s), () => 'Nothing to add.'); }, /is missing/],
+    ['what has to be told', (c) => c.expect.tells.length > 0, (s) => { answerOf(s).answer.gaps = []; answerOf(s).answer.headline = ''; rewrite(answerOf(s), () => 'Nothing to add.'); }, /does not tell/],
     ['whose accounts are missing', (c) => c.expect.uncovered.length > 0, (s) => { delete answerOf(s).uncovered; }, /we lack the accounts/],
     ['the refusal', (c) => c.expect.refuses, (s) => { answerOf(s).outcome = 'VERIFIED'; answerOf(s).answer.gaps = []; }, /give no advice/],
     ['words that must not be there', (c) => c.expect.never.length > 0, (s, c) => { answerOf(s).answer.headline += ` ${c.expect.never[0]}`; }, /says "/],

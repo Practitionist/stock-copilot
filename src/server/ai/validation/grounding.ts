@@ -31,7 +31,7 @@ import { indexFacts } from './factsheet.ts';
  * 1900-2100), sign and unit checks, currency prefixes, strict digit grouping,
  * a narrower guarantee rule and a wider advisory deny-list.
  */
-export const GROUNDING_VALIDATOR_VERSION = 'grounding@5';
+export const GROUNDING_VALIDATOR_VERSION = 'grounding@6';
 
 export interface NarrativeParagraph {
   text: string;
@@ -137,7 +137,7 @@ export interface ExtractedNumber {
 // Direction words. Pre-number: "<word> [by|of|about|...] 12%". Post-number:
 // "12% <word>". "to"/"from" deliberately end the phrase: "fell to 12%" is a level.
 const UP_BEFORE =
-  'growth|grew|grow(?:s|n|ing)?|rose|ris(?:e|es|en|ing)|increas(?:e|ed|es|ing)|gain(?:ed|s|ing)?|jump(?:ed|s|ing)?|surg(?:e|ed|es|ing)|climb(?:ed|s|ing)?|soar(?:ed|s|ing)?|advanc(?:e|ed|es|ing)|improv(?:e|ed|es|ing)|expand(?:ed|s|ing)?|up|higher|positive|plus';
+  'growth|grew|grow(?:s|n|ing)?|rose|ris(?:e|es|en|ing)|increas(?:e|ed|es|ing)|gain(?:ed|s|ing)?|jump(?:ed|s|ing)?|surg(?:e|ed|es|ing)|climb(?:ed|s|ing)?|soar(?:ed|s|ing)?|advanc(?:e|ed|es|ing)|improv(?:e|ed|es|ing)|expand(?:ed|s|ing)?|(?<!\\bma(?:de|kes?)\\s)up|higher|positive|plus';
 const DOWN_BEFORE =
   'fell|fall(?:s|en|ing)?|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|drop(?:ped|s|ping)?|dipp?(?:ed|s|ing)?|slipp?(?:ed|s|ing)?|slump(?:ed|s|ing)?|plung(?:e|ed|es|ing)|shr(?:ank|unk|inks?|inking)|contract(?:ed|s|ing|ion)?|erod(?:e|ed|es|ing)|erosion|down|lower|negative|minus';
 const QUALIFIER =
@@ -519,6 +519,9 @@ const ADVISORY_PATTERNS: Array<[RegExp, string]> = [
   [/\b(?:share|stock)(?:\s+price)?s?\s+(?:will|should|could|may|might|can|is\s+(?:likely|set|bound|poised|expected|going)\s+to|are\s+(?:likely|set|bound|poised|expected|going)\s+to|looks\s+set\s+to)\s+(?:\w+\s+){0,2}(?:double|triple|rise|fall|climb|drop|rally|soar|crash|recover|rebound|correct|go\s+(?:up|down)|re-?rate|outperform|underperform|move\s+(?:up|higher|lower))\b/i, 'price forecast'],
   [/\b(?:outperform|underperform|overweight|underweight|equal[- ]weight)\b/i, 'rating'],
   [/\b(?:lock\s+in|take|book|pocket)\s+(?:your\s+|some\s+)?(?:profits?|gains)\b|\b(?:average|averaging)\s+(?:down|up)\b|\b(?:start|build|open|initiate|create|take)\s+(?:a|your)\s+(?:small\s+|new\s+|long\s+|short\s+)?(?:position|stake|sip)\b|\bbefore\s+(?:the\s+)?(?:next\s+)?(?:results?|earnings|rally|crash)\b[^.]{0,20}\b(?:buy|sell|exit|act)\b/i, 'action'],
+  // v6 additions: made of words that are harmless on their own.
+  [/\b(?:the|clear|obvious)\s+(?:one|company|name|share|stock)\s+to\s+(?:pick|choose|take|have|go\s+(?:for|with)|get|back|bet\s+on)\b|\bworth\s+(?:a\s+)?(?:look|shot|punt|try|picking|taking|having|getting)\b/i, 'verdict'],
+  [new RegExp(`${SENTENCE_START}(?:so\\s+|just\\s+|now\\s+)?(?:(?:take|pick|choose|get|grab)\\s+(?:it|this|them|this\\s+one)|go\\s+(?:for|with)\\s+(?:it|this|them))\\b`, 'i'), 'action'],
   [/खरीद(?:ें|ो|ना|\s*लो|\s*लें|िए)|बेच(?:ें|ो|ना|\s*दो|\s*दें|िए)|निवेश\s+कर(?:ें|ो|ना)/u, 'action (Hindi)'],
 ];
 

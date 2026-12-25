@@ -57,6 +57,25 @@ describe('quick answers', () => {
     assert.equal(r.outcome, 'TRIMMED');
     assert.equal(r.chargeable, false);
   });
+  it('drops a yes and keeps the claim, without a second call', async () => {
+    const { result, mock } = start([getRoce, { json: answer([{ ...good, text: `Yes, ${good.text}` }], { headline: 'No, ROCE was 21.4% in the latest year.' }) }]);
+    const r = await result;
+    assert.deepEqual([r.outcome, r.answer.headline, r.answer.sections[0].blocks[0].text, mock.primary.calls()], ['VERIFIED', 'ROCE was 21.4% in the latest year.', good.text, 2]);
+  });
+  it('does not pay for a repair of nothing', async () => {
+    const { result, mock } = start([getRoce, { json: answer([], { headline: 'We have no answer.', headlineCitationIds: [], gaps: ['Revenue by region is not in the sources.'] }) }]);
+    const r = await result;
+    assert.deepEqual([r.outcome, r.chargeable, r.validation.reason, mock.primary.calls()], ['FACTS_ONLY', false, 'nothing_to_support', 2]);
+  });
+  it('does not charge for an answer that only says what we lack', async () => {
+    const missing: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['gross_margin', 'roce'], periods: 1 } }] };
+    const deps = fakeDeps(), { getMetrics } = deps.market;
+    deps.market = { ...deps.market, getMetrics: async (id, keys, o) => [...await getMetrics(id, keys, o), { ...(await getMetrics(id, ['roce'], { limit: 1 }))[0], key: 'gross_margin', value: null, status: 'INSUFFICIENT_DATA', reason: 'Not reported' }] };
+    const said = 'Example Industries’s gross margin is not available.';
+    const { runtime } = mockRuntime([missing, { json: answer([{ text: said, citationIds: ['f1'] }], { headline: said, headlineCitationIds: ['f1'] }) }]);
+    const r = await runCopilot({ allowEmbedding: false, runId: 'r', userId: 'u', question: 'What is the gross margin?', depth: 'quick', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined }, { ...deps, runtime });
+    assert.deepEqual([r.outcome, r.chargeable, r.answer.headline], ['VERIFIED', false, said]);
+  });
   it('falls back to plain facts when nothing survives', async () => {
     const r = await start([getRoce, { json: answer([bad]) }, { json: answer([bad]) }]).result;
     assert.equal(r.outcome, 'FACTS_ONLY');

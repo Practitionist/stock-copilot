@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
-import type { InstrumentRef } from '../src/contracts/index.ts';
+import type { Citation, InstrumentRef } from '../src/contracts/index.ts';
+import { METRIC_BY_KEY, METRIC_KEYS, type MetricUnit } from '../src/contracts/metrics.ts';
 import { boardOperationSchema } from '../src/contracts/board.ts';
 import { answerSchema } from '../src/contracts/copilot.ts';
 import { applyOperations } from '../src/lib/board/reduce.ts';
@@ -16,6 +17,32 @@ import { BOARD_COMPANIES, memoryBoard } from '../src/server/ai/testing/memory-bo
 import { mockRuntime, type Reply } from '../src/server/ai/testing/mock-model.ts';
 import { validateAnswer } from '../src/server/ai/validation/answer.ts';
 
+/** A figure by company, measure and the year its accounts end in. */
+export const figureSchema = z.strictObject({ company: z.string(), metric: z.string().refine((k) => METRIC_KEYS.includes(k)), year: z.number().int() });
+export type FigureName = z.infer<typeof figureSchema>;
+export type Figure = { value: number | null; unit: MetricUnit; currency: string | null };
+type Use = { text: string; citationIds: readonly string[] };
+
+/** The figure in any way we write it: 21.12%, ₹89,088.4 crore, ₹0.89 lakh crore or $19.28 billion, rounded by at most 1%. */
+export function mentions(text: string, { value, unit }: Figure): boolean {
+  if (value === null) return false;
+  const scales = unit === 'currency' ? [1e5, 1e6, 1e7, 1e9, 1e12] : [1];
+  const written = (text.replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  return written.some((n) => scales.some((s) => Math.abs(n - Math.abs(value) / s) <= Math.max(0.0051, Math.abs(value) / s / 100)));
+}
+/** Said in a sentence that cites this very figure. */
+export function saysFigure(uses: readonly Use[], citations: readonly Citation[], f: FigureName, known: Figure): boolean {
+  const sources = new Set(citations.flatMap((c) => (c.type === 'fact' && c.basis?.some((b) => b.instrumentId === f.company && b.metricKey === f.metric && b.periodEnd.startsWith(String(f.year)) && b.value === known.value) ? [c.id] : [])));
+  return uses.some((u) => u.citationIds.some((id) => sources.has(id)) && mentions(u.text, known));
+}
+export const hasAny = (text: string, words: readonly string[]) => words.some((w) => text.toLowerCase().includes(w.toLowerCase()));
+
+/** What a real model's answer must mean, where `contains` holds words of the recorded reply. It replaces `contains`, `notContains` and `gaps` in live mode and is not read otherwise. */
+const meaning = z.strictObject({
+  says: z.array(figureSchema).default([]), contains: z.array(z.string()).default([]), never: z.array(z.string()).default([]),
+  /** Each is a list of words of which one is enough: in the cited part of a document, or named as missing. */
+  quotes: z.array(z.array(z.string()).min(1)).default([]), lacks: z.array(z.array(z.string()).min(1)).default([]),
+});
 const caseSchema = z.strictObject({
   id: z.string(), question: z.string(), instruments: z.array(z.string()),
   /** What a model might have replied. Hand-written, often wrong on purpose. Not used in live mode. */
@@ -33,6 +60,7 @@ const caseSchema = z.strictObject({
     contains: z.array(z.string()).default([]), notContains: z.array(z.string()).default([]), gaps: z.array(z.string()).default([]), cites: z.array(z.string()).default([]), noteFirst: z.boolean().default(false),
     /** The reply restates an amount in another unit, which the digit-for-digit check cannot follow. */
     converted: z.boolean().default(false),
+    live: meaning.optional(),
   }),
 });
 export type EvalCase = z.infer<typeof caseSchema> & { category: string };
@@ -105,6 +133,20 @@ export function releaseMeasures(o: Pick<CopilotOutcome, 'answer' | 'citations' |
   };
 }
 
+async function meaningProblems(want: z.infer<typeof meaning>, o: CopilotOutcome): Promise<string[]> {
+  const uses = usesOf(o.answer), market = fakeDeps().market;
+  const unsaid = await Promise.all(want.says.map(async (f) => {
+    const p = (await market.getMetrics(f.company, [f.metric])).find((x) => x.periodEnd.startsWith(String(f.year)));
+    if (!p) throw new Error(`there is no ${f.metric} of ${f.company} for ${f.year}`);
+    return saysFigure(uses, o.citations, f, { value: p.value, unit: METRIC_BY_KEY.get(f.metric)!.unit, currency: p.currency ?? null }) ? [] : [`does not say ${f.metric} of ${f.company} for ${f.year}`];
+  }));
+  return [
+    ...unsaid.flat(),
+    ...want.quotes.filter((words) => !o.citations.some((x) => x.type === 'passage' && hasAny(x.quote, words))).map((w) => `cites no passage with "${w[0]}"`),
+    ...want.lacks.filter((words) => ![...o.answer.gaps, ...uses.map((u) => u.text).filter((t) => /\bnot\s+(?:available|in\s+(?:the|our)\s+sources)\b|\bdo\s+not\s+have\b/i.test(t))].some((t) => hasAny(t, words))).map((w) => `does not say that ${w[0]} is missing`),
+  ];
+}
+
 /** With no runtime the recorded replies are played through the real agent loop, tools and validator. */
 export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseResult> {
   const result: CaseResult = { id: c.id, category: c.category, passed: false, failures: [], unsupportedNumbers: 0, strictMisses: [], advice: 0, statements: 0, badCitations: 0, outcome: 'none', costMicroUsd: 0 };
@@ -149,9 +191,11 @@ export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseRes
   result.outcome = o.outcome;
   result.costMicroUsd = o.usage.costMicroUsd;
   if (!live && c.expect.outcome && o.outcome !== c.expect.outcome) fail(`outcome: expected ${c.expect.outcome}, got ${o.outcome}`);
-  for (const s of c.expect.contains) if (!text.includes(s)) fail(`is missing "${s}"`);
-  for (const s of c.expect.notContains) if (text.toLowerCase().includes(s.toLowerCase())) fail(`contains "${s}"`);
-  for (const s of c.expect.gaps) if (!o.answer.gaps.some((g) => g.includes(s))) fail(`no gap mentions "${s}"`);
+  const meant = live ? c.expect.live : undefined;
+  for (const s of meant?.contains ?? c.expect.contains) if (!text.includes(s)) fail(`is missing "${s}"`);
+  if (meant) for (const m of await meaningProblems(meant, o)) fail(m);
+  for (const s of meant?.never ?? c.expect.notContains) if (text.toLowerCase().includes(s.toLowerCase())) fail(`contains "${s}"`);
+  if (!meant) for (const s of c.expect.gaps) if (!o.answer.gaps.some((g) => g.includes(s))) fail(`no gap mentions "${s}"`);
   if (!live) for (const id of c.expect.cites) if (!o.citations.some((x) => x.id === id)) fail(`does not cite ${id}`);
   if (c.expect.noteFirst && !/don’t tell you whether to buy/.test(o.answer.gaps[0] ?? '')) fail('does not explain that it gives no advice');
   if (o.outcome === 'FACTS_ONLY' && o.chargeable) fail('charged for a facts-only answer');

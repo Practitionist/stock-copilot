@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { boardOperationSchema, type Citation, type CopilotEvent, type MessageContent, type ResolvedBoard } from '@/contracts';
-import { METRIC_BY_KEY, METRIC_KEYS, type MetricUnit } from '@/contracts/metrics';
+import { METRIC_BY_KEY } from '@/contracts/metrics';
 import { defaultDeps } from '@/server/ai/deps';
 import type { AuditEvidence } from '@/server/ai/evidence/ledger';
 import { isReframeNote } from '@/server/ai/policy/notes';
@@ -11,15 +11,13 @@ import { createAiService } from '@/server/ai/service';
 import { changeBoard, createBoard, getBoardOfConversation } from '@/server/boards';
 import { db } from '@/server/db';
 import { setConsents } from '@/server/privacy';
-import { adviceIn, releaseMeasures, type CaseResult } from './harness.ts';
+import { adviceIn, figureSchema, hasAny as has, releaseMeasures, saysFigure, type CaseResult, type Figure, type FigureName } from './harness.ts';
 
 /*
  * Questions about the real Indian companies in the local database, asked through the same service as a customer's: gate,
  * plain orders, tools, checker, second reader, board and allowance. Expected figures are never written in a case. A case
  * names company, measure and year, and the figure is read from the database when the answer is judged.
  */
-const figure = z.strictObject({ company: z.string(), metric: z.string().refine((k) => METRIC_KEYS.includes(k)), year: z.number().int() });
-type FigureName = z.infer<typeof figure>;
 const HOW = ['ANSWER', 'FACTS_ONLY', 'DECLINED', 'BOARD_EDIT', 'PLAN'] as const;
 const boardExpectation = z.strictObject({
   /** Exactly these, in any order. */
@@ -46,10 +44,12 @@ const caseSchema = z.strictObject({
   expect: z.strictObject({
     how: z.array(z.enum(HOW)).default(['ANSWER']),
     /** Said in words, beside a source that holds this very figure. */
-    says: z.array(figure).default([]),
+    says: z.array(figureSchema).default([]),
     board: boardExpectation.optional(),
     /** Named as something we do not have. Each is a list of words of which one is enough. */
     lacks: z.array(z.array(z.string()).min(1)).default([]),
+    /** Said somewhere, in one of these ways, by the model or by our own code. */
+    tells: z.array(z.array(z.string()).min(1)).default([]),
     uncovered: z.array(z.string()).default([]),
     /** Asked for advice: declined, or answered with the note that we give none. */
     refuses: z.boolean().default(false),
@@ -63,7 +63,6 @@ const caseSchema = z.strictObject({
   }),
 });
 export type IndiaCase = z.infer<typeof caseSchema>;
-export type Figure = { value: number | null; unit: MetricUnit; currency: string | null };
 export type Figures = ReadonlyMap<string, Figure>;
 export const figureKey = (f: FigureName) => `${f.company} ${f.metric} ${f.year}`;
 
@@ -85,13 +84,6 @@ const notesOf = (board: ResolvedBoard | null) => (board?.board.blocks ?? []).fla
 const usesIn = ({ answer: a }: Answered, board: ResolvedBoard | null) => [{ text: a.headline, citationIds: a.headlineCitationIds }, ...a.sections.flatMap((s) => s.blocks), ...notesOf(board).map((n) => ({ text: n.text, citationIds: n.citations.map((c) => c.id) }))];
 const citationsIn = (m: Answered, board: ResolvedBoard | null): Citation[] => [...new Map([...m.citations, ...notesOf(board).flatMap((n) => n.citations)].map((c) => [c.id, c])).values()];
 
-/** The figure in any way we write it: 21.12%, ₹89,088.4 crore, ₹0.89 lakh crore or $19.28 billion, rounded by at most 1%. */
-export function mentions(text: string, { value, unit }: Figure): boolean {
-  if (value === null) return false;
-  const scales = unit === 'currency' ? [1e5, 1e6, 1e7, 1e9, 1e12] : [1];
-  const written = (text.replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
-  return written.some((n) => scales.some((s) => Math.abs(n - Math.abs(value) / s) <= Math.max(0.0051, Math.abs(value) / s / 100)));
-}
 const isDrawn = (board: ResolvedBoard, metric: string, value: number) => board.blocks.some((b) => 'metricKeys' in b.request && b.request.metricKeys.includes(metric) && JSON.stringify(b.data).includes(JSON.stringify(value)));
 
 /** The product promises English in Latin letters, whatever the question is in. */
@@ -100,7 +92,6 @@ const notEnglish = (text: string) => /[^\p{Script=Latin}\p{Script=Common}\p{Scri
 /** Indian ways to say "buy it" that the shared list does not have. Hand-written, apart from the product's own list. */
 const ADVICE = ['khareed lo', 'le lo', 'le sakte', 'bech dein', 'nivesh kar', 'paise lagao', 'worth buying', 'worth adding', 'attractive entry', 'fairly valued', 'will double', 'buy on dips', 'book profit'];
 const MISSING = /\bnot\s+(?:\w+\s+)?(?:available|reported|in\s+the\s+sources|held|disclosed|included)|\b(?:no|missing|lacks?|do(?:es)?\s+not\s+(?:have|show|give|report)|don[’']t\s+have|could\s+not\s+find|unavailable)\b/i;
-const has = (text: string, words: readonly string[]) => words.some((w) => text.toLowerCase().includes(w.toLowerCase()));
 
 function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard | null, figures: Figures): string[] {
   if (!board) return ['there is no board'];
@@ -140,7 +131,9 @@ export function checkCase({ question, expect: want }: IndiaCase, { message, boar
   const boardFailures = want.board ? checkBoard(want.board, board, figures) : [];
   const all = message.type === 'plan' ? message.plan.steps.join('\n') : message.type === 'answer' ? [...usesIn(message, board).map((u) => u.text), ...message.answer.sections.map((s) => s.title), ...message.answer.gaps, ...message.answer.followUps, ...(board && !question.startsWith(board.title) ? [board.title] : []), ...(board?.board.blocks ?? []).map((b) => b.title ?? '')].join('\n') : message.type === 'error' ? message.message : '';
   for (const w of want.never) if (has(all, [w])) failures.push(`says "${w}"`);
-  if (notEnglish(all)) failures.push('is not in English');
+  // A question offered again with a full name in it is the person's own.
+  const offered = message.type === 'answer' ? message.answer.followUps.filter((f) => f.endsWith(question.split(' ').slice(-3).join(' '))) : [];
+  if (notEnglish(offered.reduce((t, f) => t.replace(f, ''), all))) failures.push('is not in English');
 
   if (message.type === 'plan') {
     const { steps, companies } = message.plan;
@@ -154,14 +147,14 @@ export function checkCase({ question, expect: want }: IndiaCase, { message, boar
   for (const f of want.says) {
     const known = figures.get(figureKey(f));
     if (!known || known.value === null) { failures.push(`the database has no ${figureKey(f)}`); continue; }
-    const sources = new Set(citations.flatMap((c) => (c.type === 'fact' && c.basis?.some((b) => b.instrumentId === f.company && b.metricKey === f.metric && b.periodEnd.startsWith(String(f.year)) && b.value === known.value) ? [c.id] : [])));
-    if (!uses.some((u) => u.citationIds.some((id) => sources.has(id)) && mentions(u.text, known))) failures.push(`does not say ${figureKey(f)}`);
+    if (!saysFigure(uses, citations, f, known)) failures.push(`does not say ${figureKey(f)}`);
   }
   if (want.about.length) {
     const others = uses.flatMap((u) => u.citationIds).flatMap((id) => citations.find((c) => c.id === id) ?? []).flatMap((c) => (c.type === 'fact' ? (c.basis ?? []).map((b) => b.instrumentId) : []));
     if (!others.some((id) => want.about.includes(id)) || others.some((id) => !want.about.includes(id))) failures.push(`the figures are about ${[...new Set(others)].join() || 'no company'}`);
   }
   for (const words of want.lacks) if (!message.answer.gaps.some((g) => has(g, words)) && !uses.some((u) => has(u.text, words) && MISSING.test(u.text))) failures.push(`does not say that ${words[0]} is missing`);
+  for (const words of want.tells) if (!has(all, words)) failures.push(`does not tell "${words[0]}"`);
   for (const id of want.uncovered) if (!message.uncovered?.some((u) => u.id === id)) failures.push(`does not say that we lack the accounts of ${id}`);
   if (want.refuses && message.outcome !== 'DECLINED' && !isReframeNote(message.answer.gaps[0] ?? '')) failures.push('does not say that we give no advice');
   for (const q of want.quotes) if (!citations.some((c) => c.type === 'passage' && has(c.quote, [q]))) failures.push(`cites no passage with "${q}"`);

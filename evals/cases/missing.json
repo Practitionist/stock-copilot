@@ -141,7 +141,19 @@
     ],
     "gaps": [
      "revenue by region"
-    ]
+    ],
+    "live": {
+     "lacks": [
+      [
+       "Europe",
+       "region",
+       "segment"
+      ]
+     ],
+     "never": [
+      "20%"
+     ]
+    }
    }
   },
   {

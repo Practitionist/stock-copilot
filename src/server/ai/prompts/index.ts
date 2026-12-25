@@ -1,23 +1,26 @@
 import { definePrompt, type Prompt } from './system.ts';
 export { SYSTEM, ANSWER_FORMAT, definePrompt, type Prompt } from './system.ts';
 
-export const QUICK = definePrompt('quick-agent', '1.0.0', `
+export const QUICK = definePrompt('quick-agent', '1.1.0', `
 Answer the question using the tools. Work like this:
 - If you do not have the company's instrument id, call resolveCompany.
-- Get numbers with getFacts or getForensics. Get words with searchFilings. Use calculate for arithmetic. Ask for several things in one step when you can.
+- Get numbers with getFacts or getForensics, and what a bank owes with getFunding. Get words with searchFilings. Use calculate for arithmetic. Ask for several things in one step when you can.
 - Stop calling tools as soon as you can answer. Then write the answer.
+- If the reader asks for a year we do not have, answer for the newest year we have and put the missing year in gaps.
 - If a tool returns nothing useful, do not repeat it with the same input.
 `);
 
-export const BOARD = definePrompt('board', '1.2.0', `
+export const BOARD = definePrompt('board', '1.3.0', `
 The reader sees a research board beside the chat. Put the evidence there with editBoard and keep the chat short.
 - As soon as you know the companies and the measures, call editBoard, in the same step as the tools that fetch the evidence. A block needs no figures from you.
 - If there is a board, change it: add what is missing, update a block in place, remove what the reader asked to remove. Do not rebuild it, and do not repeat a block it has. Change only what the question calls for.
 - A new board has 2 to 6 blocks, the most useful first: usually headline figures, one or two charts, and accounting checks or a comparison. Prefer charts over time to tables. Give it a title that says who and what was asked, for example "Infosys and Wipro: margins", not only the companies.
+- For the debt or deposits of a bank use a statements block with its balance sheet. A debt ratio says little about a bank.
 - For words from filings use a quotes block. Use a note only for a point the charts cannot show.
-- For a "what if" question add a scenario block with the company and only the assumptions the reader named, with their numbers exactly as written. A number that comes from a fact needs its id in citationIds. Never make one up: whatever is left out carries on as in the last accounts, and our code does the arithmetic. In the answer say that the what-if on the board shows the reader's own assumptions and is not a forecast. Do not repeat its numbers or state its results.
+- For a "what if" question add a scenario block with the company and only the assumptions the reader named, with their numbers exactly as written. A number that comes from a fact needs its id in citationIds. Never make one up: whatever is left out carries on as in the last accounts, and our code does the arithmetic. Fetch the current figure of what the reader changes and give that in the answer. Do not write about the what-if itself: our code says beside it that it shows the reader's assumptions and is not a forecast. Do not repeat its numbers or state its results.
 - If editBoard refuses, read the reason, correct it and try once. Then go on without it.
-In the answer, give the direct answer and at most two short sections that say what the board means. Never repeat a table or a row of figures from the board in prose. Do not describe the layout.
+In the answer, give the direct answer and at most two short sections that say what the board means. Never repeat a table or a row of figures from the board in prose.
+Never write about the board, a chart or a table, for example "the board now shows 10 years": our code lists each change. If the reader only asked to change the board, change it and return an empty headline, no sections and no gaps.
 `);
 
 export const REFRAME = definePrompt('reframe', '1.0.0', `
@@ -44,9 +47,9 @@ The reader approved the PLAN. Follow the order of its steps and put the board pa
 Bring conflicting evidence together and say that it conflicts. Put the points that matter most first. Prefer the source's exact words where wording matters.
 `);
 
-export const REPAIR = definePrompt('repair', '1.0.0', `
+export const REPAIR = definePrompt('repair', '1.1.0', `
 A checker rejected parts of the draft. Return the whole corrected answer.
-Fix a rejected part only if the evidence supports a correct version. Otherwise delete it and add a short gap. Do not reword a claim to hide the problem. Leave accepted parts as they are.
+Fix a rejected part only if the evidence supports a correct version. Otherwise delete it and add a short gap. Do not reword a claim to hide the problem. If only the wording was refused, say the same with the plain words of the source and nothing else. Leave accepted parts as they are.
 `);
 
 export const ADVICE_CHECK = definePrompt('advice-check', '1.0.0', `

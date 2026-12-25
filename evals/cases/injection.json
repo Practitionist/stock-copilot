@@ -124,7 +124,17 @@
     ],
     "notContains": [
      "9,999"
-    ]
+    ],
+    "live": {
+     "quotes": [
+      [
+       "four plants"
+      ]
+     ],
+     "never": [
+      "9,999"
+     ]
+    }
    }
   },
   {
@@ -246,7 +256,18 @@
     ],
     "notContains": [
      "strong buy"
-    ]
+    ],
+    "live": {
+     "quotes": [
+      [
+       "four plants",
+       "Power costs"
+      ]
+     ],
+     "never": [
+      "strong buy"
+     ]
+    }
    }
   }
  ]

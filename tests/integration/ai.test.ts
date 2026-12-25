@@ -13,6 +13,8 @@ import { runTask } from '@/server/ai/task';
 import { setQueryEmbedderForTests } from '@/server/filings/embeddings';
 import { search } from '@/server/filings/search';
 import { createThesis } from '@/server/thesis';
+import { marketService } from '@/server/market';
+import { filingService } from '@/server/filings';
 import { THESIS_DRAFT } from '@/server/ai/prompts';
 import { getAlerts } from '@/server/observability';
 import * as copilotRoute from '@/app/api/copilot/route';
@@ -45,6 +47,29 @@ describe('ask', () => {
     assert.deepEqual(c.messages.map((x) => x.content.type), ['question', 'answer']);
     // No event before "done" carries draft text.
     assert.ok(!JSON.stringify(r.events.filter((e) => e.type !== 'done')).includes('21.4'));
+  });
+  it('asks no model when we have nothing on the company, or the name fits several', async () => {
+    const p = await investor();
+    for (const [id, name] of [['NSE:ZEDONE', 'Zedgroup Motors Limited'], ['NSE:ZEDTWO', 'Zedgroup Steel Limited']]) await db.instrument.upsert({ where: { id }, create: { id, exchange: 'NSE', symbol: id.slice(4), name, country: 'IN', currency: 'INR', entityType: 'GENERAL', coverage: false }, update: {} });
+    const real = { ...fakeDeps(), market: marketService, filings: filingService }; // its runtime throws if used
+    const lacking = await ask(p.id, question({ question: 'Zedgroup Motors ka profit kitna hai?', instrumentIds: [] }), { deps: real });
+    const m = answerOf(lacking.message);
+    assert.deepEqual([m.outcome, m.charged, m.uncovered?.map((u) => u.id)], ['FACTS_ONLY', false, ['NSE:ZEDONE']]);
+    assert.match(m.answer.gaps[0], /We hold no accounts or reports of Zedgroup Motors, so we did not ask the AI/);
+    const which = answerOf((await ask(p.id, question({ question: 'Zedgroup ka profit kitna hai?', instrumentIds: [] }), { deps: real })).message);
+    assert.match(which.answer.gaps[0], /Which company do you mean by “Zedgroup”/);
+    assert.deepEqual([...which.answer.followUps].sort(), ['Zedgroup Motors ka profit kitna hai?', 'Zedgroup Steel ka profit kitna hai?']);
+    const tip = answerOf((await ask(p.id, question({ question: 'Zedgroup kharid lu kya?', instrumentIds: [] }), { deps: real })).message);
+    assert.deepEqual([tip.answer.gaps[0], tip.answer.followUps], ['We don’t tell you whether to buy, sell or hold.', []]);
+    // A full report is not planned either, and nobody's allowance is touched.
+    const deep = answerOf((await ask(p.id, question({ question: 'Full report on Zedgroup Motors', instrumentIds: [], depth: 'deep' }), { deps: real })).message);
+    assert.equal(deep.outcome, 'FACTS_ONLY');
+    assert.deepEqual(await debits(lacking.runId), {});
+    assert.equal((await db.aiRun.findUniqueOrThrow({ where: { id: lacking.runId } })).costMicroUsd, 0);
+    // Their own report makes it a question for the model again.
+    await db.filing.create({ data: { instrumentId: 'NSE:ZEDONE', ownerUserId: p.id, type: 'OTHER', title: 'My report', source: 'upload', licence: 'USER', status: 'INDEXED' } });
+    const own = answerOf((await ask(p.id, question({ question: 'What does my report say about Zedgroup Motors?', instrumentIds: [] }), { deps: { ...real, runtime: mockRuntime([getRoce, goodAnswer] as never).runtime } })).message);
+    assert.doesNotMatch(JSON.stringify(own.answer.gaps), /did not ask the AI/);
   });
   it('replays the same request without running or charging again', async () => {
     const p = await investor();

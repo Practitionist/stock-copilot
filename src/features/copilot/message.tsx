@@ -48,7 +48,7 @@ function BoardChanges({ changes, onShow }: { changes: readonly string[]; onShow:
 export function AnswerMessageView({ message: stored, question, plainWords, depth, onFollowUp, steps = [], onShow, offer }: AnswerProps) {
   const { outcome } = stored;
   const message = outcome === 'FACTS_ONLY' ? { ...stored, citations: alignQuotes(stored.answer, stored.citations) } : stored;
-  const { reframeNote, reason, gaps } = splitGaps(message);
+  const { reframeNote, reason, notes, gaps } = splitGaps(message);
   const answer = { ...message.answer, gaps };
   const numbers = sourceNumbers(message);
   const cited = message.citations.filter((c) => numbers.has(c.id)).sort((a, b) => numbers.get(a.id)! - numbers.get(b.id)!);
@@ -70,7 +70,7 @@ export function AnswerMessageView({ message: stored, question, plainWords, depth
     return (
       <div className="space-y-1">
         {changes.length ? <BoardChanges changes={changes} onShow={onShow} /> : <p>{answer.headline}</p>}
-        {answer.gaps.map((g) => <p key={g} className="text-sm text-ink-soft">{g}</p>)}
+        {[...notes, ...answer.gaps].map((g) => <p key={g} className="text-sm text-ink-soft">{g}</p>)}
       </div>
     );
   }
@@ -93,6 +93,7 @@ export function AnswerMessageView({ message: stored, question, plainWords, depth
           {changes.length ? <>{words.length ? view(words) : figures.length ? null : <p>{answer.headline}</p>}{answer.gaps.length ? <DataGapNote gaps={answer.gaps} /> : null}</> : view(answer.sections, answer.gaps)}
         </>
       ) : <AnswerView answer={answer} citations={message.citations} disclosure={message.disclosure} outcome={outcome} plainWords={plainWords} />}
+      {notes.map((n) => <p key={n} className="text-sm text-ink-soft">{n}</p>)}
       <BoardChanges changes={changes} onShow={onShow} />
       {outcome === 'FACTS_ONLY' ? <AiDisclosure text={message.disclosure} /> : null}
       <div className="-mx-2 flex flex-wrap items-center">

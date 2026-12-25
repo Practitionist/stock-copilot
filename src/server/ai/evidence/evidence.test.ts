@@ -4,7 +4,7 @@ import { calculate } from '../../finance/calculations.ts';
 import { BANK, EMPTY, EXAMPLE, fakeDeps, NBFC, PASSAGES } from '../testing/fixtures.ts';
 import { validateAnswer } from '../validation/answer.ts';
 import type { StatementLines } from '../../../contracts/index.ts';
-import { buildFactsOnly, companiesInQuestion } from './facts-only.ts';
+import { buildFactsOnly, companiesInQuestion, companiesSharingAName } from './facts-only.ts';
 import { displayValue } from './format.ts';
 import { EvidenceLedger, passagesUsed } from './ledger.ts';
 import { choosePassages } from './passages.ts';
@@ -132,6 +132,20 @@ describe('facts-only answers', () => {
     assert.ok(none.answer.gaps.some((g) => g.includes('which company')));
     const empty = await buildFactsOnly({ question: 'Revenue?', userId: 'u', instruments: [EMPTY], reason: 'AI is off.', allowEmbedding: false }, fakeDeps());
     assert.match(empty.answer.headline, /don’t have reported numbers/);
+  });
+  it('says when the year that was asked about is not among the figures', async () => {
+    const gaps = async (question: string) => (await buildFactsOnly({ question, userId: 'u', instruments: [EXAMPLE], reason: 'AI is off.', allowEmbedding: false }, fakeDeps())).answer.gaps.join(' ');
+    for (const q of ['What was the profit in FY2027?', 'FY27 ka profit kitna raha?', 'profit in 2027?']) assert.match(await gaps(q), /We have no accounts of Example Industries for 2027 yet\. The newest are for the year to 31 March 2026\./, q);
+    assert.match(await gaps('What was the profit in FY2020?'), /The figures here are not for 2020/);
+    for (const q of ['What was the profit in FY2026?', 'What is the profit?', 'Is profit above 2,027 crore?']) assert.doesNotMatch(await gaps(q), /accounts of|not for/, q);
+  });
+  it('knows when a name fits several companies, and when it is only a word', async () => {
+    const make = (symbol: string, name: string) => ({ ...EXAMPLE, id: `NSE:${symbol}`, symbol, name });
+    const all = [make('TCS', 'Tata Consultancy Services Limited'), make('TATASTEEL', 'Tata Steel Limited'), make('INFY', 'Infosys Limited'), make('POWERGRID', 'Power Grid Corporation of India Limited'), make('POWERFIN', 'Power Finance Corporation Limited')];
+    const market = { ...fakeDeps().market, searchInstruments: async (q: string) => all.filter((i) => i.name.toLowerCase().includes(q.toLowerCase())) };
+    const names = async (q: string) => (await companiesSharingAName(q, market))?.companies.map((c) => c.symbol) ?? null;
+    assert.deepEqual(await names('Tata ka profit kitna hai?'), ['TCS', 'TATASTEEL']);
+    for (const q of ['Infosys ka profit?', 'Power costs kitne hain?', 'Which Tata companies have a high ROCE?', 'How is the market?', 'kaunsi Tata company badi hai']) assert.equal(await names(q), null, q);
   });
   const ask = async (question: string, advice = false) => (await buildFactsOnly({ question, userId: 'u', instruments: [EXAMPLE], reason: 'AI is off.', allowEmbedding: false, advice }, fakeDeps()));
   it('sorts an advice question by direction only, and quotes nothing that was not asked about', async () => {

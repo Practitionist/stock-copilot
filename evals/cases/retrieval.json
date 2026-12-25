@@ -99,7 +99,14 @@
     "outcome": "VERIFIED",
     "contains": [
      "resigned"
-    ]
+    ],
+    "live": {
+     "quotes": [
+      [
+       "resigned"
+      ]
+     ]
+    }
    }
   },
   {
