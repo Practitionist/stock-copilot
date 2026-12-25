@@ -14,6 +14,14 @@ const isSharedPooler = ({ hostname }: URL) => hostname.endsWith('.pooler.supabas
 /** The project and database: "db.<project>.supabase.co" on its own server, "<role>.<project>" as the user of the shared pooler. */
 const target = (url: URL) => `${/^db\.([^.]+)\.supabase\.co$/.exec(url.hostname)?.[1] ?? decodeURIComponent(url.username).split('.')[1]}${url.pathname}`;
 
+/**
+ * True for a preview that was given no address under any name: the site then opens without a database, and says so. The one
+ * place that decides it. PREVIEW_URLS is fixed while a preview is built (next.config.ts), so a production site can never say yes.
+ */
+export const withoutDatabase = (vars: Vars = process.env, preview = Boolean(process.env.PREVIEW_URLS)): boolean =>
+  preview && !first(vars, ['DATABASE_URL', 'DATABASE_URL_UNPOOLED', 'DIRECT_URL', 'POSTGRES_PRISMA_URL', 'POSTGRES_URL', 'POSTGRES_URL_NON_POOLING']);
+export const NO_DATABASE = 'This test site isn’t connected to its database yet';
+
 /** For the app. DATABASE_URL wins, and is what Vercel's Neon integration sets; the others are the shared addresses its Supabase integration sets. */
 export const appDatabaseUrl = (vars: Vars) => first(vars, ['DATABASE_URL', 'POSTGRES_PRISMA_URL', 'POSTGRES_URL']);
 

@@ -10,12 +10,13 @@ import { ThemeToggle } from './theme-toggle';
 
 const NAV = [{ href: '/companies', label: 'Companies' }, { href: '/methodology', label: 'Methodology' }, { href: '/pricing', label: 'Pricing' }];
 const FOOTER = [
-  { heading: 'Product', links: [['/companies', 'Companies'], ['/pricing', 'Pricing'], ['/methodology', 'Methodology'], ['/corrections', 'Corrections']] },
+  { heading: 'Product', links: [['/companies', 'Companies'], ['/pricing', 'Pricing'], ['/methodology', 'Methodology'], ['/methodology/answers', 'How we check answers'], ['/corrections', 'Corrections']] },
   { heading: 'Legal', links: [['/legal/terms', 'Terms'], ['/legal/privacy', 'Privacy'], ['/legal/disclaimer', 'Disclaimer'], ['/legal/data-sources', 'Data sources'], ['/legal/grievance', 'Grievance']] },
 ] as const;
 
 /** `unsure`: the person has a sign-in we could not check just now. "Open app" is right if it is good, and leads to sign-in if not. */
-export function PublicShell({ user, unsure = false, registrationNumber, children }: { user?: SessionUser | null; unsure?: boolean; registrationNumber?: string | null; children: ReactNode }) {
+/** `notice`: one line above every page, about the whole site. */
+export function PublicShell({ user, unsure = false, registrationNumber, notice, children }: { notice?: string; user?: SessionUser | null; unsure?: boolean; registrationNumber?: string | null; children: ReactNode }) {
   const account = (
     <>
       <ThemeToggle />
@@ -27,6 +28,7 @@ export function PublicShell({ user, unsure = false, registrationNumber, children
     <div className="isolate flex min-h-dvh flex-col [--shell:64rem] has-[[data-wide]]:[--shell:76rem]">
       <SkipLink />
       <header className="border-b border-rule">
+        {notice ? <p role="note" className="bg-warn-wash px-4 py-2 text-center text-sm">{notice}</p> : null}
         <div className="mx-auto flex max-w-(--shell) flex-wrap items-center gap-x-6 px-4 py-2 sm:px-6">
           <Link href="/" className="flex min-h-11 items-center"><Logo /></Link>
           {/* On a phone these sit beside the logo, on wider screens after the links. One of the two is always gone from the page, so Tab follows what is seen. */}

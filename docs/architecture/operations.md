@@ -237,10 +237,11 @@ comm -23 <(psql "$NEON" -Atc "$GONE" | LC_ALL=C sort) <(psql "$SUPABASE" -Atc "$
 Each pull request gets a live Vercel preview. `vercel.json` builds with `scripts/vercel-build.mjs`:
 
 - **A preview** (`VERCEL_ENV=preview`) first runs `scripts/preview-database.mjs`. It updates the **preview** database, loads the company list and recorded company data, and sets made-up prices. It refuses to run anywhere else.
-- **Every other build**, production included, only builds. It never touches a database.
+- **A preview with no database address at all** skips that step, says so in the build log and builds. Its public pages work. Pages that need data, and sign-in, answer 503 with "This test site isn't connected to its database yet". An address that is set but does not work still stops the build. Connect a database and deploy again to get the full site.
+- **Every other build**, production included, only builds. It never touches a database, and stops when no address is set.
 
-`GET /api/health` says whether the site can reach its database, whether the tables are current, whether it is a preview, and which commit is running.
+`GET /api/health` says whether the site has a database (`not_set` if not) and can reach it, whether the tables are current, whether it is a preview, and which commit is running.
 
-When Vercel reports a preview as ready, `.github/workflows/preview.yml` uses it like a person would: pages, search, sign-up, a thesis and account deletion. It stops unless the site says it is a preview. If Vercel's Deployment Protection covers previews, create an automation bypass secret there and save it in the GitHub repository as `VERCEL_AUTOMATION_BYPASS_SECRET`. The workflow runs the script from the main branch, so a pull request cannot read the secret.
+When Vercel reports a preview as ready, `.github/workflows/preview.yml` uses it like a person would: pages, search, sign-up, a thesis and account deletion. It stops unless the site says it is a preview. If Vercel's Deployment Protection covers previews, create an automation bypass secret there and save it in the GitHub repository as `VERCEL_AUTOMATION_BYPASS_SECRET`. On a preview without a database it checks the public pages only, and passes with a warning that says what was not tested. The workflow runs the script from the main branch, so a pull request cannot read the secret.
 
 A preview answers at two addresses, one for its branch and one for that build, and sign-in trusts exactly those two. Production trusts only its own address.

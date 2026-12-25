@@ -47,7 +47,7 @@ Upload an annual report PDF and ask about it. Only the uploader can see it. Requ
 Allowances, billing in Razorpay test mode, a privacy centre, a lens editor and job health. Requirements: FR-BIL, FR-PRV, FR-ADM.
 
 ### Trust pages
-Methodology, corrections and legal drafts. Requirements: FR-TRU.
+Methodology, how answers are checked, corrections and legal drafts. Requirements: FR-TRU.
 
 ## Switched off until registration
 

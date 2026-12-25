@@ -55,14 +55,7 @@ export default async function MethodologyPage() {
       <p className="mt-4 max-w-prose text-ink-soft">A what-if is plain arithmetic on the last full year of accounts, with the numbers you typed. What you do not change carries on as it was. It is not a forecast, and it says nothing about the share price.</p>
 
       <h2 id="checked" className={H2}>How answers are checked</h2>
-      <p className="mt-2 max-w-prose text-ink-soft">Every AI answer passes through these steps before you see it.</p>
-      <Steps label="How an AI answer is checked" steps={[
-        { title: 'Gather', text: 'The AI can only use what its tools return: calculated figures and passages from filings. It does not do arithmetic or browse the web.' },
-        { title: 'Draft', text: 'It writes an answer and marks which source each statement comes from.' },
-        { title: 'Match', text: 'Every number must match a figure or passage in that evidence, and every source mark must exist.' },
-        { title: 'Screen', text: 'Advice wording, such as telling you to buy or sell, is rejected.' },
-        { title: 'Show', text: 'A draft that fails gets one repair attempt. What still fails is removed and listed as a gap.' },
-      ]} />
+      <p className="mt-2 max-w-prose text-ink-soft">Code compares the figures, quotes and sources in an AI answer with our records before you see it. What does not match is corrected or left out. <Link href="/methodology/answers" className={textLink}>See what is checked and what is not</Link>.</p>
       <p className="mt-4 max-w-prose text-sm text-ink-soft">Text inside filings and uploads is treated as data, never as instructions to the AI.</p>
 
       <h2 id="reports" className={H2}>How your annual report is read</h2>
