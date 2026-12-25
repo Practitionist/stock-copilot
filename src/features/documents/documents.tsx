@@ -145,7 +145,7 @@ export function DeleteDocument({ id, title, then }: Pick<DocumentRow, 'id' | 'ti
   const toast = useToast();
   return (
     <Dialog
-      open={open} onOpenChange={setOpen} title="Delete this document?" description="The text, the file or link and any figures you confirmed from it are removed for good. Boards and saved answers stay, but blocks that used its figures become empty, and quotes and sentences that rest on it are replaced with “Source deleted”."
+      open={open} onOpenChange={setOpen} title="Delete this document?" description="This cannot be undone. The text, the file or link and any figures you confirmed from it are removed for good. In saved answers, notes, theses and shared boards, everything that rests on it goes too: quotes, sentences in any words and results, also where another source is named beside it. Your own questions stay. A copy you made outside this site stays where it is."
       trigger={<Button variant="quiet" size="sm" aria-label={`Delete ${title}`}>Delete</Button>}
       footer={<><DialogClose render={<Button variant="secondary" />}>Keep it</DialogClose><Button variant="danger" pending={pending} onClick={async () => {
         setPending(true);

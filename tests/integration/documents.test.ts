@@ -19,6 +19,7 @@ import { deleteAllUploads, filingService, saidAndReported } from '@/server/filin
 import { setLinkNetworkForTests } from '@/server/filings/link/open';
 import { createAiService } from '@/server/ai/service';
 import { defaultDeps } from '@/server/ai/deps';
+import { removeLeftovers } from '@/server/privacy/deleted-source';
 import { mockRuntime, type Reply } from '@/server/ai/testing/mock-model';
 
 /* A made-up investor site. The product's own fetcher asks it, only the wire is ours. */
@@ -218,6 +219,94 @@ describe('asking about it', () => {
     await assert.rejects(ask(ravi, 'What did they say about margins?', [d.id], null), { code: 'NOT_FOUND' });
     assert.equal(await db.conversation.count({ where: { userId: ravi.id } }), 0);
   });
+  describe('deleting it', () => {
+    const P = (id: string, text: string) => ({ text, citationIds: [id] });
+    // In words that are nowhere in the document, with one sentence that also cites the other call.
+    const own = (one: string, both: string[]): Reply => ({ json: { headline: 'Ravi Menon put the weaker quarter down to dearer copper.', headlineCitationIds: [one], sections: [{ title: 'What the filings say', blocks: [P(one, 'Ravi Menon named dearer copper as the reason.'), { text: 'Ravi Menon spoke about margins on both calls.', citationIds: both }] }], gaps: ['Dividend is not in the document.'], followUps: ['Why did copper get dearer for the pumps business?'] } });
+    const everything = async (p: Person) => JSON.stringify([
+      await db.message.findMany({ where: { conversation: { userId: p.id }, role: 'assistant' } }), await db.aiRun.findMany({ where: { userId: p.id } }), await db.boardVersion.findMany({ where: { board: { userId: p.id } } }),
+      await db.boardShare.findMany({ where: { board: { userId: p.id } } }), await db.thesis.findMany({ where: { userId: p.id }, include: { claims: { include: { checks: true } } } }), await db.notification.findMany({ where: { userId: p.id } }),
+    ]);
+    const answers = async (p: Person) => (await db.message.findMany({ where: { conversation: { userId: p.id }, role: 'assistant' }, orderBy: { createdAt: 'asc' } })).map((m) => m.content as Extract<MessageContent, { type: 'answer' }>);
+    let mira: Person;
+    beforeEach(async () => { mira = await signUp('mira'); });
+    afterEach(() => deleteAllUploads(mira.id));
+    /** An answer about two calls as the product saves it, with what a person can make of it. */
+    async function saved() {
+      const [q1, q2] = [await read(mira, 'q1.pdf'), await read(mira, 'q2.pdf')];
+      await ask(mira, 'What did they say about margins?', [q1.id, q2.id], [own('p6', ['p2', 'p6']), own('p6', ['p2', 'p6'])]);
+      // All of it, also what our check of a made-up reply would have cut.
+      const [m] = await db.message.findMany({ where: { conversation: { userId: mira.id }, role: 'assistant' } }), message = { ...(m.content as object), answer: (own('p6', ['p2', 'p6']) as { json: object }).json };
+      await db.message.update({ where: { id: m.id }, data: { content: message } });
+      const { id } = await db.aiRun.findFirstOrThrow({ where: { userId: mira.id } }), run = await db.aiRun.update({ where: { id }, data: { output: { message } } });
+      return { q1, q2, run };
+    }
+
+    it('takes every sentence that rests on it, in any words and beside another source, and keeps what rests on the other', async () => {
+      const { q1, q2 } = await saved();
+      const before = await everything(mira);
+      assert.match(before, /dearer copper[^]*both calls/);
+      await filingService.deleteUpload(mira.id, q2.id);
+      const after = await everything(mira);
+      for (const w of [/dearer/i, /copper/i, /both calls/, /Dividend/i, new RegExp(q2.id)]) assert.doesNotMatch(after, w);
+      const [a] = await answers(mira);
+      assert.equal(a.answer.headline, 'Source deleted');
+      assert.deepEqual([a.answer.followUps, a.answer.gaps.at(-1)], [[], 'A document used for this answer was deleted. Everything that rested on it has been removed.']);
+      assert.equal(await db.filing.count({ where: { id: q1.id } }), 1);
+    });
+    it('takes the result of what was said against what followed', async () => {
+      const [q1, q4] = [await read(mira, 'q1.pdf'), await read(mira, 'q4.pdf')];
+      await ask(mira, 'Did they meet their margin guidance?', [q1.id, q4.id], null);
+      assert.match(await everything(mira), /below the range/);
+      await filingService.deleteUpload(mira.id, q4.id);
+      const [a] = await answers(mira), text = JSON.stringify(a);
+      for (const w of [/range/i, /14\.4/, /31 March 2027/, /of your documents/]) assert.doesNotMatch(text, w);
+      // What the call that is left said is still there.
+      assert.match(text, /above 15%/);
+      assert.doesNotMatch(await everything(mira), /below the range/);
+    });
+    it('takes it out of a run that read it and cites nothing of it, of a thesis, a note and a shared board', async () => {
+      const { q2, run } = await saved(), sentence = 'Ravi Menon named dearer copper as the reason.', cite = { ...(await answers(mira))[0].citations.find((c) => c.type === 'passage' && c.filingId === q2.id)!, id: 'p1' };
+      await db.aiRun.update({ where: { id: run.id }, data: { validation: { outcome: 'VERIFIED', issues: [{ where: 'headline', kind: 'x', detail: 'copper got dearer' }] }, output: { ...(run.output as object), thesisDraft: { title: 'Dearer copper hurts', summary: 'Copper', claims: [] } } } });
+      const quiet = await db.aiRun.create({ data: { userId: mira.id, kind: 'QUICK_ANSWER', status: 'SUCCEEDED', input: {}, evidence: { facts: [], passages: [{ id: 'p1', chunkId: 'c', filingId: q2.id, instrumentId: null }] }, output: {} } });
+      const { id: conversationId } = await db.conversation.create({ data: { userId: mira.id, title: 'c', messages: { create: { role: 'assistant', runId: quiet.id, content: { type: 'answer', outcome: 'VERIFIED', charged: true, modelLabel: null, disclosure: '', citations: [], answer: { headline: 'Copper weighed on pumps.', headlineCitationIds: [], sections: [], gaps: [], followUps: [] } } } } } });
+      const id = await makeInstrument({ id: `NSE:DEL${Date.now()}`, name: 'Delete Me' }).then((i) => (typeof i === 'string' ? i : i.id));
+      const thesis = await db.thesis.create({ data: { userId: mira.id, instrumentId: id, title: 'Pumps', summary: `I think so. ${sentence}`, status: 'BROKEN', claims: { create: { ordinal: 1, kind: 'TEXT', text: sentence, status: 'BROKEN', checks: { create: { triggerKey: 't', result: 'BROKEN', observed: 3, explanation: 'Copper is dearer now.', evidence: [cite] } } } } } });
+      const note = (n: number, text: string, by: string, citations: object[]) => ({ id: `b${n}`, type: 'note', title: 'Dearer copper', text, by, citations });
+      const state = { blocks: [note(1, 'Pumps suffer from dearer copper.', 'COPILOT', [cite]), { ...note(2, `Remember: ${sentence}`, 'PERSON', []), title: 'Mine' }] };
+      await db.board.create({ data: { userId: mira.id, conversationId, title: 'b', versions: { create: { version: 1, by: 'COPILOT', operations: [], state } }, share: { create: { tokenHash: `h${Date.now()}`, title: 'b', version: 1, state } } } });
+      await filingService.deleteUpload(mira.id, q2.id);
+      const after = await everything(mira);
+      for (const w of [/dearer/i, /copper/i]) assert.doesNotMatch(after, w);
+      const left = await db.thesis.findUniqueOrThrow({ where: { id: thesis.id }, include: { claims: { include: { checks: true } } } });
+      assert.deepEqual([left.status, left.summary, left.claims[0].status, left.claims[0].checks[0].result, left.claims[0].checks[0].observed], ['DRAFT', 'I think so. Source deleted', 'UNCHECKED', 'NO_DATA', null]);
+      assert.match(after, /Remember: Source deleted/);
+    });
+    it('cleans answers whose document went before this rule, once', async () => {
+      const { q2 } = await saved();
+      // As the product left them: citations emptied, sentences kept.
+      const [m] = await db.message.findMany({ where: { conversation: { userId: mira.id }, role: 'assistant' } }), c = m.content as Extract<MessageContent, { type: 'answer' }>;
+      const old = { ...c, citations: c.citations.map((x) => (x.type === 'passage' && x.filingId === q2.id ? { ...x, filingId: 'deleted', filingTitle: 'Deleted document', page: null, section: null, quote: 'Source deleted' } : x)) };
+      await db.message.update({ where: { id: m.id }, data: { content: old } });
+      await db.aiRun.updateMany({ where: { userId: mira.id }, data: { output: { message: old }, evidence: { facts: [], passages: [{ id: 'p6', deleted: true }] } } });
+      await removeLeftovers();
+      const after = JSON.stringify([await answers(mira), await db.aiRun.findMany({ where: { userId: mira.id } })]);
+      for (const w of [/dearer/i, /copper/i, /both calls/]) assert.doesNotMatch(after, w);
+      assert.equal(await removeLeftovers(), 0);
+    });
+    it('also reaches an answer that is still being written', async () => {
+      const d = await read(mira, 'q2.pdf');
+      await call((await import('@/app/api/privacy/consents/route')).POST, mira.browser.request('/x', 'POST', { purpose: 'AI_PROCESSING', granted: true }));
+      const mock = mockRuntime([own('p3', ['p3'])]), run = mock.runtime.run.bind(mock.runtime);
+      let shown: unknown = null;
+      const runtime = { ...mock.runtime, run: async (...a: Parameters<typeof run>) => { const r = await run(...a); await filingService.deleteUpload(mira.id, d.id); return r; } } as typeof mock.runtime;
+      await createAiService({ deps: () => ({ ...defaultDeps(), runtime, adviceCheck: false }), configured: () => true }).ask({ userId: mira.id, signal: new AbortController().signal, request: { question: 'What did they say about margins?', depth: 'quick', instrumentIds: [], includePortfolio: false, documentIds: [d.id], idempotencyKey: crypto.randomUUID() }, emit: (e) => { if (e.type === 'done') shown = e.message; } });
+      const after = `${await everything(mira)}${JSON.stringify(shown)}`;
+      for (const w of [/dearer/i, /copper/i]) assert.doesNotMatch(after, w);
+      assert.match(JSON.stringify(shown), /Source deleted/);
+    });
+  });
+
   it('leaves nothing of the document in saved answers once it is deleted', async () => {
     const d = await read(asha, 'q2.pdf');
     await ask(asha, 'What did they say about margins?', [d.id], [{ json: { headline: 'Ravi Menon said "The fall came from higher copper prices."', headlineCitationIds: ['p3'], sections: [{ title: 'What the filings say', blocks: [{ text: 'Ravi Menon said "We expect the operating margin to be in the range of 14% to 15% for the full year."', citationIds: ['p3'] }] }], gaps: [], followUps: [] } }]);

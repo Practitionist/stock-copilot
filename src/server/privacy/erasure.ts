@@ -128,8 +128,11 @@ export async function purgeExpiredRecords(now = new Date()) {
     await db.payment.deleteMany({ where: { userId: null, createdAt: before('FINANCIAL') } }),
     await db.auditLog.deleteMany({ where: { createdAt: before('STAFF_AUDIT') } }),
   ];
+  // Answers whose document was deleted when only its quotes were taken out.
+  const { removeLeftovers } = await import('./deleted-source');
+  const leftovers = await removeLeftovers();
   // Last, so a file store that does not answer fails the job but does not keep the records.
   const { purgeAbandonedUploads } = await import('@/server/filings');
   const uploads = await purgeAbandonedUploads(now);
-  return { runs: runs.count, consents: consents.count, requests: requests.count, payments: payments.count, audit: audit.count, uploads };
+  return { runs: runs.count, consents: consents.count, requests: requests.count, payments: payments.count, audit: audit.count, leftovers, uploads };
 }

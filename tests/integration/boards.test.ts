@@ -272,7 +272,7 @@ describe('quotes and notes', () => {
     await filingService.deleteUpload(p.id, filing.id);
     const everything = JSON.stringify([await db.boardVersion.findMany({ where: { boardId: saved.id } }), await resolveBoard((await loadBoard(p.id, { id: saved.id }))!, p.id)]);
     for (const trace of ['Pune', 'Secret memo', filing.id]) assert.ok(!everything.includes(trace), trace);
-    assert.equal(data(asBoard(await get(p, saved.id)), 'note').text, 'The memo says "Source deleted"');
+    assert.equal(data(asBoard(await get(p, saved.id)), 'note').text, 'Source deleted');
   });
   it('keeps a note of ours when it is only renamed, and makes it theirs when the words change', async () => {
     const p = await signUp('board');

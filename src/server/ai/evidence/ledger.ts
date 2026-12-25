@@ -155,14 +155,14 @@ export class EvidenceLedger implements EvidenceIndex {
   toAudit(): AuditEvidence {
     return {
       facts: [...this.facts.values()].map((f) => ({ id: f.id, label: f.label, value: f.value, unit: f.unit, asOf: f.asOf, source: f.source, formulaVersion: f.formulaVersion, metricKeys: f.metricKeys, derived: f.derived, periodEnd: f.periodEnd, periodType: f.periodType, company: f.company })),
-      passages: [...this.passages.values()].map((p) => ({ id: p.id, chunkId: p.passage.chunkId, filingId: p.passage.filing.id, instrumentId: p.passage.instrumentId })),
+      passages: [...this.passages.values()].map((p) => ({ id: p.id, chunkId: p.passage.chunkId, filingId: p.passage.filing.id, instrumentId: p.passage.instrumentId, ...(p.passage.filing.isUpload ? { own: true as const } : {}) })),
       injectionsRemoved: this.injectionsRemoved, ...(this.changes.size ? { changes: [...this.changes] } : {}),
     };
   }
 }
 export interface AuditEvidence {
   facts: ({ id: string; label: string; value: number | null; unit: string; asOf: string; source: string; formulaVersion: string | null } & Pick<Fact, 'metricKeys' | 'derived' | 'periodEnd' | 'periodType' | 'company'>)[];
-  passages: { id: string; chunkId: string; filingId: string; instrumentId: string | null }[];
+  passages: { id: string; chunkId: string; filingId: string; instrumentId: string | null; /** The person's own document. */ own?: true }[];
   injectionsRemoved: number;
   /** Pairs of facts whose change our code worked out. */ changes?: string[];
 }

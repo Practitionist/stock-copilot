@@ -109,7 +109,7 @@ Each filter becomes a condition on `metric_values` for one key with `is_latest =
 | `listFilings(instrumentId, viewerId)` | Shared filings plus the viewer's own uploads |
 | `getChunks(filingId, viewerId)` | Same ownership rule |
 | `ingestUpload({ userId, instrumentId, title, bytes })` | Checks, stores and queues |
-| `deleteUpload(userId, filingId)` | Removes file, chunks and vectors |
+| `deleteUpload(userId, filingId)` | Removes file, chunks, vectors, and everything saved that rests on it |
 
 ### Ingesting a document
 
@@ -290,6 +290,8 @@ The database also refuses a `remaining` below zero. That is a second lock on the
 3. Do outside systems first: stop subscriptions at Razorpay, then delete files from storage. If either fails, stop. The user still has an account to try again from, and nobody is charged after leaving.
 4. In one transaction: strip the records we must keep, delete old-table rows, then delete the user, which cascades.
 5. Store the report: what was deleted, what was kept, until when and why.
+
+**Deleting one document** (`deleted-source.ts`, `redact.ts`) happens in one transaction. Every sentence, headline, title, note and check that cites it goes, in whatever words and also when it cites another source as well. So do suggested questions, notes about what is missing, and what is said without a source in an answer whose run read the document. The record of the run is cleaned too. Copies of those sentences in a thesis, a note or a shared board are found by their words. A person's own questions stay. An answer that is still being written is checked before it is saved. Answers from before this rule are cleaned by the nightly job.
 
 `purgeExpiredRecords()` runs nightly and deletes kept records once their period ends.
 

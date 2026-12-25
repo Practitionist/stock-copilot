@@ -8,7 +8,7 @@ import { AppError } from '@/server/lib/errors';
 import { spendPart, spendTransfer } from '@/server/lib/rate-limit';
 import { searchInstruments } from '@/server/market/instruments';
 import { bare } from '@/server/market/search-rank';
-import { removeSourceQuotes } from '@/server/privacy/deleted-source';
+import { removeSource } from '@/server/privacy/deleted-source';
 import { cleanText } from './html';
 import { toFilingSummary } from './list';
 import { pdfToChunks } from './pdf';
@@ -80,8 +80,8 @@ export async function deleteUpload(userId: string, filingId: string): Promise<vo
   // The file of a link may be on its way into storage at this moment, to check figures against. It goes too.
   const onItsWay = !filing.storageKey && filing.sourceUrl && uploadMode().available ? `uploads/${userId}/${filing.contentHash}.pdf` : null;
   await db.$transaction(async (tx) => {
-    // Saved answers and thesis checks may quote it. The quotes go with the document.
-    await removeSourceQuotes(tx, userId, filing);
+    // Saved answers and thesis checks may quote it. Whatever rests on it goes with the document.
+    await removeSource(tx, userId, filing);
     await tx.filing.deleteMany({ where: { id: filingId, ownerUserId: userId } });
   }, { timeout: 60_000 });
   if (onItsWay) await documentStorage().delete(onItsWay);

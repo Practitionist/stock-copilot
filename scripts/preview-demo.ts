@@ -13,6 +13,7 @@ import { DEMO_ACCOUNTS } from '@/server/auth/demo';
 import { db } from '@/server/db';
 import { eraseUnasked } from '@/server/privacy';
 import { signedHeaders } from '@/server/filings/s3-sign';
+import { removeLeftovers } from '@/server/privacy/deleted-source';
 
 /** Amazon makes a bucket in its oldest region unless told otherwise, and refuses to be told that one. Other stores have no regions to name. */
 const placeOf = (endpoint: string, region: string) => (/\.amazonaws\.com(?:\.cn)?$/.test(new URL(endpoint).hostname) && region !== 'us-east-1' ? `<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>${region}</LocationConstraint></CreateBucketConfiguration>` : '');
@@ -76,6 +77,8 @@ export async function retireAccounts() {
 async function main() {
   if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'preview') throw new Error('This script only runs in a Vercel preview build.');
   await makeBucket();
+  // A test site has no nightly job, so what an older version left of deleted documents goes here.
+  console.log(`Deleted documents: ${await removeLeftovers()} saved records cleaned.`);
   const password = process.env.DEMO_PASSWORD?.trim();
   await (password ? makeAccounts(password) : retireAccounts());
 }

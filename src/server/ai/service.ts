@@ -38,6 +38,8 @@ import { markApproved, newPlanMessage, openPlan, planRunKey, type ApprovedPlan }
 import { isOpenStatus, watchRun, writeRun, type RunRef } from './ownership';
 import { closeRun, INTERRUPTED, refund, settleStopped, STOPPED, toRunView, withBoardNote } from './runs';
 import { StepRecorder } from './steps';
+import { reportsBehind } from '@/server/reports/source';
+import { stillThere } from '@/server/privacy/deleted-source';
 import type { AiDeps } from './types';
 
 type AskInput = Parameters<AiService['ask']>[0];
@@ -119,12 +121,18 @@ function manyAsked({ companies, focus }: Asked, question: string, board: BoardDe
 const withAsked = (o: CopilotOutcome, { notes }: Asked): CopilotOutcome => (notes.length ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] } } : o);
 const lacking = ({ companies }: Asked) => { const none = companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return none.length ? { uncovered: none } : {}; };
 
-/** Saves the answer and closes the run together. False when it was cancelled, or its user erased the account, in the meantime. */
-async function complete(ref: RunRef, conversationId: string, message: MessageContent, data: Prisma.AiRunUpdateManyMutationInput): Promise<boolean> {
+/** The person's documents an answer was written with, also those it does not cite. */
+const documentsBehind = ({ evidence, citations }: CopilotOutcome, asked: readonly { id: string }[]) => [...new Set([...asked.map((d) => d.id), ...evidence.passages.flatMap((p) => (p.own ? [p.filingId] : [])), ...citations.flatMap((c) => (c.type === 'passage' && c.provenance.licence === 'USER' ? [c.filingId] : [])), ...evidence.facts.flatMap((f) => reportsBehind(f.source))])];
+
+/** Saves the answer and closes the run together. Gives what was saved: a document deleted meanwhile is no longer in it. False when the run was cancelled, or its user erased the account. */
+async function complete(ref: RunRef, conversationId: string, written: MessageContent, given: Prisma.AiRunUpdateManyMutationInput, used: readonly string[] = []): Promise<MessageContent | false> {
   return db.$transaction(async (tx) => {
+    // First, in the same order as a deletion takes them, so that neither waits for the other for ever.
+    const { message, run } = await stillThere(tx, { message: written, run: { input: null, evidence: given.evidence, output: given.output, validation: given.validation } }, used);
+    const data = { ...given, ...(used.length ? { evidence: asJson(run.evidence), output: asJson(run.output), validation: asJson(run.validation) } : {}) };
     if (!(await writeRun(ref, { ...data, finishedAt: new Date() }, { onlyOpen: true, tx }))) return false;
     if (await tx.conversation.count({ where: { id: conversationId } })) await tx.message.create({ data: { conversationId, role: 'assistant', runId: ref.id, content: asJson(message) } });
-    return true;
+    return message;
   });
 }
 
@@ -345,12 +353,12 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),
-      });
+      }, documentsBehind(outcome, documents));
       if (saved && !charged && !blocked) await refund(runId, outcome.validation.outcome.toLowerCase());
       // Stopped while the answer was being saved.
       const stopped = saved ? null : await settleStopped(ref);
       log.info('ai.run', { runId, depth: request.depth, outcome: outcome.outcome, charged, ms: Date.now() - started, costMicroUsd: outcome.usage.costMicroUsd, issues: outcome.validation.issues.length });
-      send({ type: 'done', runId, message: stopped ?? message });
+      send({ type: 'done', runId, message: stopped ?? (saved || message) });
     } catch (error) {
       await steps.flush().catch(() => undefined);
       const known = error instanceof AppError ? error : null;

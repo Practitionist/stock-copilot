@@ -131,6 +131,7 @@ test('two pasted links are enough: what was said is set against what followed', 
   await expect(chat.getByRole('heading', { name: 'Operating margin, period to 31 March 2027: below the range' })).toBeVisible();
   await expect(chat.getByText(/Said: above 15%\. Reported: 14\.4%\./)).toBeVisible();
   await expect(chat.getByText(/without AI/)).toBeVisible();
+  const answered = page.url();
 
   await page.goto('/documents', { waitUntil: 'networkidle' });
   await page.getByRole('main').getByRole('link', { name: 'Example Pumps call transcript, period to 30 June 2026', exact: true }).click();
@@ -142,6 +143,18 @@ test('two pasted links are enough: what was said is set against what followed', 
   await expect(row.getByRole('link', { name: /^page 2 of / })).toHaveCount(2);
   await accessible(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  // With one of them gone, nothing that rested on it is left in the saved answer.
+  await page.goto('/documents', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^Delete Example Pumps call transcript, period to 31 March 2027/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('everything that rests on it goes too');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto(answered, { waitUntil: 'networkidle' });
+  await expect(chat.getByText('A document used for this answer was deleted. Everything that rested on it has been removed.')).toBeVisible();
+  await expect(chat.getByText('Source deleted').first()).toBeVisible();
+  await expect(chat.getByText(/below the range|14\.4%/)).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('deleted.png') });
 });
 
 test('an upload from the chat goes with the question at once', async ({ page }) => {

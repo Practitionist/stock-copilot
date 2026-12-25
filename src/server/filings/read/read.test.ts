@@ -50,9 +50,10 @@ describe('who speaks', () => {
 describe('text made to be slow', () => {
   it('is read in good time, whatever is on the lines', () => {
     const lines = ['Aa '.repeat(4000), `${'a'.repeat(9000)}:`, 'A'.repeat(9000), 'Mr. '.repeat(3000), '9 '.repeat(5000), 'the and of '.repeat(1500), 'quarter ended '.repeat(900), 'Moderator:', 'from the line of '.repeat(700), '•'.repeat(5000)];
-    const start = Date.now(), { details, chunks } = readDocument(Array.from({ length: 60 }, (_, i) => ({ page: i + 1, lines })), TODAY);
+    const start = process.cpuUsage(), { details, chunks } = readDocument(Array.from({ length: 60 }, (_, i) => ({ page: i + 1, lines })), TODAY);
     openingOf(details.type, chunks);
-    assert.ok(Date.now() - start < 8000, `${Date.now() - start} ms`);
+    const { user, system } = process.cpuUsage(start), ms = Math.round((user + system) / 1000);
+    assert.ok(ms < 8000, `${ms} ms of work`);
   });
 });
 
