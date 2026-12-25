@@ -15,13 +15,9 @@ export function sendDocument(u: Upload, config: UploadConfig, onPhase: OnPhase, 
 
 async function viaStorage({ file, title, instrumentId }: Upload, config: UploadConfig, onPhase: OnPhase, signal: AbortSignal): Promise<string> {
   const pathname = `${config.pathPrefix}${crypto.randomUUID()}.pdf`;
-  const { url } = await request<{ url: string }>('/api/documents/upload-token', { body: { pathname }, signal });
-  const { status, body } = await send('PUT', url, file, onPhase, signal);
-  if (status >= 300) {
-    // The store puts its own code in the body, under status 400.
-    const tooBig = status === 413 || (body as { statusCode?: string } | null)?.statusCode === '413';
-    throw new RequestError('UPLOAD', tooBig ? tooLarge(config) : 'The file could not be stored. Please try again.', status);
-  }
+  const { url } = await request<{ url: string }>('/api/documents/upload-token', { body: { pathname, size: file.size }, signal });
+  const { status } = await send('PUT', url, file, onPhase, signal);
+  if (status >= 300) throw new RequestError('UPLOAD', 'The file could not be stored. Please try again.', status);
   onPhase({ name: 'reading' });
   // The file is already stored, and asking twice makes only one document, so a passing failure is worth another try.
   for (let attempt = 0; ; attempt += 1) {
@@ -52,7 +48,7 @@ function send(method: string, url: string, content: File | FormData, onPhase: On
     const xhr = new XMLHttpRequest();
     xhr.open(method, url);
     xhr.responseType = 'json';
-    // Storage takes the type from here, and the name of the file does not always give one.
+    // The upload link is signed for exactly this type. The browser adds the size, which is signed too.
     if (content instanceof File) xhr.setRequestHeader('content-type', 'application/pdf');
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onPhase({ name: 'sending', percent: Math.round((100 * e.loaded) / e.total) }); };
     xhr.upload.onload = () => onPhase({ name: 'reading' });

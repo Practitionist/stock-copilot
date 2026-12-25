@@ -9,8 +9,11 @@ const holder = globalThis as unknown as { __db?: PrismaClient };
 /**
  * In production this goes through a shared pooler that may give every statement outside a transaction another connection.
  * So nothing may rely on a session: use SET LOCAL and pg_advisory_xact_lock, inside a transaction.
- * Five connections: enough for a page's reads side by side, and forty running copies fit in the free plan's 200.
- * Opening one takes several trips, and the default lets it go after ten idle seconds.
+ * Five connections: enough for a page's reads side by side, and small beside what the free plans take (Neon's pooler
+ * 10,000, with about 100 working at once; Supabase's 200).
+ * Opening one takes several trips, and the default lets it go after ten idle seconds. A minute is still well under the five
+ * after which Neon's free database sleeps and cuts what is open, so a copy that wakes with it never uses a dead connection.
+ * Waking takes Neon a moment: up to 15 seconds is a slow page, longer is an error.
  */
 const create = () => new PrismaClient({ adapter: new PrismaPg({ ...connectionSettings(env().DATABASE_URL), max: 5, idleTimeoutMillis: 60_000, connectionTimeoutMillis: 15_000 }) });
 

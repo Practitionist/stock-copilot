@@ -1,6 +1,6 @@
 # ADR-0001: Host on Vercel, with Workflow and Schedules for jobs
 
-- **Status:** Accepted
+- **Status:** Accepted. Where data is kept is replaced by [ADR-0009](ADR-0009-neon-now-supabase-before-customers.md)
 - **Date:** 2026-12-24. Changed 2026-12-25: the database and files moved from Neon and Vercel Blob to Supabase, which has a Mumbai region
 
 ## Context

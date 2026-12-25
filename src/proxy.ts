@@ -18,7 +18,7 @@ export function proxy(request: NextRequest) {
   }
   const nonce = btoa(crypto.randomUUID());
   const policy = contentSecurityPolicy({
-    nonce, development: process.env.NODE_ENV === 'development', sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN, storageUrl: process.env.SUPABASE_URL,
+    nonce, development: process.env.NODE_ENV === 'development', sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN, storageUrl: process.env.STORAGE_ENDPOINT,
     https: (request.headers.get('x-forwarded-proto') ?? request.nextUrl.protocol).startsWith('https'),
   });
   const headers = new Headers(request.headers);

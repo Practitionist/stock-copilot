@@ -8,7 +8,7 @@ import { withServer } from './server.support';
  * starts the same build once more in development mode, which keeps them on this machine.
  */
 const test = base.extend<object, { site: string }>({
-  site: [async ({}, provide) => withServer({ NODE_ENV: 'development', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '' }, provide), { scope: 'worker', timeout: 60_000 }],
+  site: [async ({}, provide) => withServer({ NODE_ENV: 'development', STORAGE_ENDPOINT: '', STORAGE_REGION: '', STORAGE_BUCKET: '', STORAGE_ACCESS_KEY_ID: '', STORAGE_SECRET_ACCESS_KEY: '' }, provide), { scope: 'worker', timeout: 60_000 }],
   baseURL: async ({ site }, provide) => provide(site),
 });
 test.describe.configure({ mode: 'serial', timeout: 120_000 });

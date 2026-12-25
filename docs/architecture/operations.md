@@ -2,7 +2,7 @@
 
 ## Hosting
 
-The app runs on **Vercel**, in Mumbai (`bom1`), with Postgres and uploaded files on **Supabase**, also in Mumbai (`ap-south-1`). Settings are in `vercel.json`.
+The app runs on **Vercel**, in Singapore (`sin1`), with Postgres and uploaded files on **Neon**, also in Singapore. Settings are in `vercel.json`. Both [move to Mumbai](#move-to-supabase) before real customers join.
 
 **A merge to `main` deploys to production.** Treat merges as releases.
 
@@ -10,7 +10,7 @@ The app runs on **Vercel**, in Mumbai (`bom1`), with Postgres and uploaded files
 
 | | Local | Preview | Production |
 | --- | --- | --- | --- |
-| Database | Local Postgres | A Supabase project for tests | A Supabase project of its own |
+| Database and files | Local Postgres, `.data` | A Neon project for tests | A project of its own |
 | Licences shown | Not `TEST` | Set `NODE_ENV=production`, so only public, commercial and own uploads | Same |
 | Payments | Razorpay test keys, or off | Test keys, or off | Off until the regulatory switch is set |
 | AI | Off, or a key with a small budget | Small budget | Real budget |
@@ -25,21 +25,24 @@ Variables are listed in [the setup guide](../setup/better-auth-and-resend.md#env
 3. Add columns and tables first. Remove old ones in a later release.
 4. CI migrates an empty Postgres and runs integration tests.
 5. Rehearse anything risky on a copy of production.
-6. In production, take a backup, then run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` with the session address, **before** deploying the code that needs it.
+6. In production, take a backup, then run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` with the address for table changes, **before** deploying the code that needs it.
 
 `prisma.config.ts` refuses a remote database without that flag. This protects production from a stray shell variable.
 
-**Which address.** Supabase has three. The app uses the transaction pooler (port 6543), table changes use the session pooler (port 5432). The direct address works only over IPv6 on the free plan, so it is replaced by the session pooler, or refused.
+**Which address.** The app uses a pooled address, table changes never do.
 
-**Public access.** Supabase puts a web API in front of the database. We do not use it, and migration `0011` closes every table to it. Switch the Data API off in the project's settings as well.
+- **Neon:** the pooled address has `-pooler` in its name. Table changes use the same address without it, even if only the pooled one is set.
+- **Supabase:** the app uses the transaction pooler (port 6543), table changes the session pooler (port 5432). The direct address works only over IPv6 on the free plan, so it is replaced by the session pooler, or refused.
 
-**Certificates.** `src/lib/supabase-ca.ts` holds Supabase's two public root certificates. The app and the migrations accept no others. If Supabase announces a new one, add it there first.
+**Public access.** Supabase puts a web API in front of the database. We do not use it, and migration `0011` closes every table to it. On Neon, leave the Data API off.
+
+**Certificates** are always checked. Neon's come from a public authority. For Supabase the app accepts only its two root certificates, in `src/lib/supabase-ca.ts`. If Supabase announces a new one, add it there first.
 
 ## First production deploy
 
-1. Create the Vercel project from the repository and a Supabase database in Mumbai, through Vercel's Storage tab. The region cannot be changed later. Set the variables in [the setup guide](../setup/better-auth-and-resend.md#environment-variables), with different values for Preview and Production.
+1. Create the Vercel project from the repository and a Neon database in Singapore, through Vercel's Storage tab, with Neon's Auth and Realtime off. The region cannot be changed later. Set up [file storage](../setup/better-auth-and-resend.md#file-storage) and the variables in [the setup guide](../setup/better-auth-and-resend.md#environment-variables), with different values for Preview and Production.
 2. **Give Preview its own database.** A preview build changes the database it is given.
-3. From your own machine, run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` against production's session address, then `npm run db:seed -- --catalogue <file>` with the real plans.
+3. From your own machine, run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` against production's address for table changes, then `npm run db:seed -- --catalogue <file>` with the real plans.
 4. Deploy, and check `/api/health`.
 
 ## Jobs
@@ -137,7 +140,70 @@ Events are stored before they are processed. Look for rows with no `processedAt`
 
 ## Backups
 
-Supabase's free plan makes no backups, and pauses a project after a quiet week. Before real customers, choose a plan that does, or run `pg_dump` on a schedule. Its database backups do not include uploaded files, so those need a second copy. Rehearse a restore twice a year.
+Neon's free plan can take the database back at most 6 hours, and cannot bring back a deleted file. Supabase's free plan makes no backups and pauses a project after a quiet week. Before real customers, choose a plan that makes them, or run `pg_dump` on a schedule. Database backups do not include uploaded files, so those need a second copy. Rehearse a restore twice a year.
+
+## Neon's free plan
+
+| Limit | What happens at the limit |
+| --- | --- |
+| 1 GB of database | Saving fails |
+| 5 GB of files | Neon does not say. Expect uploads to fail |
+| 5 GB sent out a month, by the database and the files together | **The database stops until the next month**, and the site with it |
+| About 400 hours awake a month, at the smallest size | Neon does not say. Expect the database to stop until the next month |
+| Sleeps after 5 idle minutes | The next visitor waits while it wakes, usually under a second. The app waits up to 15 seconds |
+
+What uses up the 5 GB, measured on test data in December 2026:
+
+- **A company's figures: about 0.7 MB.** Its page keeps them for 10 minutes for everyone. Comparing companies, and choosing a company in a question, read them each time.
+- **An answer: about 20 KB,** plus 0.7 MB when a company is chosen.
+- **A report: its own size about three times:** once to check it, once to read its figures, once to show it beside them. Uploading itself does not count.
+
+So 5 GB is roughly 7,000 loads of company figures, or 80 reports of 20 MB. Jobs in production also count, and one runs every 15 minutes, which keeps the database awake for a third of the day. Watch the usage page in Neon.
+
+## Move to Supabase
+
+Do this **before real customers join**. It needs no new code. You need `psql`, `pg_dump` and `pg_restore` at least as new as Neon's Postgres (18 today; a newer tool may read an older server, not the reverse), and [rclone](https://rclone.org).
+
+**1. Prepare Supabase.** Create a project in **Mumbai** (`ap-south-1`) and switch its **Data API off**. In Storage, create a **private** bucket `reports` that takes only `application/pdf`, up to 20 MB. In Storage → S3, switch the S3 connection on and create an access key.
+
+**2. Put both addresses in one terminal,** in this repository. For Neon the address without `-pooler`, for Supabase the **Session pooler** (port 5432), each ending in `?sslmode=verify-full`. The extra settings check each server's certificate.
+
+```bash
+node -e "import('./src/lib/supabase-ca.ts').then((m) => process.stdout.write(m.SUPABASE_CA.join('')))" > /tmp/supabase.crt
+export NEON='<address>&sslrootcert=system'
+export SUPABASE='<address>&sslrootcert=/tmp/supabase.crt'
+```
+
+**3. Copy the database,** when nobody is using the site. The second command closes the new database to the public web roles before any data arrives. It prints many "no privileges could be revoked" warnings, which are normal.
+
+```bash
+psql "$SUPABASE" -c 'CREATE EXTENSION IF NOT EXISTS vector SCHEMA public' -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public'
+psql "$SUPABASE" -v ON_ERROR_STOP=1 -q -f prisma/migrations/0011_close_public_access/migration.sql
+pg_dump "$NEON" --format=custom --schema=public --no-owner --no-privileges --file=/tmp/copy.dump
+pg_restore --dbname="$SUPABASE" --schema=public --no-owner --no-privileges --single-transaction /tmp/copy.dump
+```
+
+**4. Check it.** The first command must print nothing. The second must print 0. The third must say the schema is up to date.
+
+```bash
+COUNT="SELECT relname, (xpath('//n/text()', query_to_xml(format('SELECT count(*) AS n FROM public.%I', relname), false, true, '')))[1] AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY relname COLLATE \"C\""
+diff <(psql "$NEON" -Atc "$COUNT") <(psql "$SUPABASE" -Atc "$COUNT")
+psql "$SUPABASE" -Atc "SELECT count(*) FROM pg_class c, unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND (NOT c.relrowsecurity OR has_table_privilege(r, c.oid, 'SELECT, INSERT, UPDATE, DELETE'))"
+DATABASE_URL_UNPOOLED="$SUPABASE" ALLOW_REMOTE_MIGRATION=true npx prisma migrate status
+```
+
+**5. Copy the files.** Run `rclone config` twice to add `neon` and `supabase`, both of type S3, with the values of the `STORAGE_` settings. Then:
+
+```bash
+rclone copy neon:reports supabase:reports
+rclone check neon:reports supabase:reports
+```
+
+**6. Switch.** In Vercel, disconnect the Neon database, so that none of its addresses stay behind. Set `DATABASE_URL` (transaction pooler, port 6543), `DATABASE_URL_UNPOOLED` (session pooler, port 5432) and the five [`STORAGE_` settings](../setup/better-auth-and-resend.md#file-storage). Keep `BETTER_AUTH_SECRET`, so people stay signed in. In the repository, change the region in `vercel.json` to `bom1` (a test names it too), Neon to Supabase in Mumbai on the privacy page and in `src/server/privacy/overview.ts`, and `NOTICE_VERSION`. Deploy.
+
+**7. Check the site.** `/api/health` says `ok`. Sign in with an account from before the move, open an old board, download an old report, upload a new one and delete it. Run the first check in step 4 again: a count that grew on Neon means someone saved something during the move.
+
+**To go back,** put the old settings and region back and deploy. Neon is unchanged, but anything saved on Supabase since then is missing from it. Keep Neon for two weeks, then delete the project. Delete `/tmp/copy.dump` at once: it holds everyone's data.
 
 ## Previews
 

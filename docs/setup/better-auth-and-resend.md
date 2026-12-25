@@ -34,8 +34,8 @@ All of them are read and validated in `src/server/env.ts`. Blank means unset. Se
 
 | Variable | Notes |
 | --- | --- |
-| `DATABASE_URL` | The app's database. On Vercel leave it unset: the Supabase integration sets `POSTGRES_PRISMA_URL` and `POSTGRES_URL`, and the app reads those. If set, it wins |
-| `DATABASE_URL_UNPOOLED` | For migrations, when it differs. On Vercel `POSTGRES_URL_NON_POOLING` is read instead |
+| `DATABASE_URL` | The app's database. On Vercel the Neon integration sets it. The Supabase one sets `POSTGRES_PRISMA_URL` and `POSTGRES_URL` instead, which are read when this is unset |
+| `DATABASE_URL_UNPOOLED` | For migrations, when it differs. The Neon integration sets it. With Supabase, `POSTGRES_URL_NON_POOLING` is read instead |
 | `BETTER_AUTH_SECRET` | At least 32 characters. Different per environment. Changing it signs everyone out |
 | `NEXT_PUBLIC_APP_URL` | The site's own address. Locally it defaults to `http://localhost:3000`. On Vercel it can stay unset: production uses the project's production address, and a preview always uses its own |
 
@@ -76,7 +76,7 @@ Change a model only after running the evals.
 | `INSTRUMENT_LIST_SOURCE` | Optional. A private company list, as a file path or an https address. See [market-data.md](../architecture/market-data.md#the-company-list) |
 | `PLAN_CATALOGUE_PATH` | Optional, for `npm run db:seed` only. A file with the real plans and prices, kept outside the repository |
 | `INDIA_VENDOR_BASE_URL`, `INDIA_VENDOR_API_KEY`, `INDIA_VENDOR_LICENCE_REF` | All three, or the vendor stays off. The last is the reference of the signed contract |
-| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Uploaded files. Set by the Supabase integration. Locally leave them unset: files stay in `.data`. The secret key opens every file, so it never goes to a browser |
+| `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Uploaded files, in a private bucket of any store that speaks S3. All five or none: with only some, the app does not start. Set by hand: see [File storage](#file-storage). Locally leave them unset: files stay in `.data`. The secret key opens every file, so it never goes to a browser |
 | `CRON_SECRET` | At least 16 characters. Vercel sends it with each scheduled call |
 
 ### Monitoring and regulation
@@ -90,6 +90,22 @@ Change a model only after running the evals.
 ### Tests and tools
 
 `TEST_DATABASE_URL` for integration tests, `SHADOW_DATABASE_URL` if Prisma needs one, and `ALLOW_REMOTE_MIGRATION` for one deliberate production migration. Vercel sets the `VERCEL_*` variables itself; keep "Automatically expose System Environment Variables" on.
+
+## File storage
+
+Neon, from Vercel: **Storage → the database → Open in Neon**.
+
+1. On the **Object storage** page, create a bucket called `reports` and choose **Private**. This cannot be changed later.
+2. In **Settings → Credentials → Create credential**, tick `storage:read` and `storage:write`. Copy the secret now.
+3. In **Connect → Storage → Parameters only**, copy the endpoint and region.
+4. In Vercel, under **Settings → Environment Variables**, add the five `STORAGE_` settings by hand, then redeploy. Neon's own names (`AWS_...`) are not read.
+
+| Setting | Neon | Supabase | Cloudflare R2 |
+| --- | --- | --- | --- |
+| `STORAGE_ENDPOINT` | `AWS_ENDPOINT_URL_S3` | `https://<project>.storage.supabase.co/storage/v1/s3` | `https://<account>.r2.cloudflarestorage.com` |
+| `STORAGE_REGION` | `ap-southeast-1` | `ap-south-1` | `auto` |
+
+Before each upload the app makes sure the bucket accepts browsers from this site only. Supabase has no such rule and needs none.
 
 ## Google sign-in
 

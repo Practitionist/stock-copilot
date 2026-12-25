@@ -38,8 +38,8 @@ describe('the build on Vercel', () => {
     assert.ok(buildSteps(PREVIEW).flat().includes('scripts/preview-database.mjs'));
     for (const VERCEL_ENV of ['production', 'development', 'staging', undefined]) assert.deepEqual(buildSteps({ ...PREVIEW, VERCEL_ENV }), [['npm', 'run', 'build']]);
   });
-  it('runs in Mumbai, next to the database, with no job more often than the free plan allows', () => {
-    assert.deepEqual(config.regions, ['bom1']);
+  it('runs in Singapore, next to the database, with no job more often than the free plan allows', () => {
+    assert.deepEqual(config.regions, ['sin1']);
     for (const [name, { schedule, path }] of Object.entries(config.schedules)) {
       assert.equal(path, `/api/cron/${name}`);
       const minute = schedule.split(' ')[0];

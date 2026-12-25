@@ -125,7 +125,7 @@ States are drawn in [state-machines.md](../diagrams/state-machines.md#document-i
 
 **Uploads** (`uploads.ts`). PDF only, up to 20 MB and 600 pages, 100 documents per user. The file is read during the request. If it cannot be read, the user is told and nothing is stored. The same file from the same user is recognised by its hash.
 
-In production the browser sends the file straight to a private Supabase bucket. Our server gives it a link for one PDF at one address, which ends after two hours. While a file waits at that address the link takes no other. Once the file is read the address is free again, so the link could send one more, which is never opened and is cleaned up. The server then reads the file itself and checks it again. `purgeExpired` deletes files that nobody finished within a day.
+In production the browser sends the file straight to a private bucket, in any store that speaks S3 (`storage.ts`). It first says how big the file is. Our server refuses more than 20 MB, then signs a link for one PDF of exactly that size at one address, which ends after 30 minutes. Until then the link could send the file again. That can only replace the person's own waiting file, and the nightly clean-up takes what is left. The server then reads the file itself, never more than 20 MB of it, and checks it again. `purgeExpired` deletes files that nobody finished within a day.
 
 **Vectors** are added later by the `embedPending` job, if an AI key exists. An upload is sent for embedding only if its owner has given `AI_PROCESSING` consent. Without vectors, word search still works.
 

@@ -14,7 +14,7 @@ const DATA = [
   ['Technical', 'Request logs, errors, usage counts, IP address for rate limits', 'To run, secure and fix the service'],
 ];
 const PROCESSORS = [
-  ['Vercel', 'Hosting'], ['Supabase', 'Database and file storage, in Mumbai, India'], ['Vercel AI Gateway and AI model providers (Anthropic, Google, OpenAI)', 'Writing answers and indexing text'],
+  ['Vercel', 'Hosting'], ['Neon', 'Database and file storage, in Singapore'], ['Vercel AI Gateway and AI model providers (Anthropic, Google, OpenAI)', 'Writing answers and indexing text'],
   ['Sentry', 'Error monitoring'], ['Langfuse', 'AI quality monitoring: identifiers and measures, not your questions or holdings'],
   ['Razorpay', 'Payments'], ['Resend', 'Email, once email is switched on'], ['Google', 'Sign-in, if you choose it'],
 ];
@@ -38,7 +38,7 @@ export default function PrivacyPage() {
         <THead><Tr><Th>Processor</Th><Th>For</Th></Tr></THead>
         <TBody>{PROCESSORS.map(([who, what]) => <Tr key={who}><Th scope="row">{who}</Th><Td label="For">{what}</Td></Tr>)}</TBody>
       </Table>
-      <p>Some of the others process data outside India.</p>
+      <p>Your account, your research and the files you upload are stored in Singapore, outside India. Some of the other processors also handle data outside India.</p>
       <h2>How long we keep it</h2>
       <ul>
         <li>Your account content is kept until you delete it or your account.</li>

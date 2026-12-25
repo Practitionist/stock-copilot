@@ -4,7 +4,7 @@ Code under `src/` is the final word on what exists today.
 
 ## In one paragraph
 
-One Next.js app runs on Vercel. It talks to one Postgres database on Supabase, which also keeps uploaded files. Pages and route handlers call domain modules under `src/server`. A copilot module calls AI models through a gateway, gathers evidence with typed tools, and checks the draft before anyone sees it. Scheduled jobs bring in filings and statements, compute metrics and re-check theses. There are no other services to run.
+One Next.js app runs on Vercel. It talks to one Postgres database on Neon, which also keeps uploaded files. Pages and route handlers call domain modules under `src/server`. A copilot module calls AI models through a gateway, gathers evidence with typed tools, and checks the draft before anyone sees it. Scheduled jobs bring in filings and statements, compute metrics and re-check theses. There are no other services to run.
 
 ## Context
 
@@ -32,7 +32,7 @@ flowchart TB
     W["Next.js 16 app<br/>pages, route handlers"]
     J["Workflow and scheduled jobs"]
   end
-  subgraph Supabase["Supabase, Mumbai"]
+  subgraph Neon["Neon, Singapore"]
     P[("Postgres<br/>pgvector, full text, trigram")]
     B[("Storage<br/>uploaded documents")]
   end
@@ -127,7 +127,7 @@ The chain can be walked backwards. A number on screen leads to a `MetricValue`, 
 ## Deployment
 
 - **Hosting:** Vercel. See [ADR-0001](../adr/ADR-0001-vercel-hosting-and-durable-jobs.md).
-- **Region:** functions, database and files are in Mumbai (`bom1` and `ap-south-1`). Each query from a far region adds a round trip.
+- **Region:** functions, database and files are in Singapore (`sin1` and `ap-southeast-1`). Each query from a far region adds a round trip.
 - **Environments:** local, preview and production. A preview never uses the production database.
 - **Migrations** run before the app version that needs them. They add first and remove later.
 - **A merge to `main` deploys to production.** Treat merges as releases.
