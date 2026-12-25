@@ -1,6 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import type { Role, SessionUser } from '@/contracts';
+import { withoutDatabase } from '@/lib/database-url';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
 import { getAuth } from './auth';
@@ -10,7 +11,7 @@ export interface Identity { user: SessionUser; assignedRole: Role; needsTwoFacto
 
 /** The session plus the role the account was given, which differs from `user.role` until staff turn on two-factor. */
 export async function getIdentity(headers: Headers): Promise<Identity | null> {
-  if (!headers.get('cookie')) return null;
+  if (withoutDatabase() || !headers.get('cookie')) return null;
   const found = await getAuth().api.getSession({ headers }).catch((error: unknown) => {
     log.error('auth.session_lookup_failed', { message: error instanceof Error ? error.name : 'unknown' });
     throw new AppError('UNAVAILABLE', 'We could not check your sign-in just now. Please try again.');

@@ -41,6 +41,8 @@ test('an old sign-in changes nothing', async ({ context, page }) => {
   await context.addCookies([{ name: 'better-auth.session_token', value: 'old.value', url: test.info().project.use.baseURL! }]);
   expect((await page.goto('/ask'))?.status()).toBe(503);
   expect((await page.goto('/'))?.status()).toBe(200);
+  await expect(page.getByRole('link', { name: 'Open app' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
 });
 
 test('sending a form saves nothing and says so', async ({ request }) => {
