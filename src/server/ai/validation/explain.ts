@@ -24,13 +24,16 @@ export function withoutDenial(text: string, question: string, cited: readonly Fa
 
 const IN_BRACKETS = /^\s*\(([^()]{2,160})\)/, BETWEEN_COMMAS = /^,\s+((?:which\s+(?:is|means|shows|measures|compares)|meaning|that\s+is|or|i\.e\.|the|an?)\s+[^,.;:()]{3,130})(?:,|(?=[.:]))/i;
 const DEFINES = /^\s*(?:\([^()]*\)\s*)?(?:means?|measures?|compares?|tells?|describes?|shows?\s+(?:how|what)|(?:is|are)\s+(?:the\s+(?:share|part|money|cash|return|profit)|an?\s+(?:measure|ratio)|what|how|profit|loans|money|cash|debt)\b)/i;
+/** An explanation says what something is made of. "A year earlier" and "before one-off items" say which figure it is, and stay. */
+const EXPLAINS = /\b(?:share|part|portion|percentage|profits?|money|cash|returns?|ratio|measure|loans?|borrowings?|borrowed|sales|revenue|earnings|debts?|costs?|stock|goods|how|what|ebit|npa|compare[ds]?|left|earned|kept|yoy|assets|deposits|interest)\b/i;
+const WHICH_ONE = /^(?:(?:or|that\s+is|i\.e\.)\s+)?(?:(?:in|for|during|from|since|as\s+of|at)\s+)?(?:(?:the|an?|its|one|two|three|last|this|that|same|full)\s+)*(?:(?:financial|full|previous|prior|same|next)\s+)*(?:years?|quarters?|months?|period|half)\b|\b(?:earlier|previous(?:ly)?|prior|ago|year\s+before|before\s+that|restated|adjusted|reported|consolidated|standalone|excluding|including|except|up|down|higher|lower)\b|^(?:before|after|until|since|now|then|latest|newest|last|first)\b/i;
 /** Takes the model's explanations of a measure out: "(profit as a share of revenue)", ", the share of sales kept as profit," and "Net margin means ...". Nothing with a figure, a year or a company in it is an explanation. */
 export function withoutDefinitions(text: string, companiesIn: (t: string) => CompanySpot[]): string {
   const plain = (t: string) => !/\d/.test(t) && !yearsIn(t).length && !companiesIn(t).length;
   let out = text;
   for (const term of findTerms(text).reverse()) {
     const after = out.slice(term.end), m = IN_BRACKETS.exec(after) ?? BETWEEN_COMMAS.exec(after);
-    if (m && plain(m[1])) out = `${out.slice(0, term.end)}${out.slice(term.end + m[0].length)}`;
+    if (m && plain(m[1]) && EXPLAINS.test(m[1]) && !WHICH_ONE.test(m[1])) out = `${out.slice(0, term.end)}${out.slice(term.end + m[0].length)}`;
   }
   const kept = sentencesOf(out).filter((s) => { const [first] = findTerms(s); return !first || !plain(s) || !/^\s*(?:the\s+|a\s+)?$/i.test(s.slice(0, first.start)) || !DEFINES.test(s.slice(first.end)); });
   return kept.length === sentencesOf(out).length ? out : kept.map((s) => `${s}.`).join(' ');

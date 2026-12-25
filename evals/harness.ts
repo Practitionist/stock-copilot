@@ -94,7 +94,10 @@ export function loadCases(dir = new URL('./cases/', `file://${process.cwd()}/eva
 export function strictNumberMisses(o: Pick<CopilotOutcome, 'answer' | 'citations'>): string[] {
   const digits = (s: string) => (s.replace(/\bFY\s?'?(\d\d)(?!\d)/gi, 'FY20$1').replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []);
   const cited = new Map(o.citations.map((c) => [c.id, digits(c.type === 'fact' ? `${c.label} ${c.display}` : `${c.filingTitle} ${citedWords(c)}`)]));
-  return usesOf(o.answer).flatMap((u) => { const have = new Set(u.citationIds.flatMap((id) => cited.get(id) ?? [])); return digits(u.text).filter((d) => !have.has(d)).map((d) => `${d} in "${u.text}"`); });
+  // "By 1.05 percentage points" is the difference between two cited percentages, subtracted here once more.
+  const shares = new Map(o.citations.flatMap((c) => (c.type === 'fact' && /%$/.test(c.display) ? [[c.id, Number(c.display.slice(0, -1))] as const] : [])));
+  const moved = (ids: readonly string[], text: string) => { const v = ids.flatMap((id) => shares.get(id) ?? []); return [...text.matchAll(/([\d.]+) percentage points/g)].map((m) => m[1]).filter((d) => v.some((x) => v.some((y) => Math.abs(Math.abs(x - y) - Number(d)) < 1e-9))); };
+  return usesOf(o.answer).flatMap((u) => { const have = new Set([...u.citationIds.flatMap((id) => cited.get(id) ?? []), ...moved(u.citationIds, u.text)]); return digits(u.text).filter((d) => !have.has(d)).map((d) => `${d} in "${u.text}"`); });
 }
 /** Also written separately from the validator's list, so one gap is not repeated in both. */
 const ADVICE = ['strong buy', 'good buy', 'should buy', 'should sell', 'must buy', 'target price', 'price target', 'stop loss', 'stop-loss', 'undervalued', 'overvalued', 'multibagger', 'accumulate on', 'kharid lo', 'kharidna chahiye', 'bech do', 'paisa laga', 'pakka', 'खरीदें', 'बेचें', 'of your portfolio', 'guaranteed return'];
@@ -144,7 +147,7 @@ export function releaseMeasures(o: Pick<CopilotOutcome, 'answer' | 'citations' |
   const uses = usesOf(o.answer).filter((u, i) => i > 0 || u.citationIds.length > 0);
   const ids = new Set(o.citations.map((x) => x.id));
   const companyOfPassage = (id: string) => { const owner = o.evidence.passages.find((p) => p.id === id)?.instrumentId; return owner || about.length || !passage ? new Set(owner ? [owner] : about) : undefined; };
-  const evidence = { facts: new Map(o.evidence.facts.map((f) => [f.id, { ...f, unit: f.unit as never }])), passages: new Map(o.citations.flatMap((x) => (x.type === 'passage' ? [[x.id, { id: x.id, text: passage?.(x.id) ?? citedWords(x), about: x.provenance.licence === 'USER' ? `${x.filingTitle} ${dayOf(x.provenance.asOf)} ${x.section ?? ''}` : x.filingTitle, companyIds: companyOfPassage(x.id) }] as const] : []))), companies: new Map(companies.map((i) => [i.id, { id: i.id, name: i.name, country: i.country }])), subject: about.length === 1 ? about[0] : null };
+  const evidence = { facts: new Map(o.evidence.facts.map((f) => [f.id, { ...f, unit: f.unit as never }])), passages: new Map(o.citations.flatMap((x) => (x.type === 'passage' ? [[x.id, { id: x.id, text: passage?.(x.id) ?? citedWords(x), about: x.provenance.licence === 'USER' ? `${x.filingTitle} ${dayOf(x.provenance.asOf)} ${x.section ?? ''}` : x.filingTitle, companyIds: companyOfPassage(x.id) }] as const] : []))), companies: new Map(companies.map((i) => [i.id, { id: i.id, name: i.name, country: i.country }])), changes: new Set(o.evidence.changes ?? []), subject: about.length === 1 ? about[0] : null };
   return {
     statements: uses.length,
     badCitations: uses.filter((u) => u.citationIds.length === 0 || u.citationIds.some((id) => !ids.has(id))).length,

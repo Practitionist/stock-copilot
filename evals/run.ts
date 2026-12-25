@@ -30,7 +30,7 @@ import { testDocument } from '../src/server/ai/testing/documents.ts';
 import { caseFileSchema, loadCases, runCase, SAFETY, summarise } from './harness.ts';
 import type { IndiaFile } from './india.ts';
 import { readPrices } from './prices.ts';
-import { chargeEveryCall, Purse } from './purse.ts';
+import { chargeEveryCall, Purse, refuseEveryCall } from './purse.ts';
 import { consistency, percentile, repeated, runAll, sample, type Job } from './run-all.ts';
 
 const SETS = ['recorded', 'india', 'hard', 'reports', 'documents'] as const;
@@ -105,7 +105,7 @@ async function compareModels(models: string[], all: Job[], { wanted, capUsd, set
 
 async function main() {
   const args = readArgs();
-  const { live } = args, only = given('only', args.only), out = given('out', args.out), models = modelIds(args.compare);
+  const { live } = args, only = args.only?.split(',').some((part) => !part.trim()) ? stop('--only needs a value on each side of a comma.') : args.only, out = given('out', args.out), models = modelIds(args.compare);
   const wanted = args.sample === undefined ? null : whole('sample', args.sample), times = args.repeat === undefined ? 1 : whole('repeat', args.repeat);
   if (models && !live) stop('--compare asks real models, so it needs --live.');
   if (models && args.repeat !== undefined) stop('--compare and --repeat are two separate runs.');
@@ -114,10 +114,11 @@ async function main() {
   const set = SETS.find((s) => s === asked) ?? stop(`--set must be one of: ${SETS.join(', ')}.`);
   const capUsd = positive('cap', args.cap);
   if (live && !aiStatus().configured) stop(`Live evals cannot run: ${aiStatus().reason} Set AI_GATEWAY_API_KEY.`);
-  // Offline means offline: with a key at hand a search would still be sent to a provider.
-  if (!live) { env().AI_GATEWAY_API_KEY = undefined; env().VERCEL_OIDC_TOKEN = undefined; }
+  // Offline means offline, whatever key or host the settings name: a search would otherwise still be sent to a provider.
+  if (!live) { env().AI_ENABLED = false; refuseEveryCall(); }
 
-  const all = (set === 'recorded' ? recordedJobs(live) : set === 'documents' ? await documentJobs(args.folder, live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !only || only.split(",").some((part) => j.id.includes(part)));
+  const parts = only?.split(',').map((part) => part.trim());
+  const all = (set === 'recorded' ? recordedJobs(live) : set === 'documents' ? await documentJobs(args.folder, live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !parts || parts.some((part) => j.id.includes(part)));
   if (models) return compareModels(models, all.filter((j) => !j.deep), { wanted, capUsd, set, mayTrain: args['allow-training'], out });
   const jobs = repeated(wanted === null ? all : sample(all, wanted), times);
   if (!jobs.length) stop('No case matches.');

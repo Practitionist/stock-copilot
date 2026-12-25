@@ -180,6 +180,14 @@ describe('asking about it', () => {
     assert.match(JSON.stringify((await ask(asha, question, [], null)).answer.answer), /Compared here: .*HDFC Bank/);
     await clearMarket();
   });
+  it('says what the document lacks as a matter of the document, also when we hold that figure', async () => {
+    const d = await read(asha, 'q2.pdf');
+    const { answer } = await ask(asha, 'What was the debt to equity?', [d.id], [{ json: { headline: '', headlineCitationIds: [], sections: [], gaps: ['Debt to equity for FY2026 is not in the document.'], followUps: [] } }]);
+    assert.equal(answer.outcome, 'FACTS_ONLY');
+    assert.ok(answer.answer.gaps.some((g) => /^We did not find this in the document: debt to equity for FY2026\.$/i.test(g)), JSON.stringify(answer.answer.gaps));
+    assert.equal(answer.board, undefined);
+    assert.ok(answer.citations.every((c) => c.type === 'passage'));
+  });
   it('sets what was said against what followed, without a model, and forgets a document that is deleted', async () => {
     const q1 = await read(asha, 'q1.pdf');
     assert.equal(q1.compare, null);

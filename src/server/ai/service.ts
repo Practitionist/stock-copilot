@@ -25,6 +25,8 @@ import { evaluateGate } from './policy/gate';
 import { answerWithoutAsking } from './ask-first';
 import { BoardDesk } from './board/desk';
 import { boardPort } from './board/port';
+import { askedChange } from './evidence/change';
+import { loadMany } from './agents/many';
 import { layOut, runCommand } from './board/without-ai';
 import { companiesInQuestion } from './evidence/facts-only';
 import { activeLens } from './lens-context';
@@ -102,12 +104,13 @@ async function companiesAsked(picked: InstrumentRef[], question: string, userId:
 /** The company in front on the charts of a board that compares many. */
 const focusOf = (board: Board | null): string | null => board?.blocks.flatMap((b) => (b.type === 'chart' && b.focus ? [b.focus] : []))[0] ?? null;
 /** A question about many companies: named, a group, or a new measure for the many that are on the board. */
-function manyAsked({ companies, focus }: Asked, question: string, board: BoardDesk): CopilotInput['many'] {
+function manyAsked({ companies, focus }: Asked, question: string, board: BoardDesk): Parameters<typeof loadMany>[0] | undefined {
   if (companies.length >= MANY) return { companies, focus };
   const { onBoard } = board;
-  if (companies.length || onBoard.length < MANY || !onBoard.some((c) => topicMetrics(question, c.entityType).asked.length)) return undefined;
+  if (companies.length || onBoard.length < MANY || !onBoard.some((c) => topicMetrics(question, c.entityType).asked.length || askedChange(question))) return undefined;
   const front = focusOf(board.board);
-  return { companies: onBoard, focus: onBoard.find((c) => c.id === front) ?? null };
+  // "Which improved the most?" names no measure, so it is about those that are in order on the board.
+  return { companies: onBoard, focus: onBoard.find((c) => c.id === front) ?? null, onBoard: [...new Set(board.board?.blocks.flatMap((b) => (b.type === 'chart' && b.kind === 'rank' ? b.metricKeys : [])) ?? [])] };
 }
 /** What the question named, added to an answer: who did not fit, and whose accounts we lack. */
 const withAsked = (o: CopilotOutcome, { notes }: Asked): CopilotOutcome => (notes.length ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] } } : o);
@@ -177,8 +180,8 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
   }
 
   /** The board is a help beside the answer. If it cannot be drawn, the answer still counts. */
-  async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string, focus: string | null): Promise<CopilotOutcome> {
-    try { await layOut({ question, companies, focus, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+  async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string, many: CopilotInput['many']): Promise<CopilotOutcome> {
+    try { await layOut({ question, companies, focus: many?.focus?.id ?? null, change: many?.change, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
     const { answer } = outcome;
     // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
     return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
@@ -262,7 +265,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         send({ type: 'done', runId, message: edited });
         return;
       }
-      const many = request.depth === 'quick' && !documents.length ? manyAsked(scope, request.question, board) : undefined;
+      const asksMany = request.depth === 'quick' && !documents.length ? manyAsked(scope, request.question, board) : undefined, many = asksMany && await loadMany(asksMany, request.question, deps);
       const copilot: CopilotInput = {
         ...(many ? { many } : {}),
         allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments: documents.length ? scope.companies : instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME' && !(documents.length > 0 && asksWhatWasSaid(request.question)),
@@ -300,14 +303,14 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
         outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
-        if (!documents.length) outcome = await drawWithoutAi(named, outcome, board, request.question, many?.focus?.id ?? null);
+        if (!documents.length) outcome = await drawWithoutAi(named, outcome, board, request.question, many);
       } else {
         await billingService.debitForRun({ userId, runId, depth: request.depth });
         // Which charts a comparison of many needs does not depend on a model, so the reader sees them while it still writes.
-        const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
+        const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, change: many.change, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
         [outcome] = await Promise.all([runCopilot(copilot, deps), drawn]);
         // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question, many?.focus?.id ?? null);
+        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question, many);
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };

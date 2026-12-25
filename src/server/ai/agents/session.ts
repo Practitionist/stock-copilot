@@ -1,3 +1,4 @@
+import type { Many } from './many.ts';
 import { z } from 'zod';
 import type { InstrumentRef } from '../../../contracts/company.ts';
 import type { ResearchPlan } from '../../../contracts/plan.ts';
@@ -23,7 +24,7 @@ export interface CopilotInput {
   /** Companies the question names, also those we have no accounts of. */
   named?: InstrumentRef[];
   /** Set when it compares many companies at once. Their figures are fetched and drawn before a model is asked. */
-  many?: { companies: InstrumentRef[]; /** The one the question is about. */ focus: InstrumentRef | null };
+  many?: Many;
   /** Companies of the conversation in the order they came up, when the question names none. */
   recent?: InstrumentRef[];
   /** The person's own documents this question goes to first, oldest first. */
@@ -54,6 +55,7 @@ export class CopilotSession {
   constructor(readonly input: CopilotInput, readonly deps: AiDeps) {
     this.deadline = Date.now() + RUN_CEILING[input.depth].timeoutMs;
     this.ledger.setUserCompanies(input.instruments);
+    this.ledger.aboutDocuments = Boolean(input.documents?.length);
     for (const c of [...(input.board?.onBoard ?? []), ...(input.recent ?? []), ...(input.named ?? [])]) this.ledger.addCompany(c);
   }
 
@@ -98,7 +100,7 @@ export class CopilotSession {
     if (this.input.documents?.length) return `${describeDocuments(this.input.documents)}\n\nQuestion:\n${this.input.question}`;
     const { instruments, question } = this.input;
     const about = instruments.length ? `Companies the user selected:\n${instruments.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n\n` : '';
-    const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\nThe question is about the last one only, unless it says "both" or "dono" or points to an earlier one. Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';
+    const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n${this.input.instruments.length || this.input.named?.length ? 'The question names a company itself: answer about that one, and bring in one of these only when it points back ("it", "uska", "both", "dono").' : 'The question is about the last one only, unless it says "both" or "dono" or points to an earlier one.'} Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';
     const own = this.input.ownDocuments?.length ? `The reader's own documents: ${this.input.ownDocuments.map((t) => `"${safeLabel(t, 80)}"`).join(', ')}. The question is about what one of them says, so call searchFilings, and cite its passage in the answer.\n\n` : '';
     return `${about}${recent}${own}Question:\n${question}`;
   }

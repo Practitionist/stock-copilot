@@ -9,17 +9,17 @@ import { findTerms, type Term } from './terms.ts';
  * again from every figure of that measure and year that this run has looked up. The sentence has to say among how many,
  * because we never hold every company there is.
  */
-const PLACE = String.raw`(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|2nd|3rd|[4-9]th|10th|joint)`;
+export const PLACE = String.raw`(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|2nd|3rd|[4-9]th|10th|joint)`;
 const RANKED = new RegExp(String.raw`\b(?:(${PLACE})[\s-]+)?(lowest|smallest|least|highest|largest|biggest|most)\b`, 'gi');
-const ORDINAL: Record<string, number> = { second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, '2nd': 2, '3rd': 3, '4th': 4, '5th': 5, '6th': 6, '7th': 7, '8th': 8, '9th': 9, '10th': 10 };
-const NUMBER: Record<string, number> = { three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+export const ORDINAL: Record<string, number> = { second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, '2nd': 2, '3rd': 3, '4th': 4, '5th': 5, '6th': 6, '7th': 7, '8th': 8, '9th': 9, '10th': 10 };
+export const NUMBER: Record<string, number> = { three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 const KIND = String.raw`(?:(?:private|public)(?:[\s-]+sector)?\s+)?(?:banks|companies|lenders|peers)`;
-const AMONG = new RegExp(String.raw`\b(?:of|among|amongst|between|out\s+of|across)\s+(?:the\s+|these\s+|those\s+)?(${Object.keys(NUMBER).join('|')}|\d{1,2}(?![\d.,%]))(?:\s+${KIND})?(?:\s+(?:here|compared|shown|we\s+(?:compared?|have\s+figures\s+for)))?`, 'i');
+export const AMONG = new RegExp(String.raw`\b(?:of|among|amongst|between|out\s+of|across)\s+(?:the\s+|these\s+|those\s+)?(${Object.keys(NUMBER).join('|')}|\d{1,2}(?![\d.,%]))(?:\s+${KIND})?(?:\s+(?:here|compared|shown|we\s+(?:compared?|have\s+figures\s+for)))?`, 'i');
 /** One company against its own past is another kind of claim. */
 const OVER_TIME = /\b(?:its|their|own)\s+(?:\w+\s+)?(?:lowest|highest|smallest|largest|biggest|least|most)\b|\b(?:since|ever|record|all[\s-]time)\b|\b(?:in|over|for|of)\s+(?:the\s+)?(?:last\s+|past\s+)?(?:\w+)\s+(?:years|quarters)\b/i;
-const NOT = /\b(?:not|never|no|nor|neither|without|hardly|except|excluding)\b|n['’]t\b/i;
+export const NOT = /\b(?:not|never|no|nor|neither|without|hardly|except|excluding)\b|n['’]t\b/i;
 const words = (list: string) => new Set(list.trim().split(/\s+/));
-const PLAIN = words(`a an the and both while whereas with against at of in for on by as to is are was were has have had stood came comes come posted reported reports shows showed followed its it that their year years ended ending latest last most recent fiscal financial fy march
+export const PLAIN = words(`a an the and both while whereas with against at of in for on by as to is are was were has have had stood came comes come posted reported reports shows showed followed its it that their year years ended ending latest last most recent fiscal financial fy march
   bank banks company companies lender lenders peers among amongst these those here ratio figure s respectively then next just also jan feb mar apr may jun jul aug sep oct nov dec january february april june july august september october november december`);
 
 interface Claim { company: string; term: Term; place: number; joint: boolean; low: boolean }
@@ -58,14 +58,15 @@ export function parseRanking(sentence: string, companiesIn: (text: string) => Co
   return rest.length ? problem(`the words ${[...new Set(rest)].slice(0, 4).join(', ')}`) : { claims, size };
 }
 
-const shown = (f: Fact) => displayValue(f.value, f.unit, f.currency);
-const countable = (f: Fact) => f.value !== null && !f.derived && f.periodType !== 'QUARTER' && f.metricKeys?.length === 1 && Boolean(f.periodEnd) && f.company !== undefined;
+export const shown = (f: Fact) => displayValue(f.value, f.unit, f.currency);
+export const countable = (f: Fact) => f.value !== null && !f.derived && f.periodType !== 'QUARTER' && f.metricKeys?.length === 1 && Boolean(f.periodEnd) && f.company !== undefined;
 /** The same measure in the same year for every company that was looked up. The last day may differ. */
 const besides = (mine: Fact, all: readonly Fact[]) => [...new Map(all.filter((f) => countable(f) && f.metricKeys![0] === mine.metricKeys![0] && f.periodEnd!.slice(0, 4) === mine.periodEnd!.slice(0, 4)).map((f) => [f.company!.id, f])).values()];
 const placeFrom = (mine: Fact, others: readonly Fact[], low: boolean) => 1 + others.filter((f) => shown(f) !== shown(mine) && (low ? f.value! < mine.value! : f.value! > mine.value!)).length;
 
-const NTH = ['', '', 'second ', 'third ', 'fourth ', 'fifth ', 'sixth '], SIZE = Object.fromEntries(Object.entries(NUMBER).map(([w, n]) => [n, w]));
-const LABEL: Record<string, string> = { gross_npa: 'gross NPA', net_npa: 'net NPA' };
+export const NTH = ['', '', 'second ', 'third ', 'fourth ', 'fifth ', 'sixth '];
+export const SIZE = Object.fromEntries(Object.entries(NUMBER).map(([w, n]) => [n, w]));
+export const LABEL: Record<string, string> = { gross_npa: 'gross NPA', net_npa: 'net NPA' };
 /** The place of one figure in our own words, counted from the nearer end. Null when it has none: too few companies, or a tie. */
 export function placeInWords(mine: Fact, all: readonly Fact[], name: string, measure: string): string | null {
   if (!countable(mine)) return null;

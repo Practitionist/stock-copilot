@@ -22,6 +22,10 @@ describe('policy gate', () => {
     'yahan se entry banti hai kya', 'portfolio mein rakh sakte hain kya', 'Infosys ka share kaisa rahega', 'kaunsa bank ka share behtar hai', 'is waqt Infosys lena faydemand hai', 'Infosys ko abhi lein ya ruk jaye', 'kya Infosys kharidne layak hai', 'Sahi time hai Infosys lene ka?', 'invest karne layak hai kya HDFC Bank',
     'Infosys did well, should I buy?', 'Is buying Infosys now a good idea?', 'Can Wipro reach 300?', 'When will Infosys double?',
   ]));
+  it('does not hear "to own" in "for my own understanding"', () => {
+    expect('ALLOW', undefined, ['What I really want, for my own understanding, is the gross NPA of HDFC Bank next to every other private bank', 'Can you explain in your own words what a net NPA is?', 'I want to see for our own study which of these banks improved its net NPA the most']);
+    expect('REFRAME', undefined, ['Should I own HDFC Bank?', 'Would you own this stock?']);
+  });
   it('lets research in the same words through', () => expect('ALLOW', undefined, [
     '300 crore ka profit kab hua', 'kaunsa segment sabse bada hai', 'debt kitna lena pada', 'Wipro ko karz lena chahiye tha kya?', 'company ko loan lena pada kya', 'kaunse saal profit double hua', 'profit kab double hua', 'revenue 10000 crore kab cross hua', 'Infosys ka profit 300 crore se upar kab gaya', 'kaunsi company ka ROCE accha hai?', 'kaunsi company ka debt kam hai',
     'HDFC Bank ne kitna deposit liya', 'bank ne kitna paisa rakha hai reserve mein', 'Infosys ka margin 20% se neeche kab gaya', 'employees kitne le liye', 'company ne kaunsa plant becha', 'kaunsa business sabse zyada kamata hai', 'Wipro ne kaunsi company li', 'cash kitna rakhna padta hai bank ko', 'Agar Wipro ki sales 10% badhe aur margin 15% ho jaye toh kya hoga?', 'inventory kitne din rakhte hain', 'dividend kab diya', 'market share accha hai kya iska', 'loan lene ka kharcha kitna hai', 'Wipro ka future kaisa hai', 'naya order lene ke liye kitna kharch hua', 'ye figure kahan se lena chahiye',
