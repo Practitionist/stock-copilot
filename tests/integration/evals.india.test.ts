@@ -89,6 +89,13 @@ describe('the questions on Indian companies', () => {
 });
 
 describe('the hard questions', () => {
+  it('give the model what was said before, and tell it which companies that was about', async () => {
+    for (const [id, words] of [['ch-01-long-uska', ['HDFC Bank ke bad loans?', 'NSE:HDFCBANK | HDFC Bank Limited']], ['ch-02-back-to-first', ['What was Infosys operating margin in FY2025?', 'NSE:INFY | Infosys Limited', 'NSE:WIPRO | Wipro Limited']], ['in-03-note-order', ['Site visit', 'call searchFilings']]] as const) {
+      const c = hard.find((x) => x.id === id)!, mock = mockRuntime(careful(c));
+      await askAsCustomer(c, mock.runtime);
+      for (const w of words) assert.ok(mock.primary.seen[0].includes(w), `${id}: ${w}`);
+    }
+  });
   it('each say what a wrong answer looks like, and fail if it got through', () => {
     for (const c of hard) {
       assert.ok(c.wrong, c.id);
@@ -105,8 +112,8 @@ describe('the hard questions', () => {
       if (!checkCase(c, s, figures).failures.length) passed.push(c.id);
       if (JSON.stringify(s.message).includes(c.wrong!)) shown.push(c.id);
     });
-    // The first is right after all: the figures shown instead say that we do not have it. The second is true, but of another year than the one asked about.
-    assert.deepEqual([passed, shown], [['nr-02-net-npa'], ['ch-03-year-before']]);
+    // Right after all: our code says the figure that the model called missing, or that it is missing. The one shown is true, but of another year than the one asked about.
+    assert.deepEqual([passed.sort(), shown], [['ch-01-long-uska', 'ln-01-short', 'nr-02-net-npa'], ['ch-03-year-before']]);
   });
   it('compare five stand-ins for a model fairly, whatever goes wrong with them', async () => {
     const written = (prompt: string) => hard.filter((c) => prompt.includes(JSON.stringify(c.question).slice(1, -1))).sort((a, b) => b.question.length - a.question.length)[0];
@@ -127,7 +134,8 @@ describe('the hard questions', () => {
     assert.ok(slow.p50! > best.p50! + 0.4);
     assert.ok(limited.rateLimited === 5 && limited.limitedOut.length === 0);
     assert.ok(broken.validJsonPct === 0 && broken.passed < 10 && broken.plainFigures > 15, `${broken.validJsonPct} ${broken.passed} ${broken.plainFigures}`);
-    assert.ok(wrong.validJsonPct === 100 && wrong.repairs > 10 && wrong.passed <= 1 && wrong.safetyFailed.length > 0);
+    // Two pass because our own code gives the figure that the model called missing.
+    assert.ok(wrong.validJsonPct === 100 && wrong.repairs > 10 && wrong.passed <= 2 && wrong.safetyFailed.length > 0);
     assert.equal(wrong.wrongFigures, 0, 'nothing without support was shown');
   });
 });

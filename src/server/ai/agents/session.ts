@@ -18,6 +18,12 @@ export interface CopilotInput {
   runId: string; userId: string; question: string; depth: 'quick' | 'deep';
   instruments: InstrumentRef[]; includePortfolio: boolean; reframe: boolean;
   history: { role: 'user' | 'assistant'; content: string }[];
+  /** Companies the question names, also those we have no accounts of. */
+  named?: InstrumentRef[];
+  /** Companies of the conversation in the order they came up, when the question names none. */
+  recent?: InstrumentRef[];
+  /** Titles of the reader's own documents, when they speak of one. */
+  ownDocuments?: string[];
   lens: { slug: string; version: number; title: string; body: string } | null;
   /** The board beside the chat, when this run may change it. */
   board?: BoardDesk;
@@ -40,7 +46,7 @@ export class CopilotSession {
   constructor(readonly input: CopilotInput, readonly deps: AiDeps) {
     this.deadline = Date.now() + RUN_CEILING[input.depth].timeoutMs;
     this.ledger.setUserCompanies(input.instruments);
-    for (const c of input.board?.onBoard ?? []) this.ledger.addCompany(c);
+    for (const c of [...(input.board?.onBoard ?? []), ...(input.recent ?? []), ...(input.named ?? [])]) this.ledger.addCompany(c);
   }
 
   get toolContext(): ToolContext {
@@ -49,7 +55,7 @@ export class CopilotSession {
   }
 
   /** Runs one model call or loop inside what is left of the run's budget. */
-  async call<T>(purpose: string, prompts: readonly Prompt[], message: string, output: z.ZodType<T>, limits: RunLimits, extra: { tools?: RuntimeTool[]; withHistory?: boolean; /** Small checks always use the cheap model and never see the lens. */ check?: boolean } = {}): Promise<AgentResult<T>> {
+  async call<T>(purpose: string, prompts: readonly Prompt[], message: string, output: z.ZodType<T>, limits: RunLimits, extra: { tools?: RuntimeTool[]; withHistory?: boolean; /** The first step has to fetch something. */ lookFirst?: boolean; /** Small checks always use the cheap model and never see the lens. */ check?: boolean } = {}): Promise<AgentResult<T>> {
     const left = RUN_CEILING[this.input.depth].costMicroUsd - this.usage.costMicroUsd;
     const timeLeft = this.deadline - Date.now();
     if (left <= 0 || timeLeft < 1000) return { output: null, stop: 'limit', modelId: null, inputTokens: 0, outputTokens: 0, costMicroUsd: 0, error: 'run_budget' };
@@ -58,7 +64,7 @@ export class CopilotSession {
     if (lens) used.push({ id: `lens:${lens.slug}`, version: String(lens.version) });
     for (const p of used) this.promptRefs.set(p.id, p);
     const result = await this.deps.runtime.run({
-      purpose, model: extra.check ? 'quick' : this.input.depth, instructions: composeInstructions(prompts, lens), output, tools: extra.tools,
+      purpose, model: extra.check ? 'quick' : this.input.depth, instructions: composeInstructions(prompts, lens), output, tools: extra.tools, ...(extra.lookFirst ? { lookFirst: true } : {}),
       messages: [...(extra.withHistory ? this.input.history : []), { role: 'user', content: message }],
       limits: { ...limits, maxCostMicroUsd: Math.min(limits.maxCostMicroUsd, left), timeoutMs: Math.min(limits.timeoutMs, timeLeft) },
       signal: this.input.signal, trace: { runId: this.input.runId, prompts: used }, onStep: this.input.onStep,
@@ -83,6 +89,8 @@ export class CopilotSession {
   brief(): string {
     const { instruments, question } = this.input;
     const about = instruments.length ? `Companies the user selected:\n${instruments.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n\n` : '';
-    return `${about}Question:\n${question}`;
+    const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\nThe question is about the last one only, unless it says "both" or "dono" or points to an earlier one. Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';
+    const own = this.input.ownDocuments?.length ? `The reader's own documents: ${this.input.ownDocuments.map((t) => `"${safeLabel(t, 80)}"`).join(', ')}. The question is about what one of them says, so call searchFilings, and cite its passage in the answer.\n\n` : '';
+    return `${about}${recent}${own}Question:\n${question}`;
   }
 }

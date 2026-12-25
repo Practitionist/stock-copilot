@@ -8,7 +8,7 @@
  *                  $0.08 for a question, $0.66 for a report.
  *   --sample=5     that many cases, spread over the groups. A whole number
  *   --repeat=3     each case that many times, and how often it passed
- *   --only=num     only cases whose id contains "num"
+ *   --only=num     only cases whose id contains "num". Several with commas between them
  *   --out=file     where the answers go. Without it a live run writes to .data/evals, which git ignores.
  * npm run eval -- --live --compare=a/b,c/d --sample=20 --cap=0.60
  *                  the same cases (of the set "hard", if none is named) for each quick model, side by side. The cap is for all.
@@ -104,7 +104,7 @@ async function main() {
   // Offline means offline: with a key at hand a search would still be sent to a provider.
   if (!live) { env().AI_GATEWAY_API_KEY = undefined; env().VERCEL_OIDC_TOKEN = undefined; }
 
-  const all = (set === 'recorded' ? recordedJobs(live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !only || j.id.includes(only));
+  const all = (set === 'recorded' ? recordedJobs(live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !only || only.split(",").some((part) => j.id.includes(part)));
   if (models) return compareModels(models, all.filter((j) => !j.deep), { wanted, capUsd, set, mayTrain: args['allow-training'], out });
   const jobs = repeated(wanted === null ? all : sample(all, wanted), times);
   if (!jobs.length) stop('No case matches.');

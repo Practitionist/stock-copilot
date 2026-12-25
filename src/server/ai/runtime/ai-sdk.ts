@@ -1,5 +1,5 @@
 import 'server-only';
-import { APICallError, generateText, isStepCount, NoObjectGeneratedError, NoOutputGeneratedError, Output, RetryError, tool, type LanguageModel, type ToolSet } from 'ai';
+import { APICallError, generateText, isStepCount, NoObjectGeneratedError, NoOutputGeneratedError, Output, RetryError, tool, ToolChoiceViolationError, type LanguageModel, type ToolSet } from 'ai';
 import { env } from '@/server/env';
 import { costMicroUsd } from '../config';
 import type { AgentRequest, AgentResult, AgentRuntime, RuntimeTool, StopReason } from './port';
@@ -69,7 +69,7 @@ export function createAiSdkRuntime(models: ModelResolver = gatewayModels, price:
             // The last allowed step must write the answer, so tools are taken away before the ceiling is hit.
             prepareStep: ({ stepNumber, messages }) => {
               inFlight = { started: Date.now(), inputChars: req.instructions.length + JSON.stringify(messages).length };
-              return stepNumber >= req.limits.maxSteps - 1 || overBudget(0.7) ? { toolChoice: 'none' as const } : {};
+              return stepNumber >= req.limits.maxSteps - 1 || overBudget(0.7) ? { toolChoice: 'none' as const } : stepNumber === 0 && req.lookFirst && req.tools?.length ? { toolChoice: 'required' as const } : {};
             },
             providerOptions: { gateway: { caching: 'auto', disallowPromptTraining: true } },
             runtimeContext: { runId: req.trace.runId, prompts: req.trace.prompts.map((p) => `${p.id}@${p.version}`).join(',') },
@@ -88,7 +88,8 @@ export function createAiSdkRuntime(models: ModelResolver = gatewayModels, price:
           if (req.signal.aborted) return { stop: 'cancelled', output: null, error: null };
           if (deadline.aborted) return { stop: 'limit', output: null, error: 'timeout' };
           if (NoOutputGeneratedError.isInstance(error)) return { stop: overBudget() ? 'limit' : 'no_output', output: null, error: errorName(error) };
-          if (NoObjectGeneratedError.isInstance(error)) return { stop: 'no_output', output: null, error: errorName(error) };
+          // It was told to look something up first and wrote instead.
+          if (NoObjectGeneratedError.isInstance(error) || ToolChoiceViolationError.isInstance(error)) return { stop: 'no_output', output: null, error: errorName(error) };
           return { stop: 'error', output: null, error: errorName(error) };
         }
       };

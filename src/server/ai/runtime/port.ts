@@ -18,6 +18,8 @@ export interface AgentRequest<T> {
   instructions: string;
   messages: { role: 'user' | 'assistant'; content: string }[];
   tools?: RuntimeTool[];
+  /** The first step must call a tool. Without evidence nothing it writes can be shown. */
+  lookFirst?: boolean;
   output: z.ZodType<T>;
   limits: RunLimits;
   signal: AbortSignal;

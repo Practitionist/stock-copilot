@@ -37,6 +37,10 @@ function hitsIn(text: string): Hit[] {
   return [...text.matchAll(WORDS)].map((m) => { const [sense, soft] = SENSE[Object.entries(m.groups!).find(([, v]) => v !== undefined)![0]]; return { sense, soft, at: m.index, denied: DENIED.test(text.slice(0, m.index)) }; });
 }
 
+/** One word that says something went up or down. */
+export const saysMovement = (word: string): boolean => MOVES.test(word);
+const MOVES = new RegExp(`^(?:${UP_WORDS}|${DOWN_WORDS})$`, 'i');
+
 /** Parts that can each say something of their own. "ROCE and margin rose" stays one part: its first half says nothing yet. */
 const BREAK = /[;,:](?=\s|$)|\s[-–—]\s|—|\b(?:and|while|whereas|but|although|though|even\s+as|yet|as)\b/gi;
 function partsOf(sentence: string, terms: readonly Term[]): { start: number; end: number }[] {

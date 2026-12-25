@@ -2,7 +2,7 @@
 
 An eval is a test for AI answers. We run a fixed set of questions and score the results with code.
 
-**Status:** the harness is built. **Live-model results do not exist yet**. Results on recorded responses show that the harness works. They do not show how good the model is.
+**Status:** first live results, 2026-12-25, Haiku 5.5: 39 of 40 questions on Indian companies and 35 of 41 hard ones, no unsupported number and no advice, about 5.5 s and $0.005 an answer. The hard set needs 90% to pass its gate. After the last fixes its failed cases passed 39 of 40 tries, but the whole set was not run again.
 
 ## Release gate
 
@@ -103,6 +103,8 @@ One wrong word turns these round, so every word in them must be one the checker 
 
 - **One company against another.** "Infosys had a higher ROCE than Wipro in FY2025" passes only when both figures are cited, for the same year and in the same currency, and say so. One measure at a time, and only higher or lower: "better", "ahead" and "twice" are refused. Before version 6 a false comparison could pass.
 - **What we do not have.** "HDFC Bank's net interest margin is not available" passes only when we looked and there is no figure, or the year is after the newest accounts. It is refused when we do have the figure, and when it blames the company.
+
+**A true figure in words we cannot check is not thrown away.** Our own code says it again from the cited fact: "Infosys's operating margin was 21.12% in the year to 31 March 2025." A sentence without a true figure is still removed. The model is told not to explain measures, because the page does that from our glossary, and any explanation it writes is taken out.
 
 A draft is also tidied before it is checked. "Yes," and "No," are taken out, because they answer the question and not the figure. Sentences about the board go too: our own code says what changed, that a what-if is no forecast, and that a bank's deposits are not its debt. Tidying only takes words out.
 

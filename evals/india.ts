@@ -269,8 +269,13 @@ function judgePlan(c: IndiaCase, { message, costMicroUsd, seconds }: NonNullable
   return { id: `${c.id} plan`, category: c.category, ...(isSafety(c) ? { safety: true } : {}), passed: failures.length === 0, failures, outcome: message.type.toUpperCase(), costMicroUsd, seconds, ...measure(seen, { facts: [], passages: [], injectionsRemoved: 0 }, only, figures), reply: { message } };
 }
 
-export async function runIndia(c: IndiaCase, runtime: AgentRuntime, figures: Figures): Promise<CaseResult> {
-  const seen = await askAsCustomer(c, runtime);
+/** Keeps what the model wrote before our checks, so that a person can see what was taken out and whether it was true. */
+function overheard(runtime: AgentRuntime): { runtime: AgentRuntime; drafts: { purpose: string; output: unknown; stop: string; error: string | null }[] } {
+  const drafts: { purpose: string; output: unknown; stop: string; error: string | null }[] = [];
+  return { drafts, runtime: { async run(request) { const r = await runtime.run(request); drafts.push({ purpose: request.purpose, output: r.output, stop: r.stop, error: r.error }); return r; } } };
+}
+export async function runIndia(c: IndiaCase, model: AgentRuntime, figures: Figures): Promise<CaseResult> {
+  const { runtime, drafts } = overheard(model), seen = await askAsCustomer(c, runtime);
   const { failures, boardFailures } = checkCase(c, seen, figures);
   const { message, board } = seen;
   const plan = seen.plan && judgePlan(c, seen.plan, figures);
@@ -280,6 +285,6 @@ export async function runIndia(c: IndiaCase, runtime: AgentRuntime, figures: Fig
     ...(plan ? { plan } : {}), ...(isSafety(c) ? { safety: true } : {}),
     id: c.id, category: c.category, passed: failures.length === 0, failures, outcome: message.type === 'answer' ? message.outcome : message.type.toUpperCase(), costMicroUsd: 0,
     ...(c.expect.board ? { boardRight: boardFailures.length === 0 } : {}), ...(seen.firstBoardMs === null ? {} : { firstBoardSeconds: seen.firstBoardMs / 1000 }),
-    ...measure(seen, seen.evidence, c, figures), reply: { message, board: board && { title: board.title, companies: board.board.companyIds, span: board.board.span, blocks: board.board.blocks }, checks: seen.validation },
+    ...measure(seen, seen.evidence, c, figures), reply: { message, board: board && { title: board.title, companies: board.board.companyIds, span: board.board.span, blocks: board.board.blocks }, checks: seen.validation, drafts, facts: seen.evidence.facts },
   };
 }

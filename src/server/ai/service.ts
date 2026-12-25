@@ -54,7 +54,7 @@ async function openConversation(userId: string, request: AskRequest): Promise<st
 }
 
 async function history(conversationId: string, exceptRunId: string): Promise<CopilotInput['history']> {
-  const rows = await db.message.findMany({ where: { conversationId, NOT: { runId: exceptRunId } }, orderBy: { createdAt: 'desc' }, take: HISTORY_MESSAGES });
+  const rows = await db.message.findMany({ where: { conversationId, OR: [{ runId: null }, { runId: { not: exceptRunId } }] }, orderBy: { createdAt: 'desc' }, take: HISTORY_MESSAGES });
   return rows.reverse().flatMap((m): CopilotInput['history'] => {
     const c = messageContentSchema.safeParse(m.content);
     if (!c.success || c.data.type === 'error' || c.data.type === 'plan') return [];
@@ -63,6 +63,15 @@ async function history(conversationId: string, exceptRunId: string): Promise<Cop
   });
 }
 
+const OWN_DOCUMENT = /\b(?:my|our|mer[aei]|apn[aei]|hamar[aei]|uploaded)\b[^.?!]{0,30}\b(?:notes?|documents?|reports?|files?|pdfs?|uploads?)\b/i;
+/** "Uska CASA?" means a company of the conversation, and "my note" a document the model does not know of. Both are looked up here, so it need not guess. */
+async function context(named: InstrumentRef[], earlier: CopilotInput['history'], question: string, userId: string, deps: AiDeps): Promise<Pick<CopilotInput, 'recent' | 'ownDocuments'>> {
+  const spoken = await Promise.all(earlier.map((m) => companiesInQuestion(m.content, deps.market)));
+  // The one spoken of last comes last.
+  const recent = spoken.flat().reduceRight<InstrumentRef[]>((all, c) => (all.some((x) => x.id === c.id) ? all : [c, ...all]), []).slice(-BOARD_LIMITS.companies);
+  const own = OWN_DOCUMENT.test(question) ? (await Promise.all((named.length ? named : recent).map((c) => deps.filings.listFilings(c.id, userId)))).flat().filter((f) => f.isUpload && f.status === 'INDEXED').map((f) => f.title) : [];
+  return { ...(recent.length ? { recent } : {}), ...(own.length ? { ownDocuments: own.slice(0, 4) } : {}) };
+}
 interface Asked { companies: InstrumentRef[]; /** Said with the answer when more were named than fit. */ note: string | null }
 /** Picked, and named in the words: "@Infosys compared with Wipro" is about both. */
 async function companiesAsked(picked: InstrumentRef[], question: string, deps: Pick<AiDeps, 'market'>): Promise<Asked> {
@@ -222,7 +231,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       }
       const copilot: CopilotInput = {
         allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME',
-        history: earlier, lens, board, ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
+        history: earlier, named: scope.companies, ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, board, ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
       // Nothing to answer from: said at once, before a model or the allowance is used.
