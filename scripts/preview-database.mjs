@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Brings a preview's database up to date, then loads the company list, recorded company data and made-up prices.
+ * Brings a preview's database up to date, then loads the company list, recorded company data and made-up prices, and
+ * makes the file bucket and demo accounts (scripts/preview-demo.ts).
  * Runs only inside a Vercel preview build. Safe to repeat. Prints no addresses or credentials.
  * A database that holds tables but no migration history is refused by Prisma itself.
  */
@@ -33,7 +34,9 @@ function run(command, args, url, extra) {
 function main() {
   const url = previewDatabaseUrl(process.env);
   run('npx', ['prisma', 'migrate', 'deploy'], url, { DATABASE_URL_UNPOOLED: url, ALLOW_REMOTE_MIGRATION: 'true' });
-  run('npm', ['run', 'db:seed', '--', '--recorded'], url, { PREVIEW_SEED: 'true', DATABASE_URL: url, NODE_ENV: 'development', BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || 'unused-by-the-seed-script-but-required' });
+  const app = { DATABASE_URL: url, NODE_ENV: 'development', BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || 'unused-by-the-seed-script-but-required' };
+  run('npm', ['run', 'db:seed', '--', '--recorded'], url, { PREVIEW_SEED: 'true', ...app });
+  run('node', ['--conditions=react-server', '--import', 'tsx', 'scripts/preview-demo.ts'], url, app);
 }
 
 if (process.argv[1]?.endsWith('preview-database.mjs')) {
