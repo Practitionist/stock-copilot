@@ -7,7 +7,7 @@ import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { call, closeDb, signUp, type Person } from './auth.support.ts';
 import { clearMarket, makeInstrument } from '../fixtures/market/factories.ts';
 import { linesPdf } from '../fixtures/documents/pdf.ts';
-import { CALL, EARLIER_CALL, RESULTS, TRAPPED } from '../fixtures/documents/made-up.ts';
+import { CALL, EARLIER_CALL, RESULTS, TRAPPED, YEAR_CALL } from '../fixtures/documents/made-up.ts';
 import { testReports } from '../fixtures/reports/layouts.ts';
 import * as documentRoute from '@/app/api/documents/[id]/route';
 import * as fileRoute from '@/app/api/documents/[id]/file/route';
@@ -15,7 +15,7 @@ import * as figuresRoute from '@/app/api/documents/[id]/figures/route';
 import * as linkRoute from '@/app/api/documents/link/route';
 import type { DocumentView, MessageContent } from '@/contracts';
 import { db } from '@/server/db';
-import { deleteAllUploads, filingService } from '@/server/filings';
+import { deleteAllUploads, filingService, saidAndReported } from '@/server/filings';
 import { setLinkNetworkForTests } from '@/server/filings/link/open';
 import { createAiService } from '@/server/ai/service';
 import { defaultDeps } from '@/server/ai/deps';
@@ -34,7 +34,7 @@ beforeEach(async () => {
   asked = [];
   // One made-up site and few people for many tests: the hourly limits of links are not what they are about.
   await db.rateLimit.deleteMany({ where: { key: { contains: 'link' } } });
-  files = { '/q2.pdf': linesPdf(CALL), '/q1.pdf': linesPdf(EARLIER_CALL), '/results.pdf': linesPdf(RESULTS), '/trapped.pdf': linesPdf(TRAPPED), '/page.pdf': new TextEncoder().encode('<html>Sign in</html>'), '/annual.pdf': testReports()[0].pdf };
+  files = { '/q2.pdf': linesPdf(CALL), '/q1.pdf': linesPdf(EARLIER_CALL), '/q4.pdf': linesPdf(YEAR_CALL), '/results.pdf': linesPdf(RESULTS), '/trapped.pdf': linesPdf(TRAPPED), '/page.pdf': new TextEncoder().encode('<html>Sign in</html>'), '/annual.pdf': testReports()[0].pdf };
   setLinkNetworkForTests({ resolve: async () => [{ address: '23.45.67.89', family: 4 }], request: (url, { headers, signal }) => http.request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: url.pathname, headers, signal, agent: false }) });
 });
 afterEach(async () => { setLinkNetworkForTests(null); for (const p of [asha, ravi]) await deleteAllUploads(p.id); });
@@ -179,6 +179,31 @@ describe('asking about it', () => {
     assert.doesNotMatch(JSON.stringify(about.answer), /Compared here/);
     assert.match(JSON.stringify((await ask(asha, question, [], null)).answer.answer), /Compared here: .*HDFC Bank/);
     await clearMarket();
+  });
+  it('sets what was said against what followed, without a model, and forgets a document that is deleted', async () => {
+    const q1 = await read(asha, 'q1.pdf');
+    assert.equal(q1.compare, null);
+    const q2 = await read(asha, 'q2.pdf'), q4 = await read(asha, 'q4.pdf');
+    assert.deepEqual([q2.compare, q4.compare], ['You have two calls of Example Pumps', 'You have three calls of Example Pumps']);
+    const margin = async (person = asha) => (await saidAndReported(person.id, q4.id))?.rows.find((r) => r.measure === 'operating_margin');
+    const row = (await margin())!;
+    assert.deepEqual([row.due, row.targets.map((t) => [t.range, t.result, t.page]), row.reported!.figure, row.reported!.page, row.reason], ['2027-03-31', [['above 15%', 'BELOW', 2], ['14% to 15%', 'WITHIN', 2]], '14.4%', 2, null]);
+    assert.equal(await margin(ravi), undefined);
+
+    // One chosen document is enough: the others of the company are the other side. A model is never asked.
+    const { answer, seen } = await ask(asha, 'Did they meet their margin guidance?', [q4.id], [{ text: 'must not be called' }]);
+    assert.deepEqual([answer.charged, answer.modelLabel, seen.length], [false, null, 0]);
+    assert.match(answer.answer.sections[0].title, /^Operating margin, period to 31 March 2027: within the range$/);
+    assert.match(JSON.stringify(answer.answer), /Said: above 15%, then 14% to 15%\. Reported: 14\.4%\./);
+    assert.ok(answer.citations.every((c) => c.type === 'passage' && c.page === 2));
+
+    await filingService.deleteUpload(asha.id, q4.id);
+    const saved = JSON.stringify([await db.message.findMany({ where: { conversation: { userId: asha.id }, role: 'assistant' } }), await db.aiRun.findMany({ where: { userId: asha.id }, select: { output: true, evidence: true } })]);
+    assert.doesNotMatch(saved, /14\.4%/);
+    const left = (await saidAndReported(asha.id, q2.id))!.rows.find((r) => r.measure === 'operating_margin')!;
+    assert.deepEqual([left.reported, left.targets.map((t) => t.result), left.reason], [null, [null, null], new Date().toISOString() < '2027-04' ? 'NOT_OVER' : 'NO_DOCUMENT']);
+    await filingService.deleteUpload(asha.id, q1.id);
+    assert.equal(await saidAndReported(asha.id, q2.id), null);
   });
   it('refuses a document of someone else, and one that is gone', async () => {
     const d = await read(asha, 'q2.pdf');

@@ -21,6 +21,8 @@ export interface DocumentView {
   company: { /** Null when it is not in our list. */ id: string | null; name: string } | null;
   periodEnd: string | null; /** When it was published or said. */ date: string | null; sourceUrl: string | null; /** We hold the file, so it can be downloaded. */ hasFile: boolean;
   opening: Opening;
+  /** "You have two calls of Wipro". Null without another document of this company about another period. */
+  compare: string | null;
   /** Other documents of the same kind and company, newest first. They can be asked about together. */
   siblings: { id: string; title: string; periodEnd: string | null }[];
 }

@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test as base, type Page } from '@playwright/test';
-import { CALL, EARLIER_CALL, SLIDES } from '../fixtures/documents/made-up';
+import { CALL, EARLIER_CALL, SLIDES, YEAR_CALL } from '../fixtures/documents/made-up';
 import { linesPdf } from '../fixtures/documents/pdf';
 import { drawPdf } from '../fixtures/reports/pdf';
 import { FakeStorage } from '../fixtures/storage/server';
@@ -10,7 +10,7 @@ import { withServer } from './server.support';
 
 /* A made-up investor site, and our server reading from it. Answers come from rules here: no AI key is set. */
 const FILES: Record<string, Uint8Array | string> = {
-  'ir.example.com/q2-call.pdf': linesPdf(CALL), 'ir.example.com/q1-call.pdf': linesPdf(EARLIER_CALL), 'ir.example.com/slides.pdf': linesPdf(SLIDES, true), 'ir.example.com/investors': '<!doctype html><title>Investors</title>',
+  'ir.example.com/q2-call.pdf': linesPdf(CALL), 'ir.example.com/q1-call.pdf': linesPdf(EARLIER_CALL), 'ir.example.com/q4-call.pdf': linesPdf(YEAR_CALL), 'ir.example.com/slides.pdf': linesPdf(SLIDES, true), 'ir.example.com/investors': '<!doctype html><title>Investors</title>',
   'ir.example.com/scan.pdf': drawPdf([{ draws: [{ x: 40, y: 60, text: 'Page 1' }] }]), 'closed.example.com/robots.txt': 'User-agent: *\nDisallow: /', 'closed.example.com/a.pdf': linesPdf(CALL),
 };
 interface Site { server: Server; url: string; /** Milliseconds before an answer. */ wait: number }
@@ -114,6 +114,34 @@ test('two calls are asked about together', async ({ page }) => {
   const chat = page.getByRole('region', { name: 'Chat' });
   await expect(chat.getByRole('heading', { name: /From Example Pumps call transcript, period to 30 June 2026/ })).toBeVisible();
   await expect(chat.getByRole('heading', { name: /From Example Pumps call transcript, period to 30 September 2026/ })).toBeVisible();
+});
+
+test('two pasted links are enough: what was said is set against what followed', async ({ page }) => {
+  await start(page, '/documents');
+  await link(page).fill('https://ir.example.com/q1-call.pdf');
+  await link(page).press('Enter');
+  await expect(page.getByRole('heading', { name: 'What is in it' })).toBeVisible();
+  await expect(page.getByText(/compare what was said/)).toHaveCount(0);
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  await box(page).fill('https://ir.example.com/q4-call.pdf');
+  await box(page).press('Enter');
+  await expect(page.getByText(/^You have two calls of Example Pumps: compare what was said with what followed\.$/)).toBeVisible();
+  await page.getByRole('button', { name: 'compare what was said with what followed' }).click();
+  const chat = page.getByRole('region', { name: 'Chat' });
+  await expect(chat.getByRole('heading', { name: 'Operating margin, period to 31 March 2027: below the range' })).toBeVisible();
+  await expect(chat.getByText(/Said: above 15%\. Reported: 14\.4%\./)).toBeVisible();
+  await expect(chat.getByText(/without AI/)).toBeVisible();
+
+  await page.goto('/documents', { waitUntil: 'networkidle' });
+  await page.getByRole('main').getByRole('link', { name: 'Example Pumps call transcript, period to 30 June 2026', exact: true }).click();
+  await page.getByRole('link', { name: 'compare what was said with what followed' }).click();
+  const row = page.getByRole('table').getByRole('row', { name: /^Operating margin/ });
+  await expect(row).toContainText('above 15%');
+  await expect(row).toContainText('14.4%');
+  await expect(row).toContainText('Below the range');
+  await expect(row.getByRole('link', { name: /^page 2 of / })).toHaveCount(2);
+  await accessible(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('an upload from the chat goes with the question at once', async ({ page }) => {

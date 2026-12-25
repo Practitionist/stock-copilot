@@ -13,6 +13,7 @@ import { list } from '@/lib/board/rules';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
 import { asksWhatWasSaid } from './agents/documents';
+import { asksWhatFollowed, whatFollowed } from './agents/said';
 import { groupIn } from './evidence/groups';
 import { topicMetrics } from './evidence/topics';
 import { MANY } from './board/compose';
@@ -291,7 +292,9 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       let outcome: CopilotOutcome;
-      if (plain) outcome = plain;
+      const said = documents.length && gate.action === 'ALLOW' && asksWhatFollowed(request.question) ? await whatFollowed(userId, request.question, documents) : null;
+      if (said) outcome = said;
+      else if (plain) outcome = plain;
       else if (blocked) {
         send({ type: 'progress', stage: 'reading', label: documents.length ? 'Looking through what you asked about' : 'Collecting reported figures and filing passages' });
         const { companies: named } = scope;

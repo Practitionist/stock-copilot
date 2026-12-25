@@ -14,6 +14,7 @@ import { toFilingSummary } from './list';
 import { pdfToChunks } from './pdf';
 import { openingOf } from './read/opening';
 import { titleFor } from './read/recognise';
+import { readSaid } from './said/extract';
 import { incomingFolder, uploadMode } from './upload-mode';
 import { documentStorage } from './storage';
 
@@ -49,7 +50,7 @@ export async function ingestUpload(input: UploadInput): Promise<FilingSummary> {
   const instrumentId = input.instrumentId ?? (details.company ? await listed(details.company, 'IN') ?? await listed(details.company, 'US') : null);
   // "q2fy27-earnings-transcript" is the name of a file, not one a person gave.
   const title = (/\s/.test(given) ? given : titleFor(details)?.slice(0, 200) ?? given) || 'Untitled document';
-  const known = { type: details.type, companyName: details.company, periodEnd: date(details.periodEnd), filedAt: date(details.date), opening: openingOf(details.type, chunks) };
+  const known = { type: details.type, companyName: details.company, periodEnd: date(details.periodEnd), filedAt: date(details.date), opening: openingOf(details.type, chunks), said: readSaid(details.type, chunks) };
   const storage = sourceUrl ? null : documentStorage();
   const storageKey = `uploads/${userId}/${contentHash}.pdf`;
   await storage?.put(storageKey, bytes, 'application/pdf');

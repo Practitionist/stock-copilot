@@ -10,4 +10,5 @@ export { listUploads } from './list';
 export { deleteAllUploads, purgeAbandonedUploads, readUpload, readUploadPart } from './uploads';
 export { completeClientUpload, issueUploadUrl, uploadRequestSchema } from './client-upload';
 export { addFromLink, changeDocument, documentsToAsk, getDocument } from './documents';
+export { saidAndReported } from './said';
 export { uploadMode } from './upload-mode';

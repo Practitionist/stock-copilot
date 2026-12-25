@@ -28,3 +28,9 @@ export const EARLIER_CALL: string[][] = [
   ['Moderator: Ladies and gentlemen, welcome to the Q1 FY27 earnings conference call of Example Pumps Limited.', 'Asha Rao: Thank you. Revenue for the quarter was ₹398 crore, an increase of 11% over the same quarter last year.', 'Ravi Menon: Our operating margin was 15.6% for the quarter. We are confident of an operating margin above 15% for the full year.'],
   ['Moderator: The first question is from the line of Karan Vora from Sample Capital.', 'Karan Vora: Is copper a worry for you?', 'Ravi Menon: Copper is higher, but we have raised prices twice and see no pressure on margins at this point.', 'Moderator: Thank you. That was the last question.'],
 ];
+/** The call after the end of that year: the margin that both earlier calls spoke of, and nothing about the plant. */
+export const YEAR_CALL: string[][] = [
+  ['Example Pumps Limited', 'Q4 FY27 Earnings Conference Call', 'MANAGEMENT: MS. ASHA RAO – CHIEF EXECUTIVE OFFICER –', 'EXAMPLE PUMPS LIMITED', 'MR. RAVI MENON – CHIEF FINANCIAL OFFICER –', 'EXAMPLE PUMPS LIMITED', 'MODERATOR: MS. NEHA SHAH – SAMPLE SECURITIES LIMITED'],
+  ['Moderator: Ladies and gentlemen, welcome to the Q4 FY27 earnings conference call of Example Pumps Limited.', 'Asha Rao: Thank you. Revenue for the quarter was ₹431 crore, an increase of 8% over the same quarter last year.', 'Ravi Menon: Our operating margin was 14.6% for the quarter. For the full year, our operating margin was 14.4%.'],
+  ['Moderator: The first question is from the line of Karan Vora from Sample Capital.', 'Karan Vora: So your operating margin for the full year was 13.1%, is that right?', 'Ravi Menon: No, Karan. Please look at the results we have sent out.', 'Moderator: Thank you. That was the last question.'],
+];

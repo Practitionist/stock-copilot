@@ -1,4 +1,5 @@
 import { quotationsIn } from '../ai/validation/answer.ts';
+import { BOTH_FIGURES } from '../../contracts/said.ts';
 import { reportsBehind } from '../reports/source.ts';
 
 export const SOURCE_DELETED = 'Source deleted';
@@ -34,6 +35,11 @@ export function redactSource<T>(value: T, source: DeletedSource): T {
   const figures = new Set<unknown>();
   const collectFigures = (v: unknown): void => { if (isRecord(v) && isFigure(v) && 'id' in v) figures.add(v.id); if (Array.isArray(v)) v.forEach(collectFigures); else if (isRecord(v)) Object.values(v).forEach(collectFigures); };
   collectFigures(value);
+  // The line with both figures of "said and reported" is copied from the documents, so it goes when either of them does.
+  const cited = new Set<unknown>();
+  const collectCited = (v: unknown): void => { if (Array.isArray(v)) v.forEach(collectCited); else if (isRecord(v)) { if (v.type === 'passage' && v.filingId === source.filingId) cited.add(v.id); Object.values(v).forEach(collectCited); } };
+  collectCited(value);
+  const isBoth = (v: Record<string, unknown>) => typeof v.text === 'string' && v.text.startsWith(BOTH_FIGURES) && Array.isArray(v.citationIds) && v.citationIds.some((id) => cited.has(id));
   const restsOn = (ids: unknown) => Array.isArray(ids) && ids.some((id) => figures.has(id));
   const walk = (given: unknown): unknown => {
     if (typeof given === 'string') return cleanText(given);
@@ -48,7 +54,7 @@ export function redactSource<T>(value: T, source: DeletedSource): T {
       delete kept.basis;
       return isRecord(v.provenance) ? { ...kept, label: 'Figure from a deleted document', display: SOURCE_DELETED, provenance: { ...v.provenance, source: gone } } : { ...kept, label: 'Figure from a deleted document', value: null, source: gone };
     }
-    if (typeof v.text === 'string' && (restsOn(v.citationIds) || (Array.isArray(v.citations) && v.citations.some(isFigure)))) v = { ...v, text: SOURCE_DELETED };
+    if (typeof v.text === 'string' && (isBoth(v) || restsOn(v.citationIds) || (Array.isArray(v.citations) && v.citations.some(isFigure)))) v = { ...v, text: SOURCE_DELETED };
     if (typeof v.headline === 'string' && restsOn(v.headlineCitationIds)) v = { ...v, headline: SOURCE_DELETED };
     if (v.filingId === source.filingId) {
       // A citation keeps its shape so the answer still opens. An audit entry keeps only its place in the list.

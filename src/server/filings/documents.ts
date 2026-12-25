@@ -9,6 +9,7 @@ import { fetchPdf } from './link/open';
 import { checkAddress } from './link/rules';
 import { toFilingSummary } from './list';
 import { openingOf } from './read/opening';
+import { sameCompany } from './said';
 import { documentStorage } from './storage';
 import { assertKnownCompany, assertRoomForUpload, hashOf, ingestUpload } from './uploads';
 
@@ -57,17 +58,24 @@ async function openingFor(row: Row): Promise<Opening> {
   return opening;
 }
 
+const COUNT = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+function offer(company: string | null, all: readonly { type: string; periodEnd: Date | null; filedAt: Date | null }[]): string | null {
+  if (!company || new Set(all.flatMap((d) => day(d.periodEnd ?? d.filedAt) ?? [])).size < 2) return null;
+  return `You have ${COUNT[all.length - 2] ?? all.length} ${all.every((d) => d.type === 'TRANSCRIPT') ? 'calls' : 'documents'} of ${company.replace(/\s+(?:Limited|Ltd\.?|Inc\.?|Corporation|PLC)$/i, '')}`;
+}
+
 export async function getDocument(userId: string, id: string): Promise<DocumentView> {
   const row = await db.filing.findFirst({ where: { id, ownerUserId: userId, status: 'INDEXED' }, include: { instrument: { select: { id: true, name: true } } } });
   if (!row) throw missing();
-  const same: Prisma.FilingWhereInput | null = row.instrumentId ? { instrumentId: row.instrumentId } : row.companyName ? { instrumentId: null, companyName: row.companyName } : null;
-  const [opening, siblings] = await Promise.all([
+  const same = sameCompany(row, userId);
+  const [opening, all, siblings] = await Promise.all([
     openingFor(row),
-    same && row.type !== 'OTHER' ? db.filing.findMany({ where: { ...same, ownerUserId: userId, type: row.type, status: 'INDEXED', id: { not: id } }, orderBy: [{ periodEnd: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 4, select: { id: true, title: true, periodEnd: true } }) : [],
+    same ? db.filing.findMany({ where: same, select: { type: true, periodEnd: true, filedAt: true } }) : [],
+    same && row.type !== 'OTHER' ? db.filing.findMany({ where: { ...same, type: row.type, id: { not: id } }, orderBy: [{ periodEnd: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 4, select: { id: true, title: true, periodEnd: true } }) : [],
   ]);
   return {
     id, title: row.title, type: typeOf(row.type), company: row.instrument ? { id: row.instrument.id, name: displayName(row.instrument.name) } : row.companyName ? { id: null, name: row.companyName } : null,
-    periodEnd: day(row.periodEnd), date: day(row.filedAt), sourceUrl: row.sourceUrl, hasFile: row.storageKey !== null, opening, siblings: siblings.map((s) => ({ ...s, periodEnd: day(s.periodEnd) })),
+    periodEnd: day(row.periodEnd), date: day(row.filedAt), sourceUrl: row.sourceUrl, hasFile: row.storageKey !== null, opening, compare: offer(row.instrument ? displayName(row.instrument.name) : row.companyName, all), siblings: siblings.map((s) => ({ ...s, periodEnd: day(s.periodEnd) })),
   };
 }
 

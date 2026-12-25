@@ -1,6 +1,7 @@
 export * from './common.ts';
 export * from './metrics.ts';
 export * from './document.ts';
+export * from './said.ts';
 export * from './company.ts';
 export * from './scenario.ts';
 export * from './board.ts';
