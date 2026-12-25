@@ -27,6 +27,8 @@ const boardExpectation = z.strictObject({
   /** Shown for each of the companies. "a|b" means either will do. */
   metrics: z.array(z.string()).default([]), notMetrics: z.array(z.string()).default([]),
   types: z.array(z.string()).default([]),
+  /** Pictures of the group: "rank net_npa", "line nim", "since 2022 net_npa". */
+  charts: z.array(z.string()).default([]),
   span: z.number().optional(),
   /** Blocks of the board before the question that must still be there, must be gone, or must be exactly as they were. */
   keeps: z.array(z.string()).default([]), gone: z.array(z.string()).default([]), same: z.array(z.string()).default([]),
@@ -143,6 +145,8 @@ function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard
   }
   for (const k of want.notMetrics) if ([...shown].some((s) => s.endsWith(` ${k}`))) failures.push(`the board shows ${k}`);
   for (const t of want.types) if (!blocks.some((b) => b.type === t)) failures.push(`the board has no ${t}`);
+  const charts = blocks.flatMap((b) => (b.type === 'chart' ? b.metricKeys.map((k) => `${b.since !== undefined ? `since ${b.since}${b.until ? ` to ${b.until}` : ''}` : b.kind} ${k}`) : []));
+  for (const c of want.charts) if (!charts.includes(c)) failures.push(`the board has no chart "${c}", only ${charts.join(', ')}`);
   if (want.span !== undefined && (span.count !== want.span || span.periodType !== 'ANNUAL')) failures.push(`the board covers ${span.count} ${span.periodType}`);
   for (const id of want.keeps) if (!blocks.some((b) => b.id === id)) failures.push(`block ${id} is gone`);
   for (const id of want.same) if (!isDeepStrictEqual(blocks.find((b) => b.id === id), before.find((b) => b.id === id))) failures.push(`block ${id} was changed`);

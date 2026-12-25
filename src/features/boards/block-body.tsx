@@ -16,7 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { ChartData, Provenance, ResolvedBlock, ResolvedBoard } from '@/contracts';
 import { StatementTable } from '@/features/company/statements';
 import { labelOf } from '@/lib/board/rules';
-import { NOT_AVAILABLE, shownUnit } from '@/lib/format';
+import { formatNumber, NOT_AVAILABLE, shownUnit } from '@/lib/format';
 import { sourceLabel } from '@/lib/source-label';
 import { externalUrl } from '@/components/data/safe-url';
 import { RequestError } from '@/features/copilot/http';
@@ -70,7 +70,14 @@ function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
   }
   const asked = d.series.find((s) => s.companyId === d.focus)?.id ?? null;
   if (d.kind === 'rank') {
-    const [period] = d.periods, word = d.higherIsBetter === null ? 'Highest first.' : d.higherIsBetter ? 'Higher is better for this measure. Highest first.' : 'Lower is better for this measure. Lowest first.';
+    const [period, end] = d.periods;
+    if (end) {
+      const moved = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${formatNumber(Math.abs(v))} points`;
+      const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short, end.short, 'Change'], rows: d.series.map((s) => ({ label: s.name, cells: [cell(s.values[0], unit, currency), cell(s.values[1], unit, currency), { text: moved(s.change ?? 0), raw: s.change ?? null }] })) };
+      const good = d.higherIsBetter === null ? '' : `${d.higherIsBetter ? 'A rise' : 'A fall'} is an improvement for this measure. Most improved first.`;
+      return <Switchable name={block.heading} source={source} table={rows}><p className="mb-3 text-[13px] text-ink-soft">From {period.short} to {end.short}, in percentage points. {good}</p><RankBars label={`${block.heading}, from ${period.short} to ${end.short}`} series={d.series.map((s) => ({ ...s, values: [s.change ?? null] }))} focusId={asked} unit={unit} say={moved} /></Switchable>;
+    }
+    const word = d.higherIsBetter === null ? 'Highest first.' : d.higherIsBetter ? 'Higher is better for this measure. Highest first.' : 'Lower is better for this measure. Lowest first.';
     // One row for each company here, because there is only one period.
     const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short], rows: d.series.map((s) => ({ label: s.name, cells: [cell(s.values[0], unit, currency)] })) };
     return <Switchable name={block.heading} source={source} table={rows}><p className="mb-3 text-[13px] text-ink-soft">{period.label}. {word}</p><RankBars label={`${block.heading}, ${period.label}`} series={d.series} focusId={asked} unit={unit} currency={currency} /></Switchable>;

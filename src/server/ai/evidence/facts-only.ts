@@ -1,3 +1,4 @@
+import { changesTold, type Many } from '../agents/many.ts';
 import type { Answer, InstrumentRef } from '../../../contracts/index.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { endSentence } from '../../../lib/text.ts';
@@ -98,7 +99,7 @@ type Known = ReturnType<EvidenceLedger['addFact']>;
 const moveOf = ([latest, before]: Known[]): Move => (!before ? 'single' : latest.value! > before.value! ? 'up' : latest.value! < before.value! ? 'down' : 'same');
 const factBlock = (f: Known) => ({ text: `${f.label}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] });
 
-export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The companies of the conversation, for a question that names none. */ aside?: readonly InstrumentRef[]; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
+export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The companies of the conversation, for a question that names none. */ aside?: readonly InstrumentRef[]; /** Figures of a comparison of many, fetched already. */ many?: Many; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
   const ledger = new EvidenceLedger();
   const named = input.instruments.length ? input.instruments : await companiesInQuestion(input.question, deps.market);
   const instruments = (named.length ? named : [...(input.aside ?? [])]).slice(0, BOARD_LIMITS.companies);
@@ -120,6 +121,11 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
   if (many) {
     const keys = [...new Set(instruments.flatMap((i) => { const { asked } = topicMetrics(question, i.entityType); return asked.length ? asked : overviewMetrics(i.entityType).filter((k) => METRIC_BY_KEY.get(k)?.unit !== 'currency'); }))].slice(0, 5);
     const facts: Known[] = [];
+    if (input.many?.change) {
+      const { change, companies, points } = input.many;
+      for (const c of companies) for (const p of points.get(c.id) ?? []) ledger.addMetric(c, p);
+      for (const k of change.keys) { const told = changesTold(k, input.many, [...ledger.facts.values()]); if (told.length) sections.push({ title: `How far each moved ${change.newest ? `since ${change.from}` : `from ${change.from} to ${change.to}`}`, blocks: told }); }
+    }
     for (const i of instruments) facts.push(...(await addMetrics({ deps, ledger }, i, keys, 'ANNUAL', 1)).facts.filter((f) => f.value !== null));
     for (const k of keys) {
       const d = METRIC_BY_KEY.get(k)!, low = d.higherIsBetter === false, mine = facts.filter((f) => f.metricKeys?.[0] === k).sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!));

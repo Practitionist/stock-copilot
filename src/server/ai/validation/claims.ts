@@ -1,4 +1,5 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
+import { changeProblem } from './changes.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
 import { directionProblem, saysMovement } from './direction.ts';
 import type { Fact } from './factsheet.ts';
@@ -130,7 +131,7 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     if (missingThing === '') continue;
     if (missingThing) { add('unsupported_claim', missingThing); continue; }
     // With a passage beside it the words are that document's, as before.
-    const placed = src.companiesIn && !src.passages.length ? rankingProblem(own, src.facts, src.allFacts, src.companiesIn) : null;
+    const placed = src.companiesIn && !src.passages.length ? changeProblem(own, src.facts, src.allFacts, src.companiesIn) ?? rankingProblem(own, src.facts, src.allFacts, src.companiesIn) : null;
     const compared = placed ?? (src.companiesIn ? comparisonProblem(own, src.facts, src.companiesIn) : null);
     if (compared) add('unsupported_claim', compared);
     const state = readStates(own, { ...src, passageSentences });

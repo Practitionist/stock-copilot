@@ -25,13 +25,12 @@ In the answer, give the direct answer and at most two short sections that say wh
 Never write about the board, a chart or a table, for example "the board now shows 10 years": our code lists each change. If the reader only asked to change the board, change it and return an empty headline, no sections and no gaps.
 `);
 
-export const MANY_COMPANIES = definePrompt('many-companies', '1.0.0', `
-The question compares many companies. Our code has already fetched the figures and drawn the board: do not call a tool, unless the question asks for a measure or a year that is not below. FACTS and PLACES are complete. PLACES gives the order for each measure. Copy a place from it and never work one out.
-- Headline: the company asked about and its place on the first measure asked for. When no company is asked about, who is first.
-- Then one section called "What the numbers show" with one block for each measure asked for, in the order of the question. First sentence: who is lowest and who is highest: "<company> had the lowest <measure> of the seven banks, at <figure>, and <company> the highest, at <figure>." Write the real number of companies compared, as a word. If the company asked about is neither, add: "<company> had the third lowest <measure> of the seven banks, at <figure>."
-- When a company is asked about, add a section called "What changed" with one block for each measure: its newest figure against the year before.
-- A place always says "of the <number> banks" (or companies), with lowest or highest. Never write best, worst, top, leads, or ahead. Never name more than two companies in one sentence. Write "gross NPA", "net NPA" and "net interest margin".
-- Cite only the figures of the companies that the block names.
+export const MANY_COMPANIES = definePrompt('many-companies', '1.1.0', `
+The question compares many companies. Our code has already fetched every figure we hold, drawn the board and written the core of the answer: do not call a tool, unless the question asks for a measure that is not below or for the words of a report.
+- READY holds sentences that are checked, each with its ids. Use its headline, its sections and its blocks as they are, word for word, in that order, one block for each line. Leave nothing out.
+- Add a block of your own only when the question asks for something that READY does not say, from FACTS, PLACES or CHANGES. Copy a place or a change from them and never work one out. A size of a change is in percentage points and never a per cent.
+- Never say that a figure is missing when it is in FACTS. Never write about what a page or a board shows, or why something was not visible.
+- A place always says "of the <number> banks" (or companies), the number as a word, with lowest or highest. Never write best, worst, top, leads, or ahead. Never name more than two companies in one sentence. Write "gross NPA", "net NPA" and "net interest margin".
 `);
 
 export const REFRAME = definePrompt('reframe', '1.0.0', `

@@ -45,6 +45,10 @@ export function chartProblem(block: Extract<BlockContent, { type: 'chart' }>, co
     if (out.length) return `${d.label} is not a meaningful measure for ${KINDS[out[0].entityType]}, so ${list(out.map((c) => c.short))} cannot be on this chart. ${suggestFor(out[0])}`;
   }
   if (block.kind === 'rank' && (metrics.length !== 1 || companies.length < 2)) return 'Companies in order need exactly one measure and at least two companies.';
+  if (block.since !== undefined || block.until !== undefined) {
+    if (block.kind !== 'rank' || block.since === undefined || (block.until !== undefined && block.until <= block.since)) return 'A change needs companies in order, a year to count from, and a later year to count to.';
+    if (metrics.some((d) => d.unit !== 'percent')) return 'Only a measure in per cent can be compared by how far it moved. Use a chart over the years.';
+  }
   if (block.kind === 'combo') {
     if (metrics.length !== 2 || companies.length !== 1) return 'A chart of bars with a line needs exactly two measures and one company.';
   } else if (new Set(metrics.map((d) => d.unit)).size > 1) return `${list(metrics.map((d) => d.label))} are in different units, so they cannot share one axis. Use a separate chart for each, or bars with a line for one company.`;

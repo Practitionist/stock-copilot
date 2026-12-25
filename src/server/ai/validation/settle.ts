@@ -5,7 +5,8 @@ import { checkText, HEADLINE, type EvidenceIndex } from './answer.ts';
 import { companyFinder } from './binding.ts';
 import type { Fact } from './factsheet.ts';
 import { extractNumbers, matchesFact, normaliseText } from './grounding.ts';
-import { placeInWords, saysPlace } from './ranking.ts';
+import { changeInWords, changesOf, saysChange } from './changes.ts';
+import { LABEL, placeInWords, saysPlace } from './ranking.ts';
 import { sentencesOf } from './sentences.ts';
 import { findTerms } from './terms.ts';
 
@@ -24,10 +25,10 @@ const usable = (f: Fact) => f.company !== undefined && f.periodEnd != null && f.
 const newestFirst = (a: Fact, b: Fact) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? '');
 
 /** One sentence for each measure of each company: the newest figure, and the one before it when `years` allows. */
-export function sayFacts(facts: readonly Fact[], { measures, years }: { measures: number; years: number }): { text: string; citationIds: string[] } | null {
+export function sayFacts(facts: readonly Fact[], { measures, years, brief = false }: { measures: number; years: number; /** "Net NPA", as in a comparison of many. */ brief?: boolean }): { text: string; citationIds: string[] } | null {
   const groups = [...Map.groupBy(facts.filter(usable), (f) => `${f.company!.id} ${f.metricKeys![0]} ${f.periodType}`).values()].map((g) => g.sort(newestFirst)).slice(0, measures);
   const said = groups.map((g) => {
-    const [now, ...before] = g.filter((f) => f.value !== null).slice(0, years), name = `${owner(g[0])} ${small(what(g[0])!)}`, many = /(?:loans|days|deposits|borrowings)$/i.test(name);
+    const [now, ...before] = g.filter((f) => f.value !== null).slice(0, years), name = `${owner(g[0])} ${(brief && LABEL[g[0].metricKeys![0]]) || small(what(g[0])!)}`, many = /(?:loans|days|deposits|borrowings)$/i.test(name);
     if (!now) return { text: `${name} ${many ? 'are' : 'is'} not available.`, facts: [g[0]] };
     const older = before.map((f) => `, against ${displayValue(f.value, f.unit, f.currency)} in the ${when(f)}`).join('');
     return { text: `${name} ${many ? 'were' : 'was'} ${displayValue(now.value, now.unit, now.currency)} in the ${when(now)}${older}.`, facts: [now, ...before] };
@@ -49,6 +50,15 @@ function meant(sentence: string, cited: readonly Fact[], evidence?: EvidenceInde
 }
 
 type Said = { text: string; citationIds: string[] };
+/** "It improved the most", said in a way we cannot check: the change of each cited company between the two cited years, with its true place. */
+function changesMeant(cited: readonly Fact[], evidence: EvidenceIndex): Said | null {
+  const all = [...evidence.facts.values()], year = (f: Fact) => Number(f.periodEnd?.slice(0, 4));
+  const told = [...Map.groupBy(cited.filter((f) => usable(f) && f.value !== null && f.periodType === 'ANNUAL'), (f) => `${f.company!.id} ${f.metricKeys![0]}`).values()].filter((fs) => fs.length > 1).slice(0, 2).flatMap((fs) => {
+    const years = fs.map(year).sort(), list = changesOf(all, fs[0].metricKeys![0], years[0], years.at(-1)!), mine = list.find((c) => c.company.id === fs[0].company!.id);
+    return mine ? [changeInWords(mine, list, (id) => shortName(list.find((c) => c.company.id === id)!.company), !all.some((f) => usable(f) && f.value !== null && f.metricKeys![0] === fs[0].metricKeys![0] && year(f) > years.at(-1)!))] : [];
+  });
+  return told.length ? { text: told.map((t) => t.text).join(' '), citationIds: told.flatMap((t) => t.citationIds) } : null;
+}
 /** The block with its good sentences kept and the figures of the others said by our code. Null when nothing can be kept. */
 function settleText(block: Said, title: string | undefined, evidence: EvidenceIndex, limits: { measures: number; years: number }): Said | null {
   const passes = (b: Said) => !checkText({ where: '', ...b, requireCitation: true, title }, evidence).length;
@@ -58,7 +68,8 @@ function settleText(block: Said, title: string | undefined, evidence: EvidenceIn
   const rest = [...new Set(sentences.filter((s) => !good.includes(s)).flatMap((s) => meant(s, cited, evidence)))].filter((f) => !has(f));
   // "The lowest of them all" said in words we cannot check is a question of place, so the place we work out is what is said.
   const places = sentences.some((s) => !good.includes(s) && saysPlace(s)) ? rest.slice(0, 2).map((f) => (f.company ? placeInWords(f, [...evidence.facts.values()], shortName(f.company), small(what(f) ?? '')) : null)) : [];
-  const ours = places.length && places.every((x) => x !== null) ? { text: places.join(' '), citationIds: rest.slice(0, 2).map((f) => f.id) } : sayFacts(rest, limits);
+  const moved = sentences.some((s) => !good.includes(s) && saysChange(s)) ? changesMeant(cited, evidence) : null;
+  const ours = moved ? moved : places.length && places.every((x) => x !== null) ? { text: places.join(' '), citationIds: rest.slice(0, 2).map((f) => f.id) } : sayFacts(rest, limits);
   if (!ours) return null;
   const both = { text: [kept, ours.text].filter(Boolean).join(' '), citationIds: block.citationIds };
   return kept && passes(both) ? both : passes(ours) ? ours : null;

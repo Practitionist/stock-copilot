@@ -103,7 +103,7 @@ function settle(block: BoardBlock, before: Board, after: Board, companies: Compa
   const mine = () => companiesOf(b, after).flatMap((id) => companies.get(id) ?? []);
   if (b.type === 'chart') {
     // One company has no order. Its years are the next best thing.
-    const chart = b.kind === 'rank' && mine().length === 1 ? { ...b, kind: 'line' as const } : b;
+    const chart = b.kind === 'rank' && mine().length === 1 ? { ...b, kind: 'line' as const, since: undefined, until: undefined } : b;
     const wrong = chartProblem(chart, mine());
     if (!wrong) return { block: chart };
     // Those already on it stay; otherwise as many of the new ones as fit together.

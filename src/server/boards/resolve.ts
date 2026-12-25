@@ -1,3 +1,4 @@
+import { pointsBetween } from '@/server/finance/change';
 import 'server-only';
 import { buildFlow, flowInput } from '@/components/charts/geometry/flow';
 import {
@@ -158,7 +159,7 @@ function fill(b: BoardBlock, s: Sources): Filled {
     case 'chart': {
       const entries = mine.flatMap((c) => b.metricKeys.flatMap((k) => entry(s, c, k)));
       const focus = b.focus && mine.some((c) => c.id === b.focus) ? b.focus : null;
-      if (b.kind === 'rank') return ranking(entries, focus, s);
+      if (b.kind === 'rank') return b.since === undefined ? ranking(entries, focus, s) : changing(entries, focus, s, b.since, b.until);
       const { periods, series, notes } = lineUp(entries, s.board.span, s.board.companyIds);
       const drawn = series.filter((x) => x.values.some((v) => v !== null));
       const missing = series.flatMap((x, i) => (drawn.includes(x) ? [] : [`${x.name}: ${entries[i].reason ?? whyEmpty(x.reasons, s.board.span.periodType)}`]));
@@ -239,6 +240,20 @@ function ranking(entries: readonly Entry[], focus: string | null, s: Sources): F
   const from = (x: (typeof order)[number]) => entries.find((e) => e.company.id === x.companyId)!.series.history.find((p) => p.periodType === 'ANNUAL' && p.periodEnd.slice(0, 10) === x.ends[at])?.provenance ?? x.source;
   const drawn = order.map((x) => ({ ...x, values: [x.values[at]], reasons: [null], ends: [x.ends[at]], source: from(x) }));
   return { data: { kind: 'rank', focus, higherIsBetter: d.higherIsBetter, unit: d.unit, lineUnit: null, currency: drawn.find((x) => x.currency)?.currency ?? null, periods: [periods[at]], series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))] };
+}
+
+/** How far one percentage moved at each company between the same two years, the most improved first. */
+function changing(entries: readonly Entry[], focus: string | null, s: Sources, since: number, until?: number): Filled {
+  const { periods, series, notes } = lineUp(entries, { periodType: 'ANNUAL', count: BOARD_LIMITS.maxYears }, s.board.companyIds);
+  const years = periods.map((_, i) => Number(series.flatMap((x) => x.ends[i] ?? [])[0]?.slice(0, 4))), having = periods.map((_, i) => series.filter((x) => x.values[i] !== null).length);
+  const from = years.indexOf(since), to = until === undefined ? having.lastIndexOf(Math.max(0, ...having)) : years.indexOf(until);
+  if (from < 0 || to <= from) return empty(`We do not hold the figures of ${from < 0 ? since : until ?? 'a later year'} for these companies.`);
+  const both = series.filter((x) => x.values[from] !== null && x.values[to] !== null);
+  const missing = series.filter((x) => !both.includes(x)).map((x) => `${x.name}: not in the comparison, because we have no figure for ${periods[x.values[from] === null ? from : to].short}.`);
+  if (both.length < 2) return empty(missing.join(' '));
+  const { definition: d } = entries[0].series, best = d.higherIsBetter === false ? 1 : -1;
+  const drawn = both.map((x) => ({ ...x, change: pointsBetween(x.values[from]!, x.values[to]!).points, values: [x.values[from], x.values[to]], reasons: [null, null], ends: [x.ends[from], x.ends[to]] })).sort((a, b) => (a.change - b.change) * best || a.name.localeCompare(b.name));
+  return { data: { kind: 'rank', focus, higherIsBetter: d.higherIsBetter, unit: d.unit, lineUnit: null, currency: null, periods: [periods[from], periods[to]], series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))] };
 }
 
 function latestTable(b: Of<'compare'>, mine: BoardCompany[], s: Sources): Filled {

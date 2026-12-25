@@ -11,12 +11,13 @@ export function assumptionText({ assumptions, years }: Pick<Extract<BlockContent
 }
 export const spanText = ({ periodType, count }: Board['span']): string => `the last ${count} ${periodType === 'ANNUAL' ? 'years' : 'quarters'}`;
 
+const sinceText = ({ since, until }: { since?: number; until?: number }) => (until === undefined ? `since ${since}` : `from ${since} to ${until}`);
 /** What a block shows, to follow "Added" or "Removed": "a chart of operating margin". */
 export function blockText(block: BlockContent, companies: Companies): string {
   const of = (id: string) => companies.get(id)?.short ?? id;
   switch (block.type) {
     case 'tiles': return `headline figures: ${metricNames(block.metricKeys)}`;
-    case 'chart': return block.kind === 'rank' ? `${metricNames(block.metricKeys)} of each company in order` : `a chart of ${metricNames(block.metricKeys)}`;
+    case 'chart': return block.since !== undefined ? `how far ${metricNames(block.metricKeys)} moved at each company, ${sinceText(block)}` : block.kind === 'rank' ? `${metricNames(block.metricKeys)} of each company in order` : `a chart of ${metricNames(block.metricKeys)}`;
     case 'compare': return `a table of ${metricNames(block.metricKeys)}`;
     case 'statements': return `the ${STATEMENT[block.statement]} of ${of(block.companyId)}`;
     case 'screen': return 'a list of companies that meet your conditions';
@@ -38,7 +39,7 @@ export function headingOf(block: BlockContent, board: Pick<Board, 'companyIds'>,
   const start = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   switch (block.type) {
     case 'tiles': return `${names}: key figures`;
-    case 'chart': case 'compare': if (many(block, board)) return block.type === 'chart' ? `${list(block.metricKeys.map(wideLabel))}: ${block.kind === 'rank' ? 'latest year' : 'over the years'}` : `All ${companiesOf(block, board).length} side by side`; return block.metricKeys.length > 4 ? `${names}, side by side` : `${start(metricNames(block.metricKeys))}: ${names}`;
+    case 'chart': case 'compare': if (many(block, board)) return block.type === 'chart' ? `${list(block.metricKeys.map(wideLabel))}: ${block.since !== undefined ? `change ${sinceText(block)}` : block.kind === 'rank' ? 'latest year' : 'over the years'}` : `All ${companiesOf(block, board).length} side by side`; return block.metricKeys.length > 4 ? `${names}, side by side` : `${start(metricNames(block.metricKeys))}: ${names}`;
     case 'statements': return `${start(STATEMENT[block.statement])}: ${names}`;
     case 'screen': return 'Companies that meet your conditions';
     case 'moneyFlow': return `Where the money went: ${names}`;

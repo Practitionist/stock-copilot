@@ -5,7 +5,7 @@ import type { EvidenceLedger, FactInput } from './ledger.ts';
 import { safeLabel } from './untrusted.ts';
 
 /** Money the lender owes, or a ratio that compares it. Its customers ("borrowers") and "bad debts" are its loans, which is another question. */
-const OWED = /(?<!\bbad )\bdebts?\b|\bborrow(?:s|ed|ings?)?\b|\bleveraged?\b|\bkarz[ae]?\b|\binterest\s+cover\w*\b|\bcurrent\s+ratio\b/i;
+const OWED = /(?<!\b(?:bad|kharab|doob\w*|phans\w*) )\b(?:debts?|karz[ae]?)\b|\bborrow(?:s|ed|ings?)?\b|\bleveraged?\b|\binterest\s+cover\w*\b|\bcurrent\s+ratio\b/i;
 export const asksWhatLenderOwes = (question: string, entityType: InstrumentRef['entityType']): boolean => (entityType === 'BANK' || entityType === 'NBFC') && OWED.test(question);
 
 const WHY = {

@@ -82,6 +82,19 @@ describe('filling a board', () => {
     assert.deepEqual(series.filter((s) => s.metricKey === 'revenue').map((s) => s.currency), ['USD', 'USD', 'INR']);
     assert.ok(series.every((s) => s.source?.source === 'fixture'));
   });
+  it('puts companies in order by how far they moved, and says who lacks a year', async () => {
+    // One of them has no 2026 yet, so all are counted to 2025.
+    const rank = (over: object) => add({ type: 'chart', kind: 'rank', metricKeys: ['operating_margin'], ...over });
+    const b = asBoard(await change(p, await create(p, ['NSE:DOL', 'NSE:RUP', 'NASDAQ:SEP']), rank({ since: 2023 }), rank({ since: 2024 })));
+    const moved = (n: number) => data(b, 'chart', n).series.map((s) => [s.companyId, s.values, s.change]);
+    assert.deepEqual(moved(0), [['NSE:RUP', [10.75, 10.25], -0.5], ['NSE:DOL', [23, 21], -2], ['NASDAQ:SEP', [32, 30], -2]]);
+    assert.deepEqual(data(b, 'chart').periods.map((x) => x.short.slice(-4)), ['2023', '2025']);
+    assert.ok(!moved(1).some(([id]) => id === 'NSE:RUP'));
+    assert.match(b.blocks[1].notes.join(), /Rupee Mills: not in the comparison, because we have no figure for/);
+    // Only a percentage has points to move by, and a change needs its years in order.
+    const from = await create(p);
+    for (const block of [{ metricKeys: ['revenue'], since: 2023 }, { since: 2025, until: 2024 }, { kind: 'line', since: 2023 }, { until: 2025 }]) assert.equal((await change(p, from, rank(block))).status, 400, JSON.stringify(block));
+  });
   it('keeps the place of a year without a report, with the reason', async () => {
     const c = data(asBoard(await change(p, await create(p), line(['operating_margin']))), 'chart');
     assert.deepEqual(c.periods.map((x) => x.short), ['2023', '2024', '2025', '2026']);

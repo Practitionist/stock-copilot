@@ -43,15 +43,18 @@ export const headingField = { /** Replaces the heading we would write. */ title:
 const several = { ...headingField, companyIds: z.array(companyId).min(1).max(L.companies).optional() };
 const single = { ...headingField, companyId };
 
+/** The year a financial year ends in. */
+const chartYear = z.number().int().min(1990).max(2100);
 /** Blocks that are a request and nothing else, so anyone may send them as they are. */
 export const requestBlocks = [
   /** Latest full-year figure of each measure for each company, with its history for a small line. */
   z.strictObject({ type: z.literal('tiles'), ...several, metricKeys: metricKeys(L.tiles) }),
   /**
    * One line or set of bars for each measure and company. `combo` is one company and two measures: bars, then a line.
-   * `rank` is one measure in the newest full year all of them have, the companies in order. `focus` is the company it is about.
+   * `rank` is one measure in the newest full year all of them have, the companies in order. With `since` it is how far each
+   * moved from that year to the newest one, or to `until`. `focus` is the company it is about.
    */
-  z.strictObject({ type: z.literal('chart'), ...several, kind: z.enum(['line', 'bars', 'combo', 'rank']), metricKeys: metricKeys(L.chartMetrics), focus: companyId.optional() }),
+  z.strictObject({ type: z.literal('chart'), ...several, kind: z.enum(['line', 'bars', 'combo', 'rank']), metricKeys: metricKeys(L.chartMetrics), focus: companyId.optional(), since: chartYear.optional(), until: chartYear.optional() }),
   /** A table. `latest` puts companies side by side with bars; `span` shows every period of the board. */
   z.strictObject({ type: z.literal('compare'), ...several, over: z.enum(['latest', 'span']), metricKeys: metricKeys(L.compareMetrics) }),
   z.strictObject({ type: z.literal('statements'), ...single, statement: z.enum(['income', 'balance', 'cash']) }),
@@ -132,6 +135,7 @@ export interface BoardSeries {
   /** The real last day of the period behind each value. Companies whose years end in different months share a column. */
   ends: (string | null)[];
   source: Provenance | null;
+  /** Percentage points from the first value to the last, on a `rank` chart of changes. */ change?: number;
 }
 export interface ChartData { kind: 'line' | 'bars' | 'combo' | 'rank'; /** The company it is about, when that company is on it. */ focus: string | null; /** Of the measure of a `rank` chart, whose series come best first. */ higherIsBetter: boolean | null; unit: MetricUnit; /** Unit of the line in a combo. */ lineUnit: MetricUnit | null; currency: 'INR' | 'USD' | null; periods: BoardPeriod[]; series: BoardSeries[] }
 export interface TilesData { tiles: { companyId: string; /** Label, unit, latest full year and history, newest first. */ series: MetricSeries; reason: string | null }[] }

@@ -14,13 +14,13 @@ import { GROUNDING_VALIDATOR_VERSION } from '../validation/grounding.ts';
 import { companyFinder } from '../validation/binding.ts';
 import { sentencesOf } from '../validation/sentences.ts';
 import { parseComparison } from '../validation/comparison.ts';
-import { blockKey, NEUTRAL_HEADLINE, cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
+import { checkText, blockKey, NEUTRAL_HEADLINE, cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
 import { withoutDefinitions, withoutDenial } from '../validation/explain.ts';
 import { leadWithNewest, movedToGaps, SAYS_MISSING, settle } from '../validation/settle.ts';
 import { findTerms } from '../validation/terms.ts';
 import { tidyDraft } from '../validation/tidy.ts';
 import { addMetrics } from '../tools/market-tools.ts';
-import { marginNotes } from './many.ts';
+import { changeHeadline, lackingNotes, complete, marginNotes, needsNoTools, readyFor } from './many.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
@@ -48,12 +48,13 @@ function ownNotes(answer: Answer, { input, ledger }: CopilotSession): string[] {
   const about = (key: string, ids: Iterable<string>) => [...ids].some((id) => ledger.facts.get(id)?.metricKeys?.includes(key));
   const cited = usesOf(answer).flatMap((u) => u.citationIds);
   const deposits = about('x:deposits', ledger.facts.keys()) && (about('x:deposits', cited) || about('x:debt', cited));
-  return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : []), ...marginNotes(cited, ledger), ...ledger.cautionsFor(cited)];
+  return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : []), ...marginNotes(cited, ledger), ...lackingNotes({ input, ledger }), ...ledger.cautionsFor(cited)];
 }
 /** `asked`: who noticed that advice was asked for. Only the gate's own cases were written as two sides, so only they are called that. */
 function finalise(answer: Answer, session: CopilotSession, asked: AskedBy): Answer {
   const { question } = session.input;
-  const clean = cleanUncited(answer, session.ledger, question);
+  const lead = asked ? null : changeHeadline(session);
+  const clean = cleanUncited(lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, session.ledger, question);
   const noted = { ...clean, gaps: [...ownNotes(clean, session), ...clean.gaps] };
   if (!asked) return noted;
   // "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick.
@@ -78,7 +79,7 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
   // "And its margin?" names nobody. The model had looked somebody up, or the board shows who it is about.
   const looked = session ? [...new Set([...session.ledger.facts.values()].flatMap((f) => (f.company ? [f.company.id] : [])))] : [];
   const aside = looked.length ? (await Promise.all(looked.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null) : input.recent?.length ? input.recent.slice(-1) : input.board?.onBoard ?? [];
-  const { answer, ledger } = await buildFactsOnly({ aside, question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
+  const { answer, ledger } = await buildFactsOnly({ aside, ...(input.many ? { many: input.many } : {}), question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
   // Written entirely by code, so it skips the clean-up meant for model text.
   if (draft && session) answer.gaps.splice(1, 0, ...cleanUncited({ ...draft, headline: '', headlineCitationIds: [], sections: [] }, session.ledger, input.question).gaps);
   // A what-if that the model put on the board stays there, so what it is gets said here too.
@@ -112,7 +113,10 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
   const advice: AskedBy = asked.reframe ? 'rules' : asksForAdvice ? 'model' : null;
   input = { ...asked, reframe: advice !== null };
   const drawn = Boolean(input.board?.saves), tidy = (a: Answer) => tidyDraft(movedToGaps(withoutExplaining(a, session), ledger), { drawn });
-  const draft = tidy(written);
+  // A comparison of many has its core written by code, so what the model could not say in words we can check needs no second call.
+  const { many } = input, own = many && !advice && needsNoTools(input.question, many) ? readyFor(session) : null;
+  const passes = (t: { text: string; citationIds: string[] }, title?: string) => !checkText({ where: '', ...t, requireCitation: true, title }, ledger).length;
+  const draft = own ? complete(tidy(written), own, passes) : tidy(written);
   if (!draft.sections.length) {
     // Nothing in it could be checked, so a second try would only cost money.
     // A model in doubt calls an order about a chart a question for advice. With nothing said there is no advice in it.

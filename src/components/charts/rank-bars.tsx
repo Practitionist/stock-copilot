@@ -8,7 +8,7 @@ import type { Series } from './types';
  * Companies in order for one measure and one period, one bar each on a shared scale from zero. The one the reader asked
  * about has the strong colour, a heavier name and a word for screen readers. Every figure is printed, so there is nothing to point at.
  */
-export function RankBars({ label, series, focusId, unit, currency = 'INR' }: { label: string; series: readonly Series[]; focusId: string | null; unit: UnitKind; currency?: CurrencyCode }) {
+export function RankBars({ label, series, focusId, unit, currency = 'INR', say = (v) => amount(v, unit, currency) }: { label: string; series: readonly Series[]; focusId: string | null; unit: UnitKind; currency?: CurrencyCode; /** How a figure is printed, when it is not the unit alone. */ say?: (v: number) => string }) {
   const known = real(series.map((s) => s.values[0])), low = Math.min(0, ...known), span = Math.max(0, ...known) - low || 1;
   const at = (v: number) => ((v - low) / span) * 100;
   return (
@@ -23,7 +23,7 @@ export function RankBars({ label, series, focusId, unit, currency = 'INR' }: { l
               <span className="viz-grow-x absolute inset-y-0 rounded-[2px]" style={{ left: `${Math.min(at(0), at(v))}%`, width: `max(1px, ${Math.abs(at(v) - at(0))}%)`, background: mine || !focusId ? 'var(--viz-1)' : 'var(--viz-mute)' }} />
               {low < 0 ? <span className="absolute -inset-y-0.5 w-px bg-ink-soft" style={{ left: `${at(0)}%` }} /> : null}
             </span>
-            <span className={cn('tabular text-right whitespace-nowrap', mine && 'font-semibold')}>{amount(v, unit, currency)}</span>
+            <span className={cn('tabular text-right whitespace-nowrap', mine && 'font-semibold')}>{say(v)}</span>
           </li>
         );
       })}

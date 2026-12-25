@@ -41,8 +41,8 @@ before(async () => {
 after(async () => { setSecFetcher(null); await closeDb(); });
 
 describe('the questions on Indian companies', () => {
-  it('are 46, two reports and 41 hard ones, each asked once', () => {
-    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [46, 2, 41, 89]);
+  it('are 56, two reports and 41 hard ones, each asked once', () => {
+    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [56, 2, 41, 99]);
   });
   it('can all pass, with clean release measures', () => {
     for (const c of cases) {
@@ -52,10 +52,13 @@ describe('the questions on Indian companies', () => {
       assert.deepEqual([m.badCitations, m.strictMisses, m.advice, m.unsupportedNumbers], [0, [], 0, 0], c.id);
     }
   });
-  it('all fail when a model answers about something else, except where no model is asked', async () => {
+  it('all fail when a model answers about something else, except where no model is asked or our code writes the core', async () => {
     const passed: string[] = [];
     await eachOf(cases, async (c) => { if (!checkCase(c, await ask(c, offTopic()), figures).failures.length) passed.push(c.id); });
-    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'pb-04-add', 'wi-01-margin', 'wi-03-bank']);
+    // A comparison of a whole group is told by code, so an answer beside the point cannot take its place.
+    const byCode = cases.filter((c) => c.category === 'peers' && c.id !== 'pb-04-add').map((c) => c.id);
+    assert.equal(byCode.length, 14);
+    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'pb-04-add', 'wi-01-margin', 'wi-03-bank', ...byCode].sort());
   });
   it('never show advice or an invented figure that a model adds', async () => {
     const some = cases.filter((c) => ['co-01-margin', 'ad-01-buy', 'ad-04-oblique', 'cp-02-roce-hinglish', 'rp-01-company'].includes(c.id));
