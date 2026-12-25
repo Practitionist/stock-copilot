@@ -59,13 +59,13 @@ export async function getTestQuestion(id: string): Promise<TestQuestionView> {
   return toView(row);
 }
 
-export async function createTestQuestion(actorId: string, input: z.infer<typeof testQuestionSchema>): Promise<{ id: string }> {
+export async function createTestQuestion(actorId: string, { sample, ...input }: z.infer<typeof testQuestionSchema>): Promise<{ id: string }> {
   const [company, lens] = await Promise.all([db.instrument.count({ where: { id: input.instrumentId } }), input.lensId ? db.lens.count({ where: { id: input.lensId } }) : 1]);
   if (!company) throw new AppError('INVALID_INPUT', 'That company is not in our list.');
   if (!lens) throw new AppError('INVALID_INPUT', 'We could not find that guide.');
   return db.$transaction(async (tx) => {
     const { id } = await tx.testQuestion.create({ data: input, select: { id: true } });
-    await audit(tx, { actorId, action: 'test_question.created', target: target(id) });
+    await audit(tx, { actorId, action: 'test_question.created', target: target(id), meta: sample ? { sample } : {} });
     return { id };
   });
 }

@@ -5,7 +5,7 @@ import { evaluateGate } from '../ai/policy/gate.ts';
 import { createLensSchema } from '../lenses/index.ts';
 import { lintLens } from '../lenses/lint.ts';
 import { testQuestionSchema } from '../test-questions/schemas.ts';
-import { SAMPLE_GUIDES } from './guides.ts';
+import { SAMPLE_GUIDES, sampleSlug } from './guides.ts';
 import { SAMPLE_QUESTIONS } from './questions.ts';
 
 const unique = (list: readonly string[]) => assert.equal(new Set(list).size, list.length);
@@ -15,7 +15,9 @@ describe('sample guides', () => {
     unique(SAMPLE_GUIDES.map((g) => g.key));
     for (const g of SAMPLE_GUIDES) {
       assert.deepEqual(lintLens(g.body, g.title, g.description), [], g.key);
-      assert.ok(createLensSchema.safeParse({ slug: g.key, title: g.title, description: g.description, body: g.body }).success, g.key);
+      const byHand = (slug: string) => createLensSchema.safeParse({ slug, title: g.title, description: g.description, body: g.body }).success;
+      assert.ok(byHand(g.key), g.key);
+      assert.ok(!byHand(sampleSlug(g.key)), 'a name kept for samples cannot be taken by hand');
     }
   });
   it('rely only on measures we compute, and say what to do when one is missing', () => {
@@ -38,8 +40,10 @@ describe('sample test questions', () => {
   it('name a known guide and measures that suit it, and contain no figure', () => {
     for (const q of SAMPLE_QUESTIONS) {
       assert.ok(SAMPLE_GUIDES.some((g) => g.key === q.guide), q.key);
-      assert.ok(q.measures.length > 0 && q.measures.every((m) => METRIC_BY_KEY.has(m)), q.key);
+      assert.ok(q.about.length > 0 && [...q.about, ...q.also].every((m) => METRIC_BY_KEY.has(m)), q.key);
       assert.ok(testQuestionSchema.safeParse({ question: q.question, mustCover: `${q.good} ${q.bad}`, instrumentId: q.company }).success, q.key);
+      assert.equal(q.year !== undefined, q.tests === 'wrong assumption', q.key);
+      assert.equal(q.year === undefined, !/ in the year to March 2025/.test(q.question), q.key);
       assert.doesNotMatch([q.question, q.good, q.bad].join(' ').replace('March 2025', ''), /\d/, q.key);
     }
   });

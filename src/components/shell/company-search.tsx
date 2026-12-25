@@ -10,6 +10,8 @@ import { securityTypes } from '@/lib/security-type';
 export interface CompanySearchProps {
   /** Default is to open the company page. Pass this to use the search as a form picker. */
   onSelect?: (instrument: InstrumentRef) => void;
+  /** The chosen company was taken out of the box or typed over. */
+  onClear?: () => void;
   /** Hidden form field holding the selected instrument id. */
   name?: string;
   label?: string;
@@ -26,7 +28,7 @@ function readResults(body: unknown): InstrumentRef[] {
 }
 export const companyHref = (i: Pick<InstrumentRef, 'exchange' | 'symbol'>) => `/companies/${encodeURIComponent(i.exchange)}/${encodeURIComponent(i.symbol)}`;
 
-export function CompanySearch({ onSelect, name, label = 'Search companies', hideLabel = true, placeholder = 'Search a company', defaultValue, className }: CompanySearchProps) {
+export function CompanySearch({ onSelect, onClear, name, label = 'Search companies', hideLabel = true, placeholder = 'Search a company', defaultValue, className }: CompanySearchProps) {
   const router = useRouter();
   const early = useEarlyInput<HTMLDivElement>();
   const id = useId();
@@ -40,11 +42,23 @@ export function CompanySearch({ onSelect, name, label = 'Search companies', hide
 
   const choose = (item: InstrumentRef | null) => {
     setSelected(item);
+    setTypedOver(false);
     setEntered('');
-    if (!item) return;
+    if (!item) return onClear?.();
     setQuery('');
     if (onSelect) onSelect(item);
     else { router.push(companyHref(item)); setSelected(null); }
+  };
+  /**
+   * Words typed over a chosen company are not that company, until the box puts its name back by itself: it does so when
+   * the person leaves without choosing. So the form always has what the box shows.
+   */
+  const [typedOver, setTypedOver] = useState(false);
+  const typed = (words: string) => {
+    setQuery(words);
+    if (!onClear || !selected || typedOver === (words !== selected.name)) return;
+    setTypedOver(!typedOver);
+    if (typedOver) onSelect?.(selected); else onClear();
   };
   const arrived = useEffectEvent((words: string, items: InstrumentRef[]) => { if (entered === words && items[0]) choose(items[0]); });
 
@@ -82,7 +96,7 @@ export function CompanySearch({ onSelect, name, label = 'Search companies', hide
           <span className="shrink-0 text-[13px] text-ink-faint">{i.exchange} {i.symbol}</span>
         </span>
       )}
-      onQueryChange={setQuery}
+      onQueryChange={typed}
       onValueChange={choose}
     />
     </div>
