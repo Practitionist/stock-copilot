@@ -81,7 +81,7 @@ async function runWhatIf(text: string, desk: BoardDesk, deps: Pick<AiDeps, 'mark
   return { ...reply(`${result.changes.at(-1)}.`, [WHAT_IF_NOTE, ...result.notes]), ...(desk.change ? { board: desk.change } : {}) };
 }
 async function carryOn(id: string, entityType: InstrumentRef['entityType'], market: AiDeps['market']): Promise<Map<string, number | null>> {
-  const r = projectScenario({ entityType, years: await market.getStatementLines(id, { periodType: 'ANNUAL', limit: 6 }), assumptions: {}, ahead: 1, mergers: mergersOf(id) });
+  const r = projectScenario({ entityType, years: await market.getStatementLines(id, { periodType: 'ANNUAL', limit: 6 }), assumptions: {}, ahead: 1, mergers: await market.getMergers?.(id) ?? mergersOf(id) });
   return new Map('error' in r ? [] : r.assumptions.map((a) => [a.key, a.now.value]));
 }
 

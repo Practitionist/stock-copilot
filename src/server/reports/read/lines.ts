@@ -1,6 +1,7 @@
 import type { LineItem } from '../../../contracts/metrics.ts';
 import type { EntityKind } from '../../../contracts/metrics.ts';
 import type { LineMapping, LineSource, ReadRow, ReadTable, ReportStatement } from '../../../contracts/report.ts';
+import { sumMoney } from '../../finance/decimal.ts';
 import { MARKER } from './table.ts';
 
 /**
@@ -18,9 +19,26 @@ interface Found extends ReadRow { name: string; group: string; kind: ReportState
 /** Rows of one set of accounts, with the heading each stands under. */
 class Statement {
   readonly rows: Found[];
-  constructor(tables: readonly ReadTable[]) { this.rows = tables.flatMap((t) => t.rows.map((r) => ({ ...r, kind: t.kind, name: plainLabel(r.label), group: r.under.map(plainLabel).join(' > ') }))); }
+  constructor(tables: readonly ReadTable[]) { this.rows = tables.flatMap((t) => t.rows.map((r, i) => ({ ...r, kind: t.kind, name: r.label ? plainLabel(r.label) : unnamedTotal(t, i), group: r.under.map(plainLabel).join(' > ') }))); }
   all(kind: ReportStatement, name: RegExp, group?: RegExp, not?: RegExp): Found[] { return this.rows.filter((r) => r.kind === kind && name.test(r.name) && (!group || group.test(r.group)) && !not?.test(`${r.group} > ${r.name}`)); }
   one(kind: ReportStatement, name: RegExp, group?: RegExp, not?: RegExp): Found | undefined { return this.all(kind, name, group, not)[0]; }
+}
+const SECTION = /^(?:non-? ?current|current) (?:assets|liabilities)$|^equity$/;
+/** Do these rows give that one, in every column? Each was rounded on its own. */
+function addUp(rows: readonly ReadRow[], total: ReadRow): boolean {
+  return rows.length > 0 && total.cells.length > 0 && total.cells.every((c, i) => {
+    const values = rows.map((r) => r.cells[i]?.value ?? 0), digits = Math.max(0, ...[...rows, total].map((r) => /\.(\d+)/.exec(r.cells[i]?.text ?? '')?.[1].length ?? 0));
+    return c?.value != null && Math.abs(sumMoney([...values, -c.value])) <= ((rows.length + 1) / 2) * 10 ** -digits + 1e-9;
+  });
+}
+/** Some companies print the sum of a section without a name. It gets one only when it is exactly the sum of the section above it. */
+function unnamedTotal(t: ReadTable, at: number): string {
+  for (const section of t.rows[at].under.map(plainLabel).filter((u) => SECTION.test(u))) {
+    let from = at;
+    while (from > 0 && t.rows[from - 1].under.some((u) => plainLabel(u) === section)) from -= 1;
+    if (addUp(t.rows.slice(from, at), t.rows[at])) return `total ${section}`;
+  }
+  return '';
 }
 const plus = (...rows: (Found | undefined)[]): LineSource[] => rows.flatMap((r) => (r ? [{ rowId: r.id, sign: 1 as const }] : []));
 const minus = (...rows: (Found | undefined)[]): LineSource[] => plus(...rows).map((s) => ({ ...s, sign: -1 }));
@@ -54,7 +72,13 @@ const PROPERTY = /^(?:purchase|payments?|acquisition|expenditure|additions?|capi
 
 function general(s: Statement): [LineItem, LineSource[]][] {
   const revenue = s.one('income', /^total revenue(?:s)? from operations(?: net)?$/) ?? s.one('income', /^(?:net )?revenues?(?: from operations| from contracts with customers)?(?: net)?$/) ?? s.one('income', /^total (?:operating )?revenue$/, undefined, /other income/);
-  const expenses = s.one('income', /^total expenses?$|^total expenditure$/), finance = s.one('income', /^finance costs?$|^interest expenses?$|^finance expenses?$/);
+  // Printed only in parts, it is their sum, if with other income they give the printed total.
+  const inParts = revenue ? [] : s.all('income', /^(?:revenues? from )?(?:the )?sales? of (?:products?|services?|goods|traded goods)\b|^revenues? from (?:services|products)$|^other operating (?:revenues?|income)$/, /revenues? from operations|income from operations/);
+  const allIncome = s.one('income', /^total (?:income|revenue)$/), otherIncome = s.one('income', /^other income$/);
+  const earned = revenue ? plus(revenue) : allIncome && otherIncome && addUp([...inParts, otherIncome], allIncome) ? plus(...inParts) : [];
+  const expenses = s.one('income', /^total expenses?$|^total expenditure$/), finance = s.one('income', /^finance costs?$|^interest expenses?$|^finance expenses?$/), depreciation = s.one('income', /^depreciation\b.*(?:expenses?|amortisation|impairment)?$/);
+  // Below the total of expenses stands what is not in it: some companies first show profit before interest and depreciation.
+  const below = (r: Found | undefined) => Boolean(r && expenses && s.rows.indexOf(r) > s.rows.indexOf(expenses));
   const before = s.all('income', /^(?:\(?(?:profit|loss)\)?(?:[ /]*\(?(?:and )?loss\)?)?) before (?:(?:exceptional items|share of).* )?(?:income )?tax(?:es|ation)?\b/, undefined, /comprehensive/);
   const pretax = before.filter((r) => !/exceptional|share of/.test(r.name)).at(-1) ?? before.at(-1);
   const longTerm = s.all('balance', /^(?:long-? ?term )?borrowings$/, NCL), shortTerm = s.all('balance', /^(?:short-? ?term )?borrowings$|^current maturities of (?:long-? ?term|non-? ?current) (?:borrowings|debt)$/, CL);
@@ -63,10 +87,10 @@ function general(s: Statement): [LineItem, LineSource[]][] {
   const currentLiabilities = s.one('balance', /^(?:sub-? ?)?total -? ?(?:of )?current liabilities$/), otherLiabilities = s.one('balance', /^(?:sub-? ?)?total -? ?(?:of )?non-? ?current liabilities$/);
   const allLiabilities = s.one('balance', /^total liabilities$/);
   return [
-    ['revenue', plus(revenue)], ['costOfRevenue', plus(s.one('income', /^cost of (?:sales|revenues?|goods sold)$/))], ['grossProfit', plus(s.one('income', /^gross (?:profit|margin)$/))],
-    ['depreciation', plus(s.one('income', /^depreciation\b.*(?:expenses?|amortisation|impairment)?$/))], ['interestExpense', plus(finance)],
+    ['revenue', earned], ['costOfRevenue', plus(s.one('income', /^cost of (?:sales|revenues?|goods sold)$/))], ['grossProfit', plus(s.one('income', /^gross (?:profit|margin)$/))],
+    ['depreciation', plus(depreciation)], ['interestExpense', plus(finance)],
     // Operating profit as the rest of the product means it: before interest and other income.
-    ['ebit', s.one('income', /^operating profit$|^profit from operating activities$|^results from operating activities$/) ? plus(s.one('income', /^operating profit$|^profit from operating activities$|^results from operating activities$/)) : whole([revenue, expenses], [...plus(revenue), ...minus(expenses), ...plus(finance)])],
+    ['ebit', s.one('income', /^operating profit$|^profit from operating activities$|^results from operating activities$/) ? plus(s.one('income', /^operating profit$|^profit from operating activities$|^results from operating activities$/)) : below(finance) && !depreciation ? [] : earned.length && expenses ? [...earned, ...minus(expenses), ...(below(finance) ? [] : plus(finance)), ...(below(depreciation) ? minus(depreciation) : [])] : []],
     ['pretaxIncome', plus(pretax)], ...taxAndProfit(s), ['eps', basicEps(s)],
     ['receivables', plus(...s.all('balance', /^trade receivables\b(?!.*(?:considered|credit impaired))/), ...s.all('balance', /^-? ?(?:billed|unbilled)$/, /trade receivables$/))], ['inventory', plus(s.one('balance', /^inventor(?:y|ies)$/))], ['currentAssets', plus(s.one('balance', /^(?:sub-? ?)?total -? ?(?:of )?current assets$/))],
     ['ppeNet', plus(s.one('balance', /^property,? ?plant and equipment(?: net)?$|^tangible assets$/))], ['cashAndEquivalents', plus(s.one('balance', /^cash and cash equivalents?$/, CA) ?? s.one('balance', /^cash and cash equivalents?$/))],
@@ -83,7 +107,9 @@ function taxAndProfit(s: Statement): [LineItem, LineSource[]][] {
   // Without a printed total the parts are added. The checks then compare the sum with the profit.
   const parts = s.all('income', /^current (?:income )?tax\b|^deferred (?:income )?tax\b|^(?:short|excess|tax|adjustment|current).*(?:earlier|prior|previous) (?:years?|periods?)/, undefined, /comprehensive|reclassified/);
   // "Owners of the Company", "Equity holders of the parent" or the company's own name: the one that is not the minority.
-  const owners = s.all('income', /./, SHARED_OUT, /comprehensive|earnings|per share/).find((r) => !MINORITY.test(r.name)) ?? s.one('income', /^(?:net )?profit.*attributable to (?:the )?(?:owners|equity ?holders|shareholders|equity shareholders|group)/, undefined, /comprehensive/);
+  // Only the nearest heading counts: this split often stands below "Other comprehensive income".
+  const sharedOut = (r: Found) => { const near = r.group.split(' > ').at(-1)!; return SHARED_OUT.test(near) && !/comprehensive|earnings|per share/.test(`${near} ${r.name}`); };
+  const owners = s.all('income', /./).find((r) => sharedOut(r) && !MINORITY.test(r.name)) ?? s.one('income', /^(?:net )?profit.*attributable to (?:the )?(?:owners|equity ?holders|shareholders|equity shareholders|group)/, undefined, /comprehensive/);
   // With minority owners and no split, the only profit on the page is not the shareholders' own.
   const split = s.all('balance', MINORITY).length > 0 || s.all('income', MINORITY).length > 0;
   const profit = owners ?? (split ? undefined : s.one('income', PROFIT, undefined, NOT_PROFIT));

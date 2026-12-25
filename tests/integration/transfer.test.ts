@@ -12,17 +12,27 @@ import * as linkRoute from '@/app/api/documents/upload-token/route';
 import * as exportRoute from '@/app/api/privacy/export/route';
 import { db } from '@/server/db';
 import { resetEnvForTests } from '@/server/env';
-import { rateLimit, spendTransfer, tooManyViews } from '@/server/lib/rate-limit';
+import { MAX_UPLOAD_BYTES } from '@/lib/upload-limit';
+import { rateLimit, spendTransfer, tooManyViews, TRANSFER_UNITS } from '@/server/lib/rate-limit';
 import { exportBytes, USER_TABLES } from '@/server/privacy/inventory';
 
 const MB = 1024 * 1024;
 const store = new FakeStorage();
 const useStore = (on: boolean) => { for (const [name, value] of Object.entries(store.env())) { if (on) process.env[name] = value; else delete process.env[name]; } resetEnvForTests(); };
 let p: Person;
-const used = async (what = 'transfer') => (await db.rateLimit.findFirst({ where: { key: `app:${what}:${p.id}` } }))?.count ?? 0;
-const setUsed = (count: number, what = 'transfer') => { const key = `app:${what}:${p.id}`, lastRequest = Date.now(); return db.rateLimit.upsert({ where: { key }, create: { key, count, lastRequest }, update: { count, lastRequest } }); };
+/** In megabytes. They are counted in quarters. Screens opened are counted one by one. */
+const unit = (what: string) => (what === 'views' ? 1 : TRANSFER_UNITS);
+const used = async (what = 'transfer') => ((await db.rateLimit.findFirst({ where: { key: `app:${what}:${p.id}` } }))?.count ?? 0) / unit(what);
+const setUsed = (amount: number, what = 'transfer') => { const count = amount * unit(what), key = `app:${what}:${p.id}`, lastRequest = Date.now(); return db.rateLimit.upsert({ where: { key }, create: { key, count, lastRequest }, update: { count, lastRequest } }); };
 const filler = 'The company describes its business in plain words so that this page holds enough readable text. ';
 const pdf = (word: string) => makePdf([[filler, filler, `About ${word}`], [filler, filler, `More about ${word}`]]);
+/** The same PDF with an unused object of that size in the middle, as large pictures are. */
+async function withFiller(pdfBytes: Uint8Array, size: number): Promise<Buffer> {
+  const text = Buffer.from(pdfBytes).toString('latin1'), at = text.indexOf('xref\n0 '), count = Number(/xref\n0 (\d+)/.exec(text)![1]);
+  const head = text.slice(0, at), extra = `${count} 0 obj\n<< /Length ${size} >>\nstream\n${'0'.repeat(size)}\nendstream\nendobj\n`;
+  const table = text.slice(at).replace(`xref\n0 ${count}`, `xref\n0 ${count + 1}`).replace('trailer', `${String(head.length).padStart(10, '0')} 00000 n \ntrailer`).replace(`/Size ${count}`, `/Size ${count + 1}`).replace(/startxref\n\d+/, `startxref\n${head.length + extra.length}`);
+  return Buffer.from(head + extra + table, 'latin1');
+}
 before(async () => { await store.start(); });
 beforeEach(async () => { p = await signUp('transfer'); store.reset(); useStore(true); });
 afterEach(() => useStore(false));
@@ -77,11 +87,11 @@ describe('every read of a stored file is counted', () => {
     assert.ok(store.files.has(pathname));
     assert.equal(await db.filing.count({ where: { ownerUserId: p.id } }), 0);
     store.hideSize = true; // then the most it could be is what counts
-    await setUsed(185);
+    await setUsed(155);
     assert.equal((await complete(pathname)).status, 429);
     await setUsed(0);
     assert.equal((await complete(pathname)).status, 201);
-    assert.equal(await used(), 20);
+    assert.equal(await used(), MAX_UPLOAD_BYTES / MB);
   });
   it('a link costs nothing, and is not given when the file could not be read back', async () => {
     const link = (size: number) => call(linkRoute.POST, p.browser.request('/x', 'POST', { pathname: pathFor(), size }));
@@ -96,6 +106,34 @@ describe('every read of a stored file is counted', () => {
     const { id } = (await complete(pathname)).body.document as { id: string };
     assert.equal((await call(fileRoute.GET, p.browser.request('/x'), { id })).status, 200);
     assert.equal(await used(), 2);
+  });
+  it('a part of a file costs that part, is fetched alone, and only for its owner', async () => {
+    const pathname = pathFor(), bytes = pdf('dunlin');
+    store.add(pathname, bytes);
+    const { id } = (await complete(pathname)).body.document as { id: string };
+    const ask = (range: string, who = p) => { const r = who.browser.request('/x'); r.headers.set('range', range); return fileRoute.GET(r, { params: Promise.resolve({ id }) }); };
+    store.sent = 0;
+    const part = await ask('bytes=5-24');
+    assert.deepEqual([part.status, part.headers.get('content-range'), Buffer.from(await part.arrayBuffer())], [206, `bytes 5-24/${bytes.byteLength}`, Buffer.from(bytes.slice(5, 25))]);
+    assert.deepEqual([await used(), store.sent], [1.25, 20]);
+    assert.equal((await ask(`bytes=0-${bytes.byteLength + 500}`)).headers.get('content-range'), `bytes 0-${bytes.byteLength - 1}/${bytes.byteLength}`);
+    assert.equal((await ask(`bytes=${bytes.byteLength}-${bytes.byteLength + 5}`)).status, 416);
+    assert.equal((await ask('bytes=0-10', await signUp('stranger'))).status, 404);
+    await setUsed(200);
+    assert.equal((await ask('bytes=0-10')).status, 429);
+  });
+  it('a report is read from a part of its file, and a store that fails in the middle is not taken for bad pages', async () => {
+    const company = (await makeInstrument({ country: 'IN' })).id, pathname = pathFor(), report = testReports()[0].pdf;
+    // A long file: the report, then two megabytes nobody needs to see.
+    const large = new Uint8Array(await withFiller(report, 2 * MB));
+    store.add(pathname, large);
+    const { id } = (await complete(pathname)).body.document as { id: string };
+    const read = () => call(figuresRoute.POST, p.browser.request('/x', 'POST', { instrumentId: company }), { id });
+    store.failPartsAfter = 1;
+    assert.match(String((await read()).body.error), /could not reach the file store/);
+    store.failPartsAfter = Infinity; store.sent = 0;
+    assert.equal((await read()).body.status, 'REVIEW');
+    assert.ok(store.sent > 0 && store.sent < large.byteLength / 2, `${store.sent} of ${large.byteLength}`);
   });
   it('reading a report costs only the request that reads it, and a refusal leaves the report as it was', async () => {
     const company = (await makeInstrument({ country: 'IN' })).id;

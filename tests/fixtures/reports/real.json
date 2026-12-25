@@ -1,4 +1,25 @@
 {
+ "asianpaints/FY2026": {
+  "entityType": "GENERAL",
+  "accounts": {
+   "CONSOLIDATED": {
+    "factor": 10000000.0,
+    "pages": {"balance": [232], "income": [233], "cash": [235]},
+    "years": {
+     "2026-03-31": {"revenue": 35583.54, "ebit": 5467.07, "interestExpense": 195.41, "depreciation": 1228.85, "pretaxIncome": 6003.44, "taxExpense": 1608.75, "netIncome": 4325.35, "eps": 45.12, "receivables": 4467.16, "inventory": 5743.69, "currentAssets": 20184.64, "ppeNet": 7146.23, "cashAndEquivalents": 672.83, "totalAssets": 34534.49, "currentLiabilities": 9137.03, "totalLiabilities": 12519.51, "totalDebt": 2293.26, "shareholdersEquity": 21371.59, "operatingCashFlow": 7088.18, "capex": 1467.02, "longTermDebt": 1247.17, "minorityInterest": 643.39},
+     "2025-03-31": {"revenue": 33905.62, "ebit": 4979.87, "interestExpense": 227.02, "depreciation": 1026.34, "pretaxIncome": 5103.07, "taxExpense": 1393.36, "netIncome": 3667.23, "eps": 38.25, "receivables": 4322.36, "inventory": 6719.27, "currentAssets": 16991.68, "ppeNet": 6787.62, "cashAndEquivalents": 445.28, "totalAssets": 30371.37, "currentLiabilities": 8141.23, "totalLiabilities": 10312.32, "totalDebt": 863.75, "shareholdersEquity": 19399.81, "operatingCashFlow": 4423.96, "capex": 1805.32, "longTermDebt": 259.62, "minorityInterest": 659.24}
+    }
+   },
+   "STANDALONE": {
+    "factor": 10000000.0,
+    "pages": {"balance": [184], "income": [184], "cash": [185, 186]},
+    "years": {
+     "2026-03-31": {"revenue": 30769.48, "ebit": 5094.82, "interestExpense": 127.35, "depreciation": 1085.65, "pretaxIncome": 5733.6, "taxExpense": 1489.43, "netIncome": 4244.17, "eps": 44.27, "receivables": 3233.07, "inventory": 4824.74, "currentAssets": 17256.23, "ppeNet": 6040.18, "cashAndEquivalents": 395.38, "totalAssets": 30084.26, "currentLiabilities": 7005.88, "totalLiabilities": 9302.7, "totalDebt": 1189.67, "shareholdersEquity": 20781.56, "operatingCashFlow": 6760.94, "capex": 1177.99, "longTermDebt": 848.94},
+     "2025-03-31": {"revenue": 29552.65, "ebit": 4654.69, "interestExpense": 143.77, "depreciation": 901.85, "pretaxIncome": 4901.6, "taxExpense": 1313.53, "netIncome": 3588.07, "eps": 37.43, "receivables": 3204.9, "inventory": 5848.23, "currentAssets": 14341.94, "ppeNet": 6285.4, "cashAndEquivalents": 178.41, "totalAssets": 26675.48, "currentLiabilities": 6234.29, "totalLiabilities": 7687.73, "totalDebt": 39.4, "shareholdersEquity": 18987.75, "operatingCashFlow": 4124.02, "capex": 1467.19, "longTermDebt": 37.25}
+    }
+   }
+  }
+ },
  "hdfcbank/FY2022": {
   "entityType": "BANK",
   "accounts": {
@@ -100,6 +121,48 @@
     "years": {
      "2026-03-31": {"revenue": 1912185927, "interestIncome": 3075220673, "interestExpense": 1788360400, "netInterestIncome": 1286860273, "netIncome": 746712933, "eps": 48.62, "deposits": 31052504740, "borrowings": 4893946381, "totalDebt": 4893946381, "netAdvances": 29371662693, "securities": 8842014656, "ppeNet": 147246364, "cashAndEquivalents": 2984663461, "totalAssets": 43648863308, "totalLiabilities": 38019854182, "shareholdersEquity": 5629009126, "operatingCashFlow": 1236169905, "capex": 31435316},
      "2025-03-31": {"revenue": 1683023708, "interestIncome": 3005170417, "interestExpense": 1778469527, "netInterestIncome": 1226700890, "netIncome": 673473581, "eps": 44.15, "deposits": 27147148959, "borrowings": 5479308926, "totalDebt": 5479308926, "netAdvances": 26196086171, "securities": 8363596736, "ppeNet": 136553987, "cashAndEquivalents": 2395706712, "totalAssets": 39101989446, "totalLiabilities": 34087743051, "shareholdersEquity": 5014246395, "operatingCashFlow": 1451773037, "capex": 31986944}
+    }
+   }
+  }
+ },
+ "sunpharma/FY2025": {
+  "entityType": "GENERAL",
+  "accounts": {
+   "CONSOLIDATED": {
+    "factor": 1000000.0,
+    "pages": {"balance": [224, 225], "income": [226, 227], "cash": [229]},
+    "years": {
+     "2025-03-31": {"revenue": 525784.4, "ebit": 126963.0, "interestExpense": 2313.6, "depreciation": 25753.9, "pretaxIncome": 137521.3, "taxExpense": 27720.3, "netIncome": 109290.4, "eps": 45.6, "receivables": 130461.1, "inventory": 102433.3, "currentAssets": 525940.6, "ppeNet": 100359.4, "cashAndEquivalents": 102687.7, "totalAssets": 921005.8, "currentLiabilities": 181942.1, "totalLiabilities": 196146.3, "totalDebt": 18696.3, "shareholdersEquity": 722180.2, "operatingCashFlow": 140720.9, "capex": 21285.8, "longTermDebt": 25.2, "minorityInterest": 2679.3},
+     "2024-03-31": {"revenue": 484968.5, "ebit": 104664.9, "interestExpense": 2384.7, "depreciation": 25566.4, "pretaxIncome": 110878.9, "taxExpense": 14394.5, "netIncome": 95763.8, "eps": 39.9, "receivables": 112493.7, "inventory": 98682.9, "currentAssets": 434331.1, "ppeNet": 101923.2, "cashAndEquivalents": 92856.5, "totalAssets": 854996.5, "currentLiabilities": 169837.7, "totalLiabilities": 183737.1, "totalDebt": 28456.9, "shareholdersEquity": 636667.5, "operatingCashFlow": 121349.8, "capex": 22018.1, "longTermDebt": 13.3, "minorityInterest": 34591.9}
+    }
+   },
+   "STANDALONE": {
+    "factor": 1000000.0,
+    "pages": {"balance": [148, 149], "income": [150, 151], "cash": [153, 154]},
+    "years": {
+     "2025-03-31": {"revenue": 230033.3, "ebit": 55543.5, "interestExpense": 8932.1, "depreciation": 12382.7, "pretaxIncome": 50305.7, "taxExpense": 7479.5, "netIncome": 42826.2, "eps": 17.8, "receivables": 117014.3, "inventory": 37874.9, "currentAssets": 187219.8, "ppeNet": 43450.5, "cashAndEquivalents": 4920.2, "totalAssets": 432734.5, "currentLiabilities": 181485.3, "totalLiabilities": 189336.0, "totalDebt": 109544.7, "shareholdersEquity": 243398.5, "operatingCashFlow": 41987.7, "capex": 7105.1, "longTermDebt": 0},
+     "2024-03-31": {"revenue": 202751.7, "ebit": 39869.9, "interestExpense": 7840.8, "depreciation": 16006.2, "pretaxIncome": 34496.5, "taxExpense": 5914.7, "netIncome": 28581.8, "eps": 11.9, "receivables": 88341.6, "inventory": 34236.2, "currentAssets": 149125.4, "ppeNet": 45391.4, "cashAndEquivalents": 3264.6, "totalAssets": 410647.9, "currentLiabilities": 44445.1, "totalLiabilities": 173703.9, "totalDebt": 110466.1, "shareholdersEquity": 236944.0, "operatingCashFlow": -2924.2, "capex": 7492.4, "longTermDebt": 110360.1}
+    }
+   }
+  }
+ },
+ "titan/FY2024": {
+  "entityType": "GENERAL",
+  "accounts": {
+   "CONSOLIDATED": {
+    "factor": 10000000.0,
+    "pages": {"balance": [364], "income": [365], "cash": [367, 368]},
+    "years": {
+     "2024-03-31": {"revenue": 51084, "ebit": 4708, "interestExpense": 619, "depreciation": 584, "pretaxIncome": 4623, "taxExpense": 1127, "netIncome": 3496, "eps": 39.4, "receivables": 1018, "inventory": 19051, "currentAssets": 25608, "ppeNet": 1737, "cashAndEquivalents": 409, "totalAssets": 31550, "currentLiabilities": 16529, "totalLiabilities": 22157, "totalDebt": 7838, "shareholdersEquity": 9393, "operatingCashFlow": 1695, "capex": 691, "longTermDebt": 3302, "minorityInterest": 0},
+     "2023-03-31": {"revenue": 40575, "ebit": 4438, "interestExpense": 300, "depreciation": 441, "pretaxIncome": 4447, "taxExpense": 1173, "netIncome": 3250, "eps": 36.61, "receivables": 674, "inventory": 16584, "currentAssets": 22407, "ppeNet": 1343, "cashAndEquivalents": 232, "totalAssets": 27023, "currentLiabilities": 13264, "totalLiabilities": 15119, "totalDebt": 2195, "shareholdersEquity": 11851, "operatingCashFlow": 1370, "capex": 432, "longTermDebt": 0, "minorityInterest": 53}
+    }
+   },
+   "STANDALONE": {
+    "factor": 10000000.0,
+    "pages": {"balance": [278], "income": [279], "cash": [281, 282]},
+    "years": {
+     "2024-03-31": {"revenue": 47114, "ebit": 4577, "interestExpense": 480, "depreciation": 447, "pretaxIncome": 4607, "taxExpense": 1063, "netIncome": 3544, "eps": 39.94, "receivables": 937, "inventory": 16874, "currentAssets": 22693, "ppeNet": 1380, "cashAndEquivalents": 272, "totalAssets": 32862, "currentLiabilities": 13362, "totalLiabilities": 18405, "totalDebt": 5809, "shareholdersEquity": 14457, "operatingCashFlow": 2030, "capex": 529, "longTermDebt": 3139},
+     "2023-03-31": {"revenue": 38270, "ebit": 4406, "interestExpense": 240, "depreciation": 364, "pretaxIncome": 4465, "taxExpense": 1132, "netIncome": 3333, "eps": 37.54, "receivables": 908, "inventory": 14952, "currentAssets": 20686, "ppeNet": 1068, "cashAndEquivalents": 119, "totalAssets": 25088, "currentLiabilities": 11521, "totalLiabilities": 13094, "totalDebt": 1190, "shareholdersEquity": 11994, "operatingCashFlow": 1810, "capex": 288, "longTermDebt": 0}
     }
    }
   }

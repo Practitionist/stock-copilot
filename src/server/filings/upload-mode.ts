@@ -1,7 +1,7 @@
 import 'server-only';
+import { MAX_UPLOAD_BYTES } from '@/lib/upload-limit';
 import { env } from '@/server/env';
 
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 /**
  * `storage`: the browser sends the file straight to private storage, then calls /api/documents/complete.
  * `direct`: the file is posted to /api/documents (local development).

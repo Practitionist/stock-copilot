@@ -3,6 +3,7 @@ import { METRIC_BY_KEY, type MetricUnit } from '../../../contracts/metrics.ts';
 import type { EvidenceIndex, EvidencePassage } from '../validation/answer.ts';
 import { quotationsIn } from '../validation/answer.ts';
 import type { Fact, FactUnit } from '../validation/factsheet.ts';
+import { isGrowth } from '../../finance/comparable.ts';
 import { extractNumbers } from '../validation/grounding.ts';
 import { displayValue, longDate, periodLabel, type Currency } from './format.ts';
 import { contextOf, locate, pieces } from './sentences.ts';
@@ -13,8 +14,8 @@ const PASSAGE_CHARS = 1600;
 
 export const companyOf = (i: InstrumentRef): NonNullable<Fact['company']> => ({ id: i.id, name: safeLabel(i.name, 60), country: i.country });
 
-export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; basis?: readonly FigureRef[]; about?: Pick<Fact, 'metricKeys' | 'derived' | 'periodType' | 'company'> }
-interface StoredFact extends Fact { formulaVersion: string | null; provenance: Provenance; reason: string | null; periodEnd: string | null; basis: readonly FigureRef[] }
+export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; basis?: readonly FigureRef[]; about?: Pick<Fact, 'metricKeys' | 'derived' | 'periodType' | 'company'>; /** Why it cannot be compared with earlier years. */ caution?: string | null }
+interface StoredFact extends Fact { formulaVersion: string | null; provenance: Provenance; reason: string | null; periodEnd: string | null; basis: readonly FigureRef[]; caution: string | null }
 interface StoredPassage extends EvidencePassage { passage: Passage; provenance: Provenance }
 
 /**
@@ -53,7 +54,7 @@ export class EvidenceLedger implements EvidenceIndex {
     const id = `f${this.facts.size + 1}`;
     const fact: StoredFact = {
       id, label: input.label, value: input.value !== null && Number.isFinite(input.value) ? input.value : null, unit: input.unit, currency: input.currency,
-      source: input.provenance.source, asOf: input.provenance.asOf, formulaVersion: input.formulaVersion, provenance: input.provenance, reason: input.reason ?? null, periodEnd: input.periodEnd ?? null, basis: input.basis ?? [], ...input.about,
+      source: input.provenance.source, asOf: input.provenance.asOf, formulaVersion: input.formulaVersion, provenance: input.provenance, reason: input.reason ?? null, periodEnd: input.periodEnd ?? null, basis: input.basis ?? [], caution: input.caution ?? null, ...input.about,
     };
     this.facts.set(id, fact);
     this.seen.set(`f:${input.dedupe}`, id);
@@ -72,7 +73,7 @@ export class EvidenceLedger implements EvidenceIndex {
       value: point.status === 'OK' && currency !== null ? point.value : null, unit: UNIT[definition.unit], currency: currency ?? undefined,
       about: { metricKeys: [point.key], periodType: point.periodType, company: companyOf(instrument) },
       ...(point.value === null ? {} : { basis: [{ instrumentId: instrument.id, metricKey: point.key, periodType: point.periodType, periodEnd: point.periodEnd.slice(0, 10), value: point.value }] }),
-      periodEnd: point.periodEnd, formulaVersion: point.formulaVersion, reason: point.reason ?? (currency === null ? 'The currency of this amount is not known' : point.status === 'OK' ? null : 'Not reported'),
+      periodEnd: point.periodEnd, formulaVersion: point.formulaVersion, caution: point.caution ?? null, reason: point.reason ?? (currency === null ? 'The currency of this amount is not known' : point.status === 'OK' ? null : 'Not reported'),
       provenance: point.provenance ?? { source: 'computed', sourceUrl: null, asOf: point.periodEnd, licence: 'PUBLIC' },
     });
   }
@@ -100,8 +101,8 @@ export class EvidenceLedger implements EvidenceIndex {
     if (this.passages.get(id)?.text.includes(quote)) this.shown.set(id, quote);
   }
 
-  factLine = (f: Fact & { reason?: string | null }) =>
-    `${f.id} | ${f.label} | ${displayValue(f.value, f.unit, f.currency)}${f.value === null && f.reason ? ` (${f.reason})` : ''} | as of ${f.asOf.slice(0, 10)}`;
+  factLine = (f: Fact & { reason?: string | null; caution?: string | null }) =>
+    `${f.id} | ${f.label} | ${displayValue(f.value, f.unit, f.currency)}${f.value === null && f.reason ? ` (${f.reason})` : ''} | as of ${f.asOf.slice(0, 10)}${f.caution && f.value !== null ? ` | NOTE: ${f.caution}` : ''}`;
   passageBlock = (p: StoredPassage) =>
     fence(p.id, { document: p.passage.filing.title, page: p.passage.page, section: p.passage.section }, p.text);
 
@@ -125,6 +126,17 @@ export class EvidenceLedger implements EvidenceIndex {
       const context = contextOf(p.text, quotes.map((q) => ({ from: p.text.indexOf(q), to: p.text.indexOf(q) + q.length })));
       return [{ type: 'passage', id, filingId: p.passage.filing.id, filingTitle: p.passage.filing.title, page: p.passage.page, section: p.passage.section, quote: quotes[0], ...(context && context !== quotes[0] ? { context } : {}), ...(quotes.length > 1 ? { marks: quotes } : {}), provenance: p.provenance }];
     });
+  }
+
+  /** What has to be said when these facts are used: beside growth always, beside an amount when an earlier year is used too. Also for years in between. */
+  cautionsFor(ids: Iterable<string>): string[] {
+    const used = [...ids].flatMap((id) => this.facts.get(id) ?? []), name = (f: Fact) => `${f.company?.id}|${f.metricKeys?.[0]}`;
+    const several = new Set(used.flatMap((f) => f.company?.id ?? [])).size > 1, say = (f: Fact, c: string) => (several && f.company ? `${f.company.name}: ${c[0].toLowerCase()}${c.slice(1)}` : c);
+    return [...new Set(used.flatMap((f) => {
+      if (f.caution && (f.derived || f.metricKeys?.some(isGrowth))) return [say(f, f.caution)];
+      const earlier = used.filter((x) => x !== f && !x.derived && f.periodEnd && x.periodEnd && name(x) === name(f) && x.periodEnd < f.periodEnd).map((x) => x.periodEnd!).sort()[0];
+      return earlier ? [...this.facts.values()].flatMap((x) => (x.caution && x.value !== null && name(x) === name(f) && x.periodEnd! > earlier && x.periodEnd! <= f.periodEnd! ? [say(x, x.caution)] : [])) : [];
+    }))];
   }
 
   /** For the audit record: ids and labels, not whole documents. */

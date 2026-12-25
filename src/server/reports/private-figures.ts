@@ -7,11 +7,14 @@ import { financeEngine } from '@/server/finance';
 import { pointOf } from '@/server/market/metrics';
 import { toLines } from '@/server/market/statement-lines';
 import { isoDay, parseItems, toDate } from '@/server/market/statements';
+import { looksLikeOrder, safeLabel } from '@/server/ai/evidence/untrusted';
+import { withCautions, type YearBreak } from '@/server/finance/comparable';
+import { formatPeriod } from '@/lib/format';
 import { yearLabel } from './names';
 import { reportSource } from './source';
 
 /** One company's accounts as its viewer sees them from their own confirmed reports. Never stored, cached or shared. */
-export interface OwnFigures { instrumentId: string; entityType: EntityKind; currency: 'INR' | 'USD'; points: MetricPoint[]; lines: StatementLines[]; flags: RedFlag[]; filingIds: string[] }
+export interface OwnFigures { instrumentId: string; entityType: EntityKind; currency: 'INR' | 'USD'; points: MetricPoint[]; lines: StatementLines[]; flags: RedFlag[]; filingIds: string[]; /** Since when the accounts hold another business, for what works out growth itself. */ mergers: { on: string; name: string }[]; /** Years that are not like the ones before them. */ breaks: YearBreak[] }
 
 type Row = ReportStatement & { filing: { id: string; instrumentId: string | null; instrument: Pick<Instrument, 'country'> | null } };
 
@@ -38,18 +41,46 @@ function figuresOf(instrumentId: string, rows: Row[]): OwnFigures {
   const years = [...new Map(rows.filter((r) => r.basis === basis).toReversed().map((r) => [isoDay(r.periodEnd), r])).values()].sort((a, b) => a.periodEnd.getTime() - b.periodEnd.getTime());
   const newest = years.at(-1)!;
   const [entityType, currency] = [newest.entityType, newest.currency === 'USD' ? 'USD' as const : 'INR' as const];
+  const { breaks, mergers, changed } = comparable(years, rows.filter((r) => r.basis === basis));
   const byId = new Map(years.map((y) => [y.id, y]));
   const provenance = (used: readonly Row[], asOf: string): Provenance => ({ source: reportSource((used.length ? used : [newest]).map((r) => r.filingId)), sourceUrl: null, asOf, licence: 'USER' });
   const computed = financeEngine.computeMetrics({ entityType, annual: years.map((y) => ({ id: y.id, basis, periodType: 'ANNUAL', periodEnd: isoDay(y.periodEnd), currency: y.currency, items: parseItems(y.items) })), quarterly: [], price: null, shareholding: [] });
   return {
     instrumentId, entityType, currency, filingIds: [...new Set(rows.map((r) => r.filingId))],
-    points: computed.filter((m) => METRIC_BY_KEY.has(m.key)).map((m) => pointOf(
+    mergers, breaks, points: withCautions(computed.filter((m) => METRIC_BY_KEY.has(m.key)).map((m) => pointOf(
       { key: m.key, periodType: m.periodType, periodEnd: toDate(m.periodEnd), value: m.status === 'OK' ? m.value : null, status: m.status, missing: m.missing, formulaVersion: m.formulaVersion },
       { entityType, country: newest.filing.instrument?.country ?? 'IN' }, { ...provenance(m.inputs.statementIds.flatMap((id) => byId.get(id) ?? []), m.periodEnd), currency },
-    )).sort((a, b) => b.periodEnd.localeCompare(a.periodEnd) || a.key.localeCompare(b.key)),
-    lines: years.toReversed().map((y) => ({ periodType: 'ANNUAL', periodEnd: isoDay(y.periodEnd), fiscalLabel: yearLabel(isoDay(y.periodEnd)), currency, ...toLines(parseItems(y.items)), breaks: [], provenance: provenance([y], isoDay(y.periodEnd)) })),
+    )), breaks).sort((a, b) => b.periodEnd.localeCompare(a.periodEnd) || a.key.localeCompare(b.key)),
+    lines: years.toReversed().map((y) => ({ periodType: 'ANNUAL', periodEnd: isoDay(y.periodEnd), fiscalLabel: yearLabel(isoDay(y.periodEnd)), currency, ...toLines(parseItems(y.items)), breaks: changed.get(y.id) ?? [], provenance: provenance([y], isoDay(y.periodEnd)) })),
     flags: financeEngine.detectRedFlags(computed, entityType),
   };
+}
+
+/** A label comes from the document, so it is shown as words and never as an order. */
+const inWords = (label = '') => (label && !looksLikeOrder(label) ? ` (“${safeLabel(label, 80)}” in your report)` : '');
+const HALF_YEAR_MS = 183 * 86_400_000;
+/** Where the years in a row stop being like each other: what a report says of a year, and what a newer report changed in it. */
+function comparable(years: readonly Row[], all: readonly Row[]): { breaks: YearBreak[]; mergers: OwnFigures['mergers']; changed: Map<string, LineItem[]> } {
+  const breaks: YearBreak[] = [], mergers: OwnFigures['mergers'] = [], changed = new Map<string, LineItem[]>();
+  const says = (r: Row, rule: string) => (Array.isArray(r.integrity) ? r.integrity as { rule?: string; detail?: string }[] : []).find((x) => x?.rule === rule);
+  years.forEach((y, i) => {
+    const end = isoDay(y.periodEnd), year = `the year to ${formatPeriod(end)}`, same = all.filter((r) => r.periodEnd.getTime() === y.periodEnd.getTime());
+    for (const [rule, what, name] of [['merger', 'another business was merged into the company', 'the merger'], ['demerger', 'the company split off a part of its business', 'the split']] as const) {
+      const found = same.map((r) => says(r, rule)).find(Boolean);
+      if (!found) continue;
+      breaks.push({ end, text: `Not like for like: in ${year} ${what}${inWords(found.detail)}. Growth into or out of that year may not be all its own.`, items: null, partYear: true });
+      // The report gives no day. The middle of the year makes sure that no growth is measured from a part of it.
+      mergers.push({ on: new Date(y.periodEnd.getTime() - HALF_YEAR_MS).toISOString().slice(0, 10), name: `${name} in ${year}` });
+    }
+    const before = years[i - 1];
+    if (!before || before.filingId === y.filingId) return;
+    // The year before comes from an older report. If that report gave this year too, and differently, the two years are not on one footing.
+    const older = same.find((r) => r.filingId === before.filingId), mine = parseItems(y.items), theirs = older ? parseItems(older.items) : null;
+    const items = theirs ? (Object.keys(mine) as LineItem[]).filter((k) => k !== 'eps' && typeof mine[k] === 'number' && typeof theirs[k] === 'number' && Math.abs(mine[k] - theirs[k]) > Math.abs(theirs[k]) * 0.005) : [];
+    if (items.length) changed.set(y.id, items);
+    if (items.length || (!older && says(y, 'restated'))) breaks.push({ end, text: `Not like for like: a newer report gives other figures for ${year}. The years before it are from an older report and were not changed.`, items: items.length ? items : null, partYear: false });
+  });
+  return { breaks, mergers, changed };
 }
 
 /** A company as its viewer sees it: with accounts, and of the kind their report says it is. */

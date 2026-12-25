@@ -37,6 +37,10 @@ export class FakeStorage {
   down = false;
   /** Upload links look this many minutes older than they are. */
   linkAge = 0;
+  /** Bytes of files sent. */
+  sent = 0;
+  /** Answers this many requests for a part of a file, then fails. */
+  failPartsAfter = Infinity;
   /** The most files in one page of a list. */
   pageSize = 1000;
   private readonly server = createServer((req, res) => { void this.answer(req, res).catch(() => res.destroy()); });
@@ -47,7 +51,7 @@ export class FakeStorage {
     return this;
   }
   stop() { this.server.closeAllConnections(); return new Promise((done) => this.server.close(done)); }
-  reset() { this.files.clear(); this.requests.length = 0; Object.assign(this, { hasBucket: true, rules: OPEN(), corsRules: true, hideSize: false, down: false, linkAge: 0, pageSize: 1000 }); }
+  reset() { this.files.clear(); this.requests.length = 0; Object.assign(this, { hasBucket: true, rules: OPEN(), corsRules: true, hideSize: false, down: false, linkAge: 0, pageSize: 1000, sent: 0, failPartsAfter: Infinity }); }
   /** Every setting the app needs. */
   env() { return { STORAGE_ENDPOINT: this.url, ...FakeStorage.settings }; }
   add(key: string, bytes: Uint8Array, changedAt = new Date()) { this.files.set(key, { bytes: Buffer.from(bytes), type: 'application/pdf', changedAt }); }
@@ -119,7 +123,11 @@ export class FakeStorage {
       if (req.method === 'DELETE') { this.files.delete(key); res.writeHead(204, cors); return res.end(); }
       const file = this.files.get(key);
       if (!file) throw new Refusal(404, 'NoSuchKey');
-      return send(200, file.type, file.bytes);
+      const part = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+      if (part && (this.failPartsAfter -= 1) < 0) throw new Refusal(503, 'SlowDown');
+      const bytes = part ? file.bytes.subarray(Number(part[1]), Number(part[2]) + 1) : file.bytes;
+      this.sent += bytes.byteLength;
+      return send(part ? 206 : 200, file.type, bytes);
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
       return xml(error.status, `<Error><Code>${error.code}</Code><Message>${error.code}</Message><Resource>${escape(path)}</Resource></Error>`);

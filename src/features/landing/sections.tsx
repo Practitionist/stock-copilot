@@ -4,6 +4,7 @@ import { textLink } from '@/components/ui/styles';
 import { PLAN_SECTIONS } from '@/contracts';
 import { BRAND } from '@/lib/brand';
 import { formatNumber } from '@/lib/format';
+import { MAX_UPLOAD_MB } from '@/lib/upload-limit';
 import { AskForm } from './ask-form';
 import { Panel } from './board-view';
 import type { Covered, LandingData } from './data';
@@ -66,7 +67,7 @@ export function OwnReport() {
           <li className="py-4"><h3 className="text-lg">Code checks that they add up</h3><p className="tabular mt-0.5 text-ink-soft">Here, equity of {crore(totals.equity)} and liabilities of {crore(totals.liabilities)} make {crore(totals.assets)}. That equals the assets.</p></li>
           <li className="py-4"><h3 className="text-lg">You confirm</h3><p className="mt-0.5 text-ink-soft">Until then nothing is used. After that you can chart the company and ask about it. Only you see it.</p></li>
         </ol>
-        <p className="mt-3 text-sm text-ink-soft">Works with PDFs whose text can be selected, up to 20 MB. A scanned page cannot be read yet.</p>
+        <p className="mt-3 text-sm text-ink-soft">Works with PDFs whose text can be selected, up to {MAX_UPLOAD_MB} MB. A scanned page cannot be read yet.</p>
       </div>
     </div>
   );

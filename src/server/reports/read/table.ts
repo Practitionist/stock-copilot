@@ -1,6 +1,7 @@
 import type { Place, ReadCell, ReadPeriod, ReadUnit, ReportBasis, ReportStatement } from '../../../contracts/report.ts';
 import { basisNamed, closeUp, isInternational, isPartYear, isRestated, namesMonth, periodEnd, statementNamed, unitIn } from './headings.ts';
 import { placeAround, startsWithWords, textOf, type Line, type Word } from './layout.ts';
+import { mayBePage } from './printed.ts';
 import { isAmount, isFigureLike, isYear, parseFigure } from './numbers.ts';
 
 /** One statement, or part of one, as found on one panel of a page. */
@@ -23,6 +24,7 @@ function tail(words: readonly Word[]): Word[] {
   return words.slice(from);
 }
 
+const DASHES = /^[-–—−]{1,3}$/;
 const isPlainFigure = (w: Word) => isFigureLike(w.text) && !isYear(w.text);
 /** A row of a table: a sure amount, or words followed by two figures. A small company in crore prints "345" and "290". */
 const hasFigures = (l: Line): boolean => { const t = tail(l.words); return t.some((w) => isAmount(w.text)) || (startsWithWords(l) && t.filter(isPlainFigure).length >= 2 && !statementNamed(textOf(l.words))); };
@@ -47,7 +49,9 @@ export function readTable(printed: readonly Line[], page: number, sides: readonl
   const all = columnsIn(lines);
   if (!all.length) return null;
   const notes = all.slice(0, -1).filter((c, i) => isNoteColumn(c, lines, i === 0 && all.length > 2));
-  const money = all.filter((c) => !notes.includes(c) && c.words.some(isPlainFigure));
+  // "(III - IV)" at the end of labels can stand in line too. A column of amounts holds figures, not numerals. One of nothing but dashes counts beside another.
+  const amounts = all.filter((c) => { const said = c.words.filter((w) => !DASHES.test(w.text)); return said.length > 0 && said.filter(isPlainFigure).length >= said.length / 2; });
+  const money = all.filter((c) => !notes.includes(c) && (amounts.includes(c) || (amounts.length > 0 && c.x0 > amounts[0].x0 && c.words.every((w) => DASHES.test(w.text)))));
   if (!money.length) return null;
   const inMoney = (w: Word) => money.findIndex((c) => middle(w) >= c.x0 - w.h && middle(w) <= c.x1 + w.h);
   // The first row with words on the left and a real amount ends the heading.
@@ -58,7 +62,7 @@ export function readTable(printed: readonly Line[], page: number, sides: readonl
   // Two or three references on a whole page make no column of their own, but the word "Notes" above them says what they are.
   const noteHead = notes.length ? undefined : heading.slice(-HEADING_LINES).flatMap((l) => l.words).findLast((w) => NOTE_HEAD.test(w.text) && w.x1 < money[0].x0);
   if (noteHead) notes.push({ x0: noteHead.x0, x1: noteHead.x1, words: [] });
-  const named = heading.slice(0, HEADING_LINES).flatMap((l, i) => titleAt(heading, i) ?? []);
+  const named = heading.slice(0, HEADING_LINES).flatMap((l, i) => titleAt(heading, i) ?? titleAbove(l, i, lines[first].words[0].x0, money.at(-1)!.x1) ?? []);
   const title = named[0] ?? null, aside = title ? null : besideTable(sides), name = title?.text ?? aside?.text ?? null;
   const head = heading.slice(title ? title.from : Math.max(0, first - HEADING_LINES));
   const around = head.map((l) => textOf(l.words)).join(' ');
@@ -79,7 +83,7 @@ export function readTable(printed: readonly Line[], page: number, sides: readonl
   if (!used.length) return null;
 
   // What the top or the foot of the page calls the accounts, when the title does not say.
-  const running = [printed.slice(0, 3).map((l) => textOf(l.words)), printed.slice(-2).map((l) => textOf(l.words)), sides].map((t) => t.filter((x) => /financial\s+statements?/i.test(x)).join(' '));
+  const running = [printed.slice(0, 3).map((l) => textOf(l.words)), printed.slice(-2).map((l) => textOf(l.words)), sides, printed.map((l) => textOf(l.words)).filter((t) => /^(?:the\s+|see\s+)?accompanying\s+notes/i.test(t))].map((t) => t.filter((x) => /financial\s+statements?/i.test(x)).join(' '));
   return {
     page, title: name, kind: title?.kind ?? aside?.kind ?? null, basis: [name ?? '', ...running].reduce<ReportBasis | null>((b, t) => b ?? basisNamed(t), null), unit: unitOf(lines, title?.from ?? 0, first) ?? sides.reduce<ReadUnit | null>((u, t) => u ?? unitIn(t), null), partYear: isPartYear(heads.join(' ')),
     international: [name ?? '', ...running, ...heading.slice(0, HEADING_LINES).map((l) => textOf(l.words))].some(isInternational),
@@ -93,13 +97,11 @@ function besideTable(sides: readonly string[]): { text: string; kind: ReportStat
   const named = sides.flatMap((text) => { const kind = statementNamed(text); return kind ? [{ text: closeUp(text), kind }] : []; });
   return new Set(named.map((n) => n.kind)).size === 1 ? named[0] : null;
 }
-/** The page number in the top or bottom line can stand right under the figures, and is not one of them. */
+/** The page number in the top or bottom line can stand right under the figures, and is not one of them. Nor is the "st" of 31st, set higher, a line. */
 function withoutPageNumber(lines: readonly Line[], page: number): readonly Line[] {
-  const isFurniture = (l: Line | undefined) => { const n = l?.words.filter((w) => isFigureLike(w.text)) ?? []; return n.length === 1 && !namesMonth(textOf(l!.words)) && /^\d{1,4}$/.test(n[0].text) && Math.abs(Number(n[0].text) - page) <= MOST_FRONT_PAGES; };
-  return lines.filter((l, i) => !((i < 2 || i >= lines.length - 2) && isFurniture(l)));
+  const isFurniture = (l: Line) => { const n = l.words.filter((w) => isFigureLike(w.text)).map((w) => w.text); return n.length > 0 && n.every((t) => mayBePage(t, page)) && (n.length === 1 || (n.length === 2 && Number(n[1]) === Number(n[0]) + 1)) && !namesMonth(textOf(l.words)); };
+  return lines.filter((l, i) => !((i < 2 || i >= lines.length - 2) && isFurniture(l)) && !l.words.every((w) => /^(?:st|nd|rd|th)$/.test(w.text)));
 }
-/** Covers and inserts put the printed number of a page a little off its place in the file. */
-const MOST_FRONT_PAGES = 40;
 
 /** "Current liabilities" can stand right above the first row, under the dates. It is needed to tell two rows called "Borrowings" apart. */
 function headingsFrom(lines: readonly Line[], first: number, columnsFrom: number): number {
@@ -116,9 +118,18 @@ function headingsFrom(lines: readonly Line[], first: number, columnsFrom: number
 function titleAt(lines: readonly Line[], i: number): { from: number; text: string; kind: ReportStatement } | null {
   const own = closeUp(textOf(lines[i].words)), next = lines[i + 1] ? `${own} ${closeUp(textOf(lines[i + 1].words))}` : own;
   const kind = statementNamed(own);
-  if (kind) { const before = i > 0 && /^(?:consolidated|standalone)$/i.test(textOf(lines[i - 1].words)) ? `${textOf(lines[i - 1].words)} ` : ''; return { from: before ? i - 1 : i, text: before + own, kind }; }
+  if (kind) { const before = i > 0 && !basisNamed(own) && /^(?:consolidated|standalone)$/i.test(textOf(lines[i - 1].words)) ? `${textOf(lines[i - 1].words)} ` : ''; return { from: before ? i - 1 : i, text: before + own, kind }; }
   const both = /\b(?:of|and|&|consolidated|standalone)$/i.test(own) ? statementNamed(next) : null;
   return both ? { from: i, text: next, kind: both } : null;
+}
+
+/** On a sheet with two printed pages their titles share a line. The one that stands over the table counts. */
+function titleAbove(line: Line, i: number, left: number, right: number): { from: number; text: string; kind: ReportStatement } | null {
+  const parts: Word[][] = [];
+  for (const w of line.words) { const last = parts.at(-1)?.at(-1); if (last && w.x0 - last.x1 < Math.max(w.h, last.h) * 2) parts.at(-1)!.push(w); else parts.push([w]); }
+  if (parts.length < 2) return null;
+  const over = parts.filter((p) => p[0].x0 < right && p.at(-1)!.x1 > left).map((p) => closeUp(textOf(p))), kinds = over.map(statementNamed);
+  return over.length === 1 && kinds[0] ? { from: i, text: over[0], kind: kinds[0] } : null;
 }
 
 /** Nearest to the table first, then anywhere on the page. */
@@ -139,11 +150,21 @@ function isNoteColumn(c: Column, lines: readonly Line[], first: boolean): boolea
 
 const LOWER = /^\(?[a-z]/, GOES_ON = /(?:[-–,/&]|\b(?:and|of|or|in|to|for|from|the|by|on|with|than|other))$/i;
 /** "(a)", "(ii)", "IV.", "2." before a label. */
-export const MARKER = /^(?:\(?(?:[ivx]{1,5}|[a-z]|\d{1,2})\)|(?:[IVX]{1,5}|\d{1,2}|[A-Z])[.)])\s+/;
+export const MARKER = /^(?:\(\d{1,2}\)|(?:\(?(?:[ivx]{1,5}|[a-z]|\d{1,2})\)|(?:[IVX]{1,5}|\d{1,2}|[A-Z])[.)])(?=\s))\s*/;
 
 const MAIN = /^(?:(?:non[\s-]*)?current\s+(?:assets|liabilities)|equity|assets|liabilities|capital\s+and\s+liabilities|equity\s+and\s+liabilities|(?:cash\s*flows?\s+)?(?:from\s+|used\s+in\s+)?(?:operating|investing|financing)\s+activities|income|expenses|expenditure|earnings|(?:profit|total\s+comprehensive|other\s+comprehensive).*attributable)\b/i;
 const isMain = (heading: string) => MAIN.test(heading.replace(MARKER, ''));
 
+const REFERENCE = /^(?:&|and|,|to|-|,?\(?(?:[a-z]|[ivx]{1,4})\),?|,\d{1,2})$/i;
+/** Takes away "12", "3 (a) & 3 (b)" or "3A (I) & (II)" between a label and its figures. A long one starts to the left of the others. */
+function withoutReferences(words: readonly Word[], noteEdge: number): Word[] {
+  const isReference = (w: Word) => NOTE_REF.test(w.text) || REFERENCE.test(w.text);
+  let from = words.length;
+  while (from > 0 && isReference(words[from - 1])) from -= 1;
+  const run = words.slice(from), apart = from === 0 || (run.length > 0 && run[0].x0 - words[from - 1].x1 > run[0].h * 1.5);
+  if (apart && run.some((w) => middle(w) >= noteEdge - w.h)) return words.slice(0, from);
+  return words.filter((w) => !(middle(w) >= noteEdge - w.h && isReference(w)));
+}
 function rowsOf(lines: readonly Line[], columns: readonly Column[], notes: readonly Column[], page: number): RawRow[] {
   const rows: (RawRow & { indent: number; y: number; h: number })[] = [];
   let waiting: { text: string; words: Word[]; indent: number; y: number }[] = [];
@@ -159,7 +180,7 @@ function rowsOf(lines: readonly Line[], columns: readonly Column[], notes: reado
     const edge = Math.min(...columns.map((c) => c.x0)), noteEdge = notes.length ? Math.min(...notes.map((n) => n.x0)) : edge;
     const figures = tail(line.words).filter((w) => middle(w) > edge - w.h);
     const placed = columns.map((c) => figures.filter((w) => middle(w) >= c.x0 - w.h * 0.5 && middle(w) <= c.x1 + w.h * 0.5 && !/^[₹`]$/.test(w.text)));
-    const label = line.words.filter((w) => !figures.includes(w) && !(middle(w) >= noteEdge - w.h && (NOTE_REF.test(w.text) || /^(?:&|and|,|to|-)$/.test(w.text))));
+    const label = withoutReferences(line.words.filter((w) => !figures.includes(w)), noteEdge);
     const words = textOf(label);
     const cells = placed.map((all): ReadCell | null => { const ws = all.some((w) => !MARK.test(w.text)) ? all.filter((w) => !MARK.test(w.text)) : all; if (!ws.length) return null; const t = textOf(ws); return { text: t, value: ws.length === 1 ? parseFigure(t) : null, places: placeAround(ws) }; });
     const filled = cells.some((c) => c !== null);

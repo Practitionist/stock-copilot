@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { siteUrls } from '@/lib/site-url';
 import { env } from '@/server/env';
@@ -16,6 +16,8 @@ export interface DocumentStorage {
    * told the size, or the most it can be, and stops the read by throwing. For a caller that does not know the size yet.
    */
   get(key: string, maxBytes?: number, before?: (bytes: number) => Promise<void>): Promise<Uint8Array | null>;
+  /** The bytes from `from` up to, not including, `to`. Null when there is no such file. For a part of a large file. */
+  getPart(key: string, from: number, to: number): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
   /** `folder` must end in a slash, so one person's folder can never match another's. */
   deleteFolder(folder: string): Promise<void>;
@@ -41,11 +43,13 @@ async function readStream(stream: ReadableStream<Uint8Array>, maxBytes: number):
 }
 
 export interface S3Settings extends S3Keys { endpoint: string; bucket: string }
-/** Long enough for 20 MB on a slow phone connection. */
+/** Long enough for 50 MB on a slow phone connection. */
 const LINK_SECONDS = 30 * 60;
 const unescape = (text: string) => text.replace(/&(amp|lt|gt|quot|apos|#(\d+));/g, (_, name: string, code?: string) => (code ? String.fromCodePoint(Number(code)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name]!));
 const tag = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'g'))].map((m) => unescape(m[1]));
 
+/** For a whole request, so also for the largest report on its way. */
+const MOST_WAIT_MS = 60_000;
 const MOST_SITES = 10;
 /** The sites in a rule exactly as allowThisSite writes it: one rule, PUT with a content type, plain addresses. None for any other. */
 function ourRule(xml: string): string[] {
@@ -68,7 +72,7 @@ function s3Storage({ endpoint, bucket, ...keys }: S3Settings): DocumentStorage {
   async function send(method: string, url: URL, body?: Uint8Array, headers: Record<string, string> = {}): Promise<{ res: Response; problem: string | null }> {
     let res: Response;
     const signed = signedHeaders(keys, method, url, headers, body);
-    try { res = await fetch(url, { method, headers: signed, cache: 'no-store', signal: AbortSignal.timeout(30_000), ...(body ? { body: Buffer.from(body) } : {}) }); } catch { throw failed(method, 'NO_ANSWER'); }
+    try { res = await fetch(url, { method, headers: signed, cache: 'no-store', signal: AbortSignal.timeout(MOST_WAIT_MS), ...(body ? { body: Buffer.from(body) } : {}) }); } catch { throw failed(method, 'NO_ANSWER'); }
     return { res, problem: res.ok ? null : (tag(await res.text().catch(() => ''), 'Code')[0] ?? `HTTP_${res.status}`) };
   }
   /** Null when there is no such file. A missing bucket is an error: it means the settings are wrong. */
@@ -130,6 +134,16 @@ function s3Storage({ endpoint, bucket, ...keys }: S3Settings): DocumentStorage {
       } catch (e) { await found.body?.cancel(); throw e; }
       try { return found.body ? await readStream(found.body, maxBytes) : new Uint8Array(); } catch (e) { throw e instanceof FileTooLargeError ? e : failed('GET', 'CUT_OFF'); }
     },
+    getPart: async (key, from, to) => {
+      const found = await call('GET', file(key), undefined, { range: `bytes=${from}-${to - 1}` });
+      if (!found) return null;
+      let bytes: Uint8Array;
+      try { bytes = new Uint8Array(await found.arrayBuffer()); } catch { throw failed('GET', 'CUT_OFF'); }
+      // A store that knows no parts answers with the whole file and status 200.
+      if (found.status !== 206) bytes = bytes.slice(from, to);
+      if (bytes.byteLength !== to - from) throw failed('GET', 'CUT_OFF');
+      return bytes;
+    },
     delete: (key) => remove([key]),
     deleteFolder: async (folder) => {
       assertFolder(folder);
@@ -161,6 +175,11 @@ const localStorage: DocumentStorage = {
     if (bytes && bytes.byteLength > maxBytes) throw new FileTooLargeError();
     if (bytes) await before?.(bytes.byteLength);
     return bytes;
+  },
+  getPart: async (key, from, to) => {
+    const handle = await open(localPath(key)).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+    if (!handle) return null;
+    try { const bytes = Buffer.alloc(to - from), { bytesRead } = await handle.read(bytes, 0, bytes.length, from); return new Uint8Array(bytes.subarray(0, bytesRead)); } finally { await handle.close(); }
   },
   delete: async (key) => { await rm(localPath(key), { force: true }); },
   deleteFolder: async (folder) => { assertFolder(folder); await rm(localPath(folder), { recursive: true, force: true }); },

@@ -123,9 +123,9 @@ States are drawn in [state-machines.md](../diagrams/state-machines.md#document-i
 4. In one transaction, replace the filing's passages and mark it `INDEXED`.
 5. A failure is stored with its reason and tried again after a day. If the SEC refuses us, the whole job stops asking.
 
-**Uploads** (`uploads.ts`). PDF only, up to 20 MB and 1,000 pages, 100 documents per user. The file is read during the request. If it cannot be read, the user is told and nothing is stored. The same file from the same user is recognised by its hash.
+**Uploads** (`uploads.ts`). PDF only, up to 50 MB and 1,000 pages, 100 documents per user. The file is read during the request. If it cannot be read, the user is told and nothing is stored. The same file from the same user is recognised by its hash.
 
-In production the browser sends the file straight to a private bucket, in any store that speaks S3 (`storage.ts`). It first says how big the file is. Our server refuses more than 20 MB, then signs a link for one PDF of exactly that size at one address, which ends after 30 minutes. Until then the link could send the file again. That can only replace the person's own waiting file, and the nightly clean-up takes what is left. The server then reads the file itself, never more than 20 MB of it, and checks it again. `purgeExpired` deletes files that nobody finished within a day.
+In production the browser sends the file straight to a private bucket, in any store that speaks S3 (`storage.ts`). It first says how big the file is. Our server refuses more than 50 MB, then signs a link for one PDF of exactly that size at one address, which ends after 30 minutes. Until then the link could send the file again. That can only replace the person's own waiting file, and the nightly clean-up takes what is left. The server then reads the file itself, never more than 50 MB of it, and checks it again. `purgeExpired` deletes files that nobody finished within a day.
 
 **Reading the figures of a report** (`src/server/reports`). Code, not a model, finds the balance sheet, profit and loss and cash flow and copies each printed figure with its page, place, unit and accounts (group or company alone). AI is asked only for names of rows our own list does not know, and never sees a figure. What we are not sure of stays empty and is named on the screen. Worth knowing:
 
@@ -133,9 +133,14 @@ In production the browser sends the file straight to a private bucket, in any st
 - A report can hold the group accounts twice, under Indian rules and under IFRS. We read the Indian ones, say so, and never fill a gap in one set from the other.
 - The total owed by a bank is a sum of rows we know. If its page has a row we do not know, the total stays empty.
 - When two reports give different figures for one year, the newer report is used and the older one is named in a check.
+- A sum printed without a name gets one only when it is exactly the sum of its section. Revenue printed only in parts is added up only when the parts and other income give the printed total.
+- A sheet can hold two printed pages, one of them turned. Each is read on its own.
+- The file is never fetched whole for this: PDF.js asks for the pieces that the likely pages need (`src/lib/pdf-ranges.ts`), and so does the page shown beside the figures.
 - We do not read bad loans, net interest margin, CASA or capital adequacy. They stand in notes and tables that differ from bank to bank.
 
-`npm run reports:check -- <folder>` reads real reports from `<folder>/<company>/<year>.pdf` through the same code and compares them with figures a person read from the same pages (`tests/fixtures/reports/real.json`). Reports belong to their companies, so none is kept here and CI does not run it. Run it after a change to the reader. In December 2026 it read ten reports of two companies: 794 of 794 figures right. One year of each company was kept back while the reader was tuned: 154 of its 156 figures were right at first, two were left empty and none was wrong. That says little about a third company with another layout.
+**Years that cannot be compared** (`src/server/finance/comparable.ts`). A merger looks like growth. A reason comes only from the reviewed list of mergers, from rows of the report such as "Addition on amalgamation", or from two reports that give different figures for one year. It is stored with the confirmed year, travels with each figure as `caution`, and is said in every board block that compares across it, in a what-if, and beside an answer. Without a reason, revenue up by half or down by a third gets "Check this". Of 124 company years we hold, six were beyond that: five of one chip maker and one merger.
+
+`npm run reports:check -- <folder>` reads real reports from `<folder>/<company>/<year>.pdf` through the same code and compares them with figures a person read from the same pages (`tests/fixtures/reports/real.json`). Reports belong to their companies, so none is kept here and CI does not run it. Run it after a change to the reader. In December 2026 it read thirteen reports of five companies: 1,052 of 1,052 figures right. Read cold, before any change to the reader, the three newest companies gave 170 of 258 right, none wrong and 88 left empty. Expect something like that for a company it has not met.
 
 **Vectors** are added later by the `embedPending` job, if an AI key exists. An upload is sent for embedding only if its owner has given `AI_PROCESSING` consent. Without vectors, word search still works.
 

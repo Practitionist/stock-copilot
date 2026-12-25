@@ -28,19 +28,21 @@ function sumsIn(t: ReadTable, i: number): { right: number; wrong: ReadRow[] } {
     const v = r.cells[i]?.value ?? null;
     if (v === null) continue;
     const name = plainLabel(r.label);
-    if (SUMS[t.kind].test(name) && open.length) {
+    // A sum can be printed without a name. When it is one, the rows above it are counted once, in it.
+    const unnamed = name === '';
+    if ((SUMS[t.kind].test(name) || unnamed) && open.length) {
       let sum = 0, found = -1;
       for (let k = 1; k <= Math.min(open.length, MOST_ROWS); k += 1) {
         sum = sumMoney([sum, open[open.length - k]]);
         // Each row was rounded on its own, so a sum may be off by half a unit for every row in it.
         if (Math.abs(sum - v) <= ((k + 1) / 2) * 10 ** -digits + 1e-9) { found = k; break; }
       }
-      if (found > 0) { right += 1; open.splice(open.length - found, found); } else {
+      if (found > 0) { right += 1; open.splice(open.length - found, found); } else if (!unnamed) {
         // Rows since the last sum most likely belong to this one, so one mistake is not reported again by every sum after it.
         wrong.push(r);
         open = open.slice(0, settled);
       }
-      settled = open.length + 1;
+      if (found > 0 || !unnamed) settled = open.length + 1;
     }
     open.push(v);
   }
