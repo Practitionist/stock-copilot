@@ -17,6 +17,7 @@ import { deleteAllUploads, filingService } from '@/server/filings';
 import { purgeExpiredRecords } from '@/server/privacy';
 import { setQueryEmbedderForTests } from '@/server/filings/embeddings';
 import { indexFiling } from '@/server/filings/process';
+import { documentStorage } from '@/server/filings/storage';
 import { secFetch, SecRefusedError, setSecFetcher } from '@/server/market/providers/sec/client';
 import { marketService } from '@/server/market';
 
@@ -152,6 +153,16 @@ describe('uploads straight to storage', () => {
     assert.equal(r.status, 201);
     await filingService.deleteUpload(asha.id, (r.body.document as { id: string }).id);
     assert.deepEqual(store.keys(), []);
+  });
+
+  it('makes the private bucket again if someone deleted it, and never reports a file that was not stored', async () => {
+    const wiped = () => { store.files.clear(); store.bucket = null; };
+    wiped();
+    assert.equal((await askLink(asha, pathFor(asha))).status, 200);
+    wiped();
+    await documentStorage().put('uploads/x/a.pdf', pdf('kept'), 'application/pdf');
+    assert.deepEqual([store.keys(), store.bucket!.public], [['uploads/x/a.pdf'], false]);
+    await documentStorage().delete('uploads/x/a.pdf');
   });
 
   it('turns a finished upload into one document, however often and however fast it is asked', async () => {

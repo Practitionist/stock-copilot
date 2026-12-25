@@ -16,7 +16,7 @@ export interface DocumentStorage {
   delete(key: string): Promise<void>;
   /** `folder` must end in a slash, so one person's folder can never match another's. */
   deleteFolder(folder: string): Promise<void>;
-  /** An address where a browser can put one PDF at exactly this key, once, without signing in. Null when files are kept on this machine. */
+  /** An address where a browser can put one PDF at exactly this key while it is empty, without signing in. Null when files are kept on this machine. */
   uploadUrl(key: string): Promise<string | null>;
   /** Deletes files sent before `before` whose upload was never finished, and says how many. */
   purgeIncoming(before: Date): Promise<number>;
@@ -71,6 +71,16 @@ function supabaseStorage(projectUrl: string, secretKey: string): DocumentStorage
     check.catch(() => bucketReady.delete(base));
     return check;
   };
+  /** For anything that needs the bucket. If it was deleted since we looked, it is made again. */
+  async function inBucket(method: string, at: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await ready();
+      const res = await call(method, at, body, headers);
+      if (res) return res;
+      bucketReady.delete(base);
+    }
+    throw new AppError('UNAVAILABLE', 'We could not store the file. Please try again in a moment.');
+  }
   async function list(prefix: string): Promise<Listed[]> {
     const found: Listed[] = [];
     for (let cursor: string | undefined; ;) {
@@ -84,7 +94,7 @@ function supabaseStorage(projectUrl: string, secretKey: string): DocumentStorage
     for (let i = 0; i < keys.length; i += 500) await call('DELETE', `object/${BUCKET}`, { prefixes: keys.slice(i, i + 500) });
   }
   return {
-    put: async (key, bytes, contentType) => { await ready(); await call('POST', `object/${file(key)}`, bytes, { 'content-type': contentType, 'x-upsert': 'true' }); },
+    put: async (key, bytes, contentType) => { await inBucket('POST', `object/${file(key)}`, bytes, { 'content-type': contentType, 'x-upsert': 'true' }); },
     get: async (key, maxBytes = Infinity) => { const found = await call('GET', `object/authenticated/${file(key)}`); return found?.body ? readStream(found.body, maxBytes) : null; },
     size: async (key) => { const found = await call('GET', `object/info/${file(key)}`); return found ? ((await found.json()) as { size: number }).size : null; },
     delete: (key) => remove([key]),
@@ -94,9 +104,8 @@ function supabaseStorage(projectUrl: string, secretKey: string): DocumentStorage
       if ((await list(folder)).length > 0) throw new Error('Files are left in a folder that was to be emptied');
     },
     uploadUrl: async (key) => {
-      await ready();
-      const signed = (await (await call('POST', `object/upload/sign/${file(key)}`, {}))?.json()) as { token?: string } | undefined;
-      if (!signed?.token) throw new Error('Storage gave no upload link');
+      const signed = (await (await inBucket('POST', `object/upload/sign/${file(key)}`, {})).json()) as { token?: string };
+      if (!signed.token) throw new Error('Storage gave no upload link');
       return `${base}/object/upload/sign/${file(key)}?token=${encodeURIComponent(signed.token)}`;
     },
     purgeIncoming: async (before) => {
