@@ -145,7 +145,8 @@ async function replay(run: AiRun, { userId, emit, signal }: AskInput): Promise<v
   const sent = new Set<number>();
   // Changes to the board are part of the answer, so someone who reconnects gets those too. They are read, never made again.
   const sendChanges = async () => {
-    const fresh = (await changesOfRun(userId, run.id)).filter((c) => !sent.has(c.version));
+    // The board can be read again by itself. A change this release cannot read must not keep back the answer.
+    const fresh = (await changesOfRun(userId, run.id).catch((e: unknown) => { log.error('ai.replay_board_failed', { error: e instanceof Error ? e.name : 'unknown' }); return []; })).filter((c) => !sent.has(c.version));
     if (!fresh.length) return;
     const names = await boardCompanies(fresh.flatMap((c) => [...c.before.companyIds, ...c.operations.flatMap((op) => (op.op === 'setCompanies' ? op.companyIds : []))]), userId);
     for (const { before, ...c } of fresh) { sent.add(c.version); emit({ type: 'board', ...c, changes: describeChanges(before, c.operations, names) }); }
@@ -192,7 +193,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
 
   /** The board is a help beside the answer. If it cannot be drawn, the answer still counts. */
   async function drawWithoutAi(companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string, many: CopilotInput['many']): Promise<CopilotOutcome> {
-    try { await layOut({ question, companies, focus: many?.focus?.id ?? null, change: many?.change, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+    try { await layOut({ question, companies, focus: many?.focus?.id ?? null, change: many?.change, level: many?.level, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
     const { answer } = outcome;
     // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
     return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
@@ -331,7 +332,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       } else {
         await billingService.debitForRun({ userId, runId, depth: request.depth });
         // Which charts a comparison of many needs does not depend on a model, so the reader sees them while it still writes.
-        const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, change: many.change, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
+        const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, change: many.change, level: many.level, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
         [outcome] = await Promise.all([runCopilot(copilot, deps), drawn]);
         if (!outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) {
           // The model could not answer. The figures shown instead get a board as well.

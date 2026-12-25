@@ -34,7 +34,7 @@ function shapes(block: ResolvedBlock, board: ResolvedBoard): { label: string; op
   const base = { metricKeys, ...(companyIds ? { companyIds } : {}), ...(content.title ? { title: content.title } : {}) };
   const known = new Map(board.companies.map((c) => [c.id, c]));
   const all = [
-    { label: 'Show the companies in order', on: content.type === 'chart' && content.kind === 'rank' && content.since === undefined, block: { type: 'chart' as const, kind: 'rank' as const, ...base, ...(focus ? { focus } : {}) } },
+    { label: 'Show the companies in order', on: content.type === 'chart' && content.kind === 'rank' && content.since === undefined && content.until === undefined, block: { type: 'chart' as const, kind: 'rank' as const, ...base, ...(focus ? { focus } : {}) } },
     { label: 'Show as lines', on: content.type === 'chart' && content.kind === 'line', block: { type: 'chart' as const, kind: 'line' as const, ...base, ...(focus ? { focus } : {}) } },
     { label: 'Show as bars', on: content.type === 'chart' && content.kind === 'bars', block: { type: 'chart' as const, kind: 'bars' as const, ...base, ...(focus ? { focus } : {}) } },
     { label: 'Show the latest year side by side', on: content.type === 'compare' && content.over === 'latest', block: { type: 'compare' as const, over: 'latest' as const, ...base } },

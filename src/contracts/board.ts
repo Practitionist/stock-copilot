@@ -52,7 +52,7 @@ export const requestBlocks = [
   /**
    * One line or set of bars for each measure and company. `combo` is one company and two measures: bars, then a line.
    * `rank` is one measure in the newest full year all of them have, the companies in order. With `since` it is how far each
-   * moved from that year to the newest one, or to `until`. `focus` is the company it is about.
+   * moved from that year to the newest one, or to `until`. `until` alone is the order in that year. `focus` is the company it is about.
    */
   z.strictObject({ type: z.literal('chart'), ...several, kind: z.enum(['line', 'bars', 'combo', 'rank']), metricKeys: metricKeys(L.chartMetrics), focus: companyId.optional(), since: chartYear.optional(), until: chartYear.optional() }),
   /** A table. `latest` puts companies side by side with bars; `span` shows every period of the board. */
@@ -136,6 +136,7 @@ export interface BoardSeries {
   ends: (string | null)[];
   source: Provenance | null;
   /** Percentage points from the first value to the last, on a `rank` chart of changes. */ change?: number;
+  /** Where the first value of such a chart comes from. `source` is that of the last. */ earlier?: Provenance | null;
 }
 export interface ChartData { kind: 'line' | 'bars' | 'combo' | 'rank'; /** The company it is about, when that company is on it. */ focus: string | null; /** Of the measure of a `rank` chart, whose series come best first. */ higherIsBetter: boolean | null; unit: MetricUnit; /** Unit of the line in a combo. */ lineUnit: MetricUnit | null; currency: 'INR' | 'USD' | null; periods: BoardPeriod[]; series: BoardSeries[] }
 export interface TilesData { tiles: { companyId: string; /** Label, unit, latest full year and history, newest first. */ series: MetricSeries; reason: string | null }[] }

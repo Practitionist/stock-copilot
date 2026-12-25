@@ -21,7 +21,7 @@ export const BANK_REPORTS = schema.parse(file);
 /** Formula version of a figure we copied and did not work out. */
 export const STATED = 'stated@1';
 export const STATED_BASIS = 'As each bank states it under Indian (RBI) rules, for the bank alone without its subsidiaries.';
-export interface StatedFigure { key: string; periodEnd: string; value: number; source: string; sourceUrl: string; label: string; basis: string; measuredBy: string | null; also: number | null }
+export interface StatedFigure { key: string; periodEnd: string; value: number; source: string; sourceUrl: string; label: string; basis: string; measuredBy: string | null; also: number | null; /** Of the same document, when it stands on another page. */ alsoPage?: number }
 
 /** Where two reports give a year, the newer one counts. */
 export function statedFigures(instrumentId: string): StatedFigure[] {
@@ -31,7 +31,7 @@ export function statedFigures(instrumentId: string): StatedFigure[] {
     const document = bank!.documents[row.doc];
     for (const [year, value] of Object.entries(row.values)) {
       found.set(`${row.metric}|${year}`, {
-        key: row.metric, periodEnd: `${year}-03-31`, value, label: row.label, basis: STATED_BASIS, measuredBy: row.note ?? null, also: Number(year) === row.doc ? row.also?.value ?? null : null,
+        key: row.metric, periodEnd: `${year}-03-31`, value, label: row.label, basis: STATED_BASIS, measuredBy: row.note ?? null, also: Number(year) === row.doc ? row.also?.value ?? null : null, ...(Number(year) === row.doc && row.also?.page && row.also.page !== row.page ? { alsoPage: row.also.page } : {}),
         source: `${document.title}, ${bank!.name}${row.page ? `, page ${row.page}` : ''}`, sourceUrl: `${document.url}${row.page ? `#page=${row.page}` : ''}`,
       });
     }

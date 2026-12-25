@@ -53,6 +53,12 @@ describe('a question with a model', () => {
     for (const r of [...all, later]) assert.deepEqual(boardEvents(r.events), [first]);
     assert.ok(later.events.findIndex((e) => e.type === 'board') < later.events.findIndex((e) => e.type === 'done'));
   });
+  it('still gives the answer to whoever reconnects when a change of the board can no longer be read', async () => {
+    const p = await investor(), q = question(), first = await ask(p.id, q, { deps: withModel(drawRoce, goodAnswer) });
+    await db.boardVersion.updateMany({ where: { runId: first.runId }, data: { operations: [{ op: 'fromAnotherRelease' }] } });
+    const again = await ask(p.id, q, { deps: fakeDeps() });
+    assert.equal(again.events.at(-1)?.type, 'done');
+  });
   it('keeps what was drawn when the answer is stopped, and says so', async () => {
     const p = await investor();
     let runId = '';

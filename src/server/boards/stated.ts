@@ -14,7 +14,7 @@ export function measured(same: readonly Shown[]): string[] {
   for (const s of same) for (const how of new Set(s.points.flatMap((p) => p.stated?.measuredBy ?? []))) ways.set(how, [...(ways.get(how) ?? []), s.name]);
   const all = [...ways].sort((a, b) => b[1].length - a[1].length), [first] = all;
   const usual = first && (first[1].length > 1 || same.length === 1) ? first : null;
-  const also = same.flatMap((s) => { const p = s.points.find((x) => x.stated?.also != null); return p ? [`${s.name} ${formatByUnit(p.stated!.also!, 'finePercent')}`] : []; });
+  const also = same.flatMap((s) => { const p = s.points.find((x) => x.stated?.also != null); return p ? [`${s.name} ${formatByUnit(p.stated!.also!, 'finePercent')}${p.stated!.alsoPage ? ` (page ${p.stated!.alsoPage} of the same report)` : ''}`] : []; });
   return [
     ...(usual ? [`${label} here is ${usual[0]}.`] : []),
     ...all.filter((w) => w !== usual).map(([how, who]) => `${list(who)}${SAME_FOR_ALL.test(how) ? '' : `, ${lower(label)}`}: ${how}.`),

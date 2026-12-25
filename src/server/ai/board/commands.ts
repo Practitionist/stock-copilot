@@ -59,7 +59,9 @@ function metricsNamed(phrase: string): string[] {
     if (p.toLowerCase().split(/[^a-z]+/).some((w) => w && !MEASURE_WORDS.has(w))) return [];
     const topics = KINDS_OF_COMPANY.map((k) => topicMetrics(p, k));
     const asked = [...new Set(topics.flatMap((t) => t.asked))];
-    return asked.length ? asked.slice(0, 1) : [...new Set(topics.flatMap((t) => t.keys))].slice(0, 3);
+    // "GNPAs/NNPAs" names two. Other phrases that touch several measures mean the first.
+    const both = asked.filter((k) => k === 'gross_npa' || k === 'net_npa');
+    return both.length > 1 ? both : asked.length ? asked.slice(0, 1) : [...new Set(topics.flatMap((t) => t.keys))].slice(0, 3);
   });
   return found.some((f) => !f.length) ? [] : [...new Set(found.flat())];
 }

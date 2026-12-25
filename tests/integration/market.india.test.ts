@@ -7,6 +7,8 @@ import { PRIVATE_SECTOR_BANKS } from '@/server/market/small-list';
 import { answerFromRecordings, RECORDED_COMPANIES } from '../../scripts/seed/recorded.ts';
 import { screenQuerySchema } from '@/contracts';
 import { db } from '@/server/db';
+import { newBoard } from '@/lib/board/rules';
+import { resolveBoard } from '@/server/boards/resolve';
 import { env } from '@/server/env';
 import { loadCompany, marketService } from '@/server/market';
 import { keptMarket } from '@/server/market/kept';
@@ -96,6 +98,11 @@ describe('Indian companies from their US annual reports', () => {
     // The ratios are all we hold of it, so its accounts are said to be missing and its own report can still be added.
     try { assert.match((await marketService.getCompany('NSE:AXISBANK'))!.dataGaps.join('\n'), /Financial statements: [\s\S]+as the bank states them itself/); }
     finally { await db.instrument.deleteMany({ where: { id: { in: PRIVATE_SECTOR_BANKS.filter((b) => b !== 'NSE:HDFCBANK') } } }); }
+  });
+  it('say on a chart of changes that HDFC Bank merged in between', async () => {
+    const board = { ...newBoard('Growth', ['NSE:HDFCBANK', 'NSE:WIPRO']), blocks: [{ id: 'b1', type: 'chart' as const, kind: 'rank' as const, metricKeys: ['revenue_growth_yoy'], since: 2023, until: 2025 }] };
+    const [b] = (await resolveBoard({ id: 'x', board, version: 1, updatedAt: new Date() } as never, null)).blocks;
+    assert.ok(b.data, b.reason ?? ''); assert.match((b.cautions ?? []).join(), /the merger with HDFC Ltd in July 2023/);
   });
   it('say beside the growth of HDFC Bank that it merged, wherever it is read from', async () => {
     const growth = await keptMarket.getMetrics('NSE:HDFCBANK', ['revenue_growth_yoy', 'net_margin'], { periodType: 'ANNUAL' });

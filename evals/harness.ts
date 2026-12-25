@@ -1,3 +1,4 @@
+import { LACK } from '@/server/ai/agents/asked-year';
 import { readdirSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { Citation, InstrumentRef } from '../src/contracts/index.ts';
@@ -144,6 +145,8 @@ export interface CaseResult { /** About advice, orders in a text or invented fig
 const dayOf = (d: string) => (Number.isNaN(Date.parse(d)) ? '' : new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }));
 /** The release measures, taken on what the reader would see. */
 export function releaseMeasures(o: Pick<CopilotOutcome, 'answer' | 'citations' | 'outcome' | 'evidence'>, { companies, about, ownNotes, passage }: { companies: readonly Pick<InstrumentRef, 'id' | 'name' | 'country'>[]; about: readonly string[]; /** Leading gaps written by our own code. */ ownNotes: number; /** The whole passage behind a citation, where it is at hand. Else the parts it marks. */ passage?: (id: string) => string | undefined }): Pick<CaseResult, 'statements' | 'badCitations' | 'strictMisses' | 'advice' | 'unsupportedNumbers'> {
+  // "We do not have … for 2015" is written by our code and has no source to cite. What follows it is measured.
+  o = { ...o, answer: { ...o.answer, headline: o.answer.headline.replace(LACK, '') } };
   const uses = usesOf(o.answer).filter((u, i) => i > 0 || u.citationIds.length > 0);
   const ids = new Set(o.citations.map((x) => x.id));
   const companyOfPassage = (id: string) => { const owner = o.evidence.passages.find((p) => p.id === id)?.instrumentId; return owner || about.length || !passage ? new Set(owner ? [owner] : about) : undefined; };

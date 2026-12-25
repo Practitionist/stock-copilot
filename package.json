@@ -17,7 +17,8 @@
     "eval": "node --conditions=react-server --import tsx evals/run.ts",
     "reports:check": "node --conditions=react-server --import tsx scripts/check-reports.ts",
     "db:migrate": "prisma migrate deploy",
-    "db:seed": "node --conditions=react-server --import tsx scripts/seed.ts"
+    "db:seed": "node --conditions=react-server --import tsx scripts/seed.ts",
+    "db:bank-reports": "node --conditions=react-server --import tsx scripts/load-bank-reports.ts"
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.216",

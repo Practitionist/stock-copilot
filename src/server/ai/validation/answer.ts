@@ -303,6 +303,8 @@ const extrasOf = (gap: string, companiesIn: Finder) => extraWords(bare(gap), fin
 const oneByOne = (gaps: readonly string[], companiesIn: Finder) => gaps.flatMap((g) => (!isCodeGap(g) && clausesOf(g, companiesIn).length > 1 ? notesIn(g, companiesIn) : [g]));
 const GAP_WORDS = new Set('data detail details figure figures information split breakdown number numbers segment region regional quarterly yearly annual history past recent latest filing filings report reports company companies value values share price about from with this that their quarter year years earlier older available'.split(' '));
 
+/** Whether a note names more than a measure of a company, such as "by region". */
+export const asksForMore = (gap: string, companiesIn: (text: string) => Spot[]): boolean => extraWords(bare(gap), findTerms(bare(gap)), companiesIn(bare(gap))).length > 0;
 /** Figures we do have of what a draft calls missing. Only what was asked for, for exactly that company and period. */
 export function heldAfterAll(gaps: readonly string[], evidence: EvidenceIndex, question: string): Fact[] {
   if (evidence.aboutDocuments) return [];

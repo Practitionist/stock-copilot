@@ -1,4 +1,5 @@
 import { displayValue } from '../evidence/format.ts';
+import { yearCompared } from '../../finance/change.ts';
 import { yearsIn, type CompanySpot } from './comparison.ts';
 import type { Fact } from './factsheet.ts';
 import { findTerms, type Term } from './terms.ts';
@@ -30,7 +31,7 @@ export function parseRanking(sentence: string, companiesIn: (text: string) => Co
   const spots = companiesIn(sentence), outside = (at: number) => !spots.some((s) => at >= s.start && at < s.end);
   const marks = [...sentence.matchAll(RANKED)].filter((m) => outside(m.index) && !/^most$/i.test(m[2]) || /\bthe\s+$/i.test(sentence.slice(0, m.index)));
   if (!marks.length || !spots.length || OVER_TIME.test(sentence)) return null;
-  const problem = (why: string): Parsed => ({ problem: `gives a place among companies in a way we cannot check (${why}). Write "<company> had the lowest <measure> of the seven banks, at <figure>", at most two companies in a sentence` });
+  const problem = (why: string): Parsed => ({ problem: `gives a place among companies in a way we cannot check (${why}). Write "<company> had the lowest <measure> of the seven banks in <year>, at <figure>", at most two companies in a sentence` });
   if (NOT.test(sentence)) return problem('it is said with a "not"');
   const among = AMONG.exec(sentence);
   if (!among) return problem('it does not say among how many');
@@ -53,6 +54,8 @@ export function parseRanking(sentence: string, companiesIn: (text: string) => Co
     const word = m[1]?.toLowerCase();
     claims.push({ company: (named.length > 1 ? named[i] : named[0]).id, term, place: word && word !== 'joint' ? ORDINAL[word] : 1, joint: word === 'joint', low: /lowest|smallest|least/i.test(m[2]) });
   }
+  // "The lowest gross NPA and net interest margin": the second measure would go unchecked.
+  if (terms.some((t) => !claims.some((c) => [...t.keys].some((k) => c.term.keys.has(k))))) return problem('more than one measure for one place');
   const cut = [...spots, ...terms, ...marks.map((m) => ({ start: m.index, end: m.index + m[0].length })), { start: among.index, end: among.index + among[0].length }].sort((a, b) => b.start - a.start).reduce((s, x) => `${s.slice(0, x.start)} ${s.slice(x.end)}`, sentence);
   const rest = (cut.replace(/['’]s?\b/g, ' ').replace(/\bfy\s?\d+/gi, ' ').replace(/\d[\d.,]*\s?%?/g, ' ').toLowerCase().match(/\p{L}+/gu) ?? []).filter((w) => !PLAIN.has(w));
   return rest.length ? problem(`the words ${[...new Set(rest)].slice(0, 4).join(', ')}`) : { claims, size };
@@ -67,20 +70,23 @@ const placeFrom = (mine: Fact, others: readonly Fact[], low: boolean) => 1 + oth
 export const NTH = ['', '', 'second ', 'third ', 'fourth ', 'fifth ', 'sixth '];
 export const SIZE = Object.fromEntries(Object.entries(NUMBER).map(([w, n]) => [n, w]));
 export const LABEL: Record<string, string> = { gross_npa: 'gross NPA', net_npa: 'net NPA' };
+const yearOf = (f: Fact) => Number(f.periodEnd!.slice(0, 4));
 /** The place of one figure in our own words, counted from the nearer end. Null when it has none: too few companies, or a tie. */
 export function placeInWords(mine: Fact, all: readonly Fact[], name: string, measure: string): string | null {
   if (!countable(mine)) return null;
-  const others = besides(mine, all), n = others.length, size = SIZE[n];
+  const others = besides(mine, all), n = others.length, size = SIZE[n], year = yearOf(mine);
   if (!size || new Set(others.map((f) => f.currency ?? f.unit)).size > 1 || others.filter((f) => shown(f) === shown(mine)).length > 1) return null;
   const [low, high] = [placeFrom(mine, others, true), placeFrom(mine, others, false)], place = Math.min(low, high);
-  return NTH[place] === undefined ? null : `${name} had the ${NTH[place]}${low <= high ? 'lowest' : 'highest'} ${LABEL[mine.metricKeys![0]] ?? measure} of the ${size} ${others.every((f) => /\bbank\b/i.test(f.company!.name)) ? 'banks' : 'companies'}, at ${shown(mine)}.`;
+  return NTH[place] === undefined ? null : `${name} had the ${NTH[place]}${low <= high ? 'lowest' : 'highest'} ${LABEL[mine.metricKeys![0]] ?? measure} of the ${size} ${others.every((f) => /\bbank\b/i.test(f.company!.name)) ? 'banks' : 'companies'} in ${year}, at ${shown(mine)}.`;
 }
+const CALLED_PLACE = new RegExp(String.raw`\b(?:first|last|top|bottom|${PLACE})\s+(?:place|position|spot|rank)\b|\brank(?:s|ed)\b`, 'i');
 /** Whether a sentence puts a company in a place, rightly or not. */
-export const saysPlace = (sentence: string): boolean => new RegExp(RANKED.source, 'i').test(sentence) && !OVER_TIME.test(sentence);
+export const saysPlace = (sentence: string): boolean => CALLED_PLACE.test(sentence) || new RegExp(RANKED.source, 'i').test(sentence) && !OVER_TIME.test(sentence);
 
 /** Null when there is no such claim, an empty string when every place is right, and otherwise what is wrong. `all`: every figure of this run. */
 export function rankingProblem(sentence: string, cited: readonly Fact[], all: readonly Fact[], companiesIn: (text: string) => CompanySpot[]): string | null {
   if (!cited.some((f) => f.company && f.metricKeys?.length)) return null;
+  if (CALLED_PLACE.test(sentence) && companiesIn(sentence).length) return 'gives a place that is not said with lowest or highest. Write "<company> had the second lowest <measure> of the seven banks in <year>"';
   const p = parseRanking(sentence, companiesIn);
   if (!p) return null;
   if ('problem' in p) return p.problem;
@@ -90,6 +96,7 @@ export function rankingProblem(sentence: string, cited: readonly Fact[], all: re
     const usable = all.filter((f) => countable(f) && f.metricKeys![0] === key);
     const mine = usable.filter((f) => f.company!.id === c.company && cited.some((x) => x.id === f.id) && (!year || f.periodEnd!.startsWith(String(year)))).sort((a, b) => b.periodEnd!.localeCompare(a.periodEnd!))[0];
     if (!mine) return `gives a place for "${c.term.text}", but does not cite that figure of the company`;
+    if (!year) return `gives a place without its year. Say "in ${yearOf(mine)}"`;
     const others = besides(mine, usable);
     if (others.length < 3) return `gives a place for "${c.term.text}" among several, but the figures of fewer than three were looked up`;
     if (others.length !== p.size) return `says "of the ${p.size}", but ${others.length} have "${c.term.text}" for that year`;
@@ -101,13 +108,12 @@ export function rankingProblem(sentence: string, cited: readonly Fact[], all: re
 }
 
 /** Every measure in order, written by code, so that a model copies a place and never works one out. */
-export function rankingLines(facts: readonly Fact[], lowerIsBetter: (key: string) => boolean, nameOf: (f: Fact) => string): string[] {
+export function rankingLines(facts: readonly Fact[], lowerIsBetter: (key: string) => boolean, nameOf: (f: Fact) => string, asked: number | null = null): string[] {
   const usable = facts.filter(countable);
   return [...Map.groupBy(usable, (f) => f.metricKeys![0])].flatMap(([key, all]) => {
-    // The newest year that most of them have.
-    const years = [...Map.groupBy(all, (f) => f.periodEnd!.slice(0, 4))].sort((a, b) => b[1].length - a[1].length || b[0].localeCompare(a[0])), [year, same] = years[0];
+    const year = yearCompared(asked, all.map(yearOf)), same = all.filter((f) => yearOf(f) === year);
     if (same.length < 3) return [];
     const low = lowerIsBetter(key), order = [...same].sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!));
-    return [`${key}, year ${year}, ${same.length} compared, ${low ? 'lowest' : 'highest'} first: ${order.map((f, i) => `${i + 1}. ${nameOf(f)} ${displayValue(f.value, f.unit, f.currency)} (${f.id})`).join('; ')}`];
+    return [`${key}, year ${year}, ${same.length} compared, ${low ? 'lowest' : 'highest'} first: ${order.map((f) => `${placeFrom(f, same, low)}${same.filter((o) => shown(o) === shown(f)).length > 1 ? ' (shared)' : ''}. ${nameOf(f)} ${displayValue(f.value, f.unit, f.currency)} (${f.id})`).join('; ')}`];
   });
 }

@@ -63,8 +63,8 @@ export function Switchable({ name, table, source, children }: { name: string; ta
 function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
   const d = block.data!;
   const currency = d.currency ?? undefined, unit = d.series.every((s) => shownUnit(s.metricKey, d.unit) !== d.unit) ? shownUnit(d.series[0].metricKey, d.unit) : d.unit;
-  const source = <Sources date={lastEnd(d)} from={d.series.map((s) => ({ name: names.company(s.companyId), provenance: s.source }))} />;
-  const table = seriesTable({ caption: block.heading, periods: d.periods, series: d.series, unit, currency });
+  const source = <Sources date={lastEnd(d)} from={d.series.flatMap((s) => { const name = names.company(s.companyId), year = (i: number) => s.ends[i]?.slice(0, 4); return s.earlier && s.earlier.sourceUrl !== s.source?.sourceUrl ? [{ name: `${name} ${year(0)}`, provenance: s.earlier }, { name: `${name} ${year(1)}`, provenance: s.source }] : [{ name, provenance: s.source }]; })} />;
+  const table = seriesTable({ caption: block.heading, periods: d.periods, series: d.series.map((s) => ({ ...s, unit: shownUnit(s.metricKey, s.unit) })), unit, currency });
   if (d.kind === 'combo' && d.series.length === 2) {
     return <Switchable name={block.heading} source={source} table={table}><Combo label={block.heading} periods={d.periods} bars={[d.series[0]]} line={d.series[1]} unit={unit} lineUnit={d.lineUnit ?? undefined} currency={currency} height={250} /></Switchable>;
   }
@@ -73,7 +73,7 @@ function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
     const [period, end] = d.periods;
     if (end) {
       const moved = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${formatNumber(Math.abs(v))} points`;
-      const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short, end.short, 'Change'], rows: d.series.map((s) => ({ label: s.name, cells: [cell(s.values[0], unit, currency), cell(s.values[1], unit, currency), { text: moved(s.change ?? 0), raw: s.change ?? null }] })) };
+      const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short, end.short, 'Change'], rows: d.series.map((s) => ({ label: s.name, cells: [cell(s.values[0], 'finePercent', currency), cell(s.values[1], 'finePercent', currency), { text: moved(s.change ?? 0), raw: s.change ?? null }] })) };
       const good = d.higherIsBetter === null ? '' : `${d.higherIsBetter ? 'A rise' : 'A fall'} is an improvement for this measure. Most improved first.`;
       return <Switchable name={block.heading} source={source} table={rows}><p className="mb-3 text-[13px] text-ink-soft">From {period.short} to {end.short}, in percentage points. {good}</p><RankBars label={`${block.heading}, from ${period.short} to ${end.short}`} series={d.series.map((s) => ({ ...s, values: [s.change ?? null] }))} focusId={asked} unit={unit} say={moved} /></Switchable>;
     }

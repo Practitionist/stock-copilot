@@ -2,7 +2,7 @@ import type { BlockContent, Board, BoardCompany, BoardOperation, BoardPassage, B
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { applyOperations } from '../../../lib/board/reduce.ts';
-import { applies, autoTitle, briefLabel, list, newBoard, type Companies } from '../../../lib/board/rules.ts';
+import { applies, autoTitle, companiesOf, briefLabel, list, newBoard, type Companies } from '../../../lib/board/rules.ts';
 import { inAskedOrder, isRiskQuestion, overviewMetrics, topicMetrics } from '../evidence/topics.ts';
 import { asksWhatLenderOwes } from '../evidence/lender-debt.ts';
 import { boardTitle } from './title.ts';
@@ -41,15 +41,17 @@ const STATEMENTS: [RegExp, 'income' | 'balance' | 'cash'][] = [[/\bbalance\s+she
 /** From this many companies on, their lines and columns no longer tell them apart, so they are put in order instead. */
 export const MANY = 5;
 const LENDER_TABLE = ['gross_npa', 'net_npa', 'nim', 'provision_coverage', 'capital_adequacy', 'casa', 'roa', 'roe'];
-/** Measures whose change was asked for, and the years it is counted between. `newest`: up to the latest one, whichever that is later on. */
-export interface Moved { keys: readonly string[]; from: number; to: number; newest: boolean }
-const changeBlocks = ({ keys, from, to, newest }: Moved, focus: string | null): BlockContent[] => keys.slice(0, 3).map((k) => ({ type: 'chart', kind: 'rank', metricKeys: [k], since: from, ...(newest ? {} : { until: to }), ...(focus ? { focus } : {}) }));
+/** The year that was asked for, by measure. A measure without one is shown for the latest. */
+export type Level = ReadonlyMap<string, number>;
+/** Measures whose change was asked for, and the years it is counted between. Both ends are fixed, so that the chart ends where the answer does. */
+export interface Moved { keys: readonly string[]; from: number; to: number }
+const changeBlocks = ({ keys, from, to }: Moved, focus: string | null): BlockContent[] => keys.slice(0, 3).map((k) => ({ type: 'chart', kind: 'rank', metricKeys: [k], since: from, until: to, ...(focus ? { focus } : {}) }));
 /** Each measure as companies in order beside its years, then one table with everything. `focus` is the company the question names. */
-export function manyBlocks(keys: readonly string[], table: readonly string[], focus: string | null, change: Moved | null = null): BlockContent[] {
+export function manyBlocks(keys: readonly string[], table: readonly string[], focus: string | null, change: Moved | null = null, level: Level = new Map()): BlockContent[] {
   const about = focus ? { focus } : {};
   return [
     ...(change ? changeBlocks(change, focus) : []),
-    ...keys.slice(0, 4).flatMap((k): BlockContent[] => [{ type: 'chart', kind: 'rank', metricKeys: [k], ...about }, ...(focus ? [{ type: 'chart' as const, kind: 'line' as const, metricKeys: [k], ...about }] : [])]),
+    ...keys.slice(0, 4).flatMap((k): BlockContent[] => [{ type: 'chart', kind: 'rank', metricKeys: [k], ...(level.has(k) ? { until: level.get(k)! } : {}), ...about }, ...(focus ? [{ type: 'chart' as const, kind: 'line' as const, metricKeys: [k], ...about }] : [])]),
     ...(table.length ? [{ type: 'compare' as const, over: 'latest' as const, metricKeys: [...table].slice(0, BOARD_LIMITS.compareMetrics) }] : []),
   ];
 }
@@ -82,7 +84,7 @@ const SIDE_BY_SIDE = ['revenue', 'net_income', 'revenue_growth_yoy', 'operating_
  * A board without a model: which blocks a question calls for, from the measures it names and the companies it is about.
  * With a board already there it adds what is missing and leaves the rest as it is. Returns nothing when nothing fits.
  */
-export function composeBoard(input: { question: string; /** Named in the question or picked. */ companies: readonly BoardCompany[]; /** The one it is about, when it compares that one with a whole group. */ focus?: string | null; change?: Moved | null; board: Board | null; known: Companies; held: Held; passages?: readonly BoardPassage[] }): BoardOperation[] {
+export function composeBoard(input: { question: string; /** Named in the question or picked. */ companies: readonly BoardCompany[]; /** The one it is about, when it compares that one with a whole group. */ focus?: string | null; change?: Moved | null; level?: Level; board: Board | null; known: Companies; held: Held; passages?: readonly BoardPassage[] }): BoardOperation[] {
   const { question, board, known, held, passages = [] } = input;
   const start = board ?? newBoard('');
   const ids = [...new Set([...start.companyIds, ...input.companies.map((c) => c.id)])].slice(0, BOARD_LIMITS.companies);
@@ -121,9 +123,11 @@ export function composeBoard(input: { question: string; /** Named in the questio
     const shown = heldFirst(headline.filter((k) => holds(k) || asked.includes(k)).slice(0, 6));
     if (about.length >= MANY && !named.length) {
       // Amounts of companies of every size say who is big. A question about a group is about ratios.
-      const fits = (k: string) => holds(k) && about.every((c) => applies(METRIC_BY_KEY.get(k)!, c)) && unitOf(k) !== 'currency';
-      const all = about.every((c) => c.entityType === 'BANK' || c.entityType === 'NBFC') ? LENDER_TABLE : SIDE_BY_SIDE, wanted = inAskedOrder(question, asked).filter(fits), main = wanted.length ? wanted : all.filter(fits).slice(0, 3);
-      blocks.push(...manyBlocks(main, [...new Set([...main, ...all.filter(fits)])], input.focus ?? null, input.change));
+      const suits = (k: string) => about.every((c) => applies(METRIC_BY_KEY.get(k)!, c)), fits = (k: string) => holds(k) && suits(k) && unitOf(k) !== 'currency';
+      const all = about.every((c) => c.entityType === 'BANK' || c.entityType === 'NBFC') ? LENDER_TABLE : SIDE_BY_SIDE, wanted = forCharts(inAskedOrder(question, asked)).filter(suits), main = wanted.length ? wanted : all.filter(fits).slice(0, 3);
+      // What was asked for and nobody has stays in the table, which says why.
+      const lost = asked.filter((k) => suits(k) && !holds(k));
+      blocks.push(...manyBlocks(main, [...new Set([...main, ...lost, ...all.filter(fits)])], input.focus ?? null, input.change, input.level));
     } else if (general && lenders.length === about.length) blocks.push(...named);
     else if (about.length === 1) {
       const [c] = about;
@@ -149,9 +153,11 @@ export function composeBoard(input: { question: string; /** Named in the questio
   const fresh = forCharts(asked.length ? asked : keys.slice(0, 2)).filter((k) => !onCharts.has(k));
   // On a board of many a new measure looks like the ones that are there: in order, and over the years with the same company in front.
   const front = board.blocks.flatMap((b) => (b.type === 'chart' && b.focus ? [b.focus] : []))[0] ?? null;
-  const same = (a: BlockContent) => board.blocks.some((b) => b.type === 'chart' && a.type === 'chart' && b.since === a.since && b.until === a.until && b.metricKeys.join() === a.metricKeys.join());
+  const same = (a: BlockContent) => board.blocks.some((b) => b.type === 'chart' && a.type === 'chart' && b.since === a.since && b.until === a.until && b.kind === a.kind && b.metricKeys.join() === a.metricKeys.join() && companiesOf(b, start).length === ids.length);
+  const levels = [...(input.level ?? [])].map(([k, until]): BlockContent => ({ type: 'chart', kind: 'rank', metricKeys: [k], until, ...(input.focus ?? front ? { focus: (input.focus ?? front)! } : {}) })).filter((b) => !same(b));
   if (input.change && about.length === all.length) blocks.push(...changeBlocks(input.change, input.focus ?? front).filter((b) => !same(b)));
-  blocks.push(...named, ...(risk ? [{ type: 'redFlags' as const }] : []), ...(all.length >= MANY && about.length === all.length ? manyBlocks(fresh.filter((k) => unitOf(k) !== 'currency').slice(0, 2), [], input.focus ?? front) : chartsFor(fresh, about, next).slice(0, 2)));
+  if (all.length >= MANY && about.length === all.length) blocks.push(...levels.filter((b) => 'metricKeys' in b && onCharts.has(b.metricKeys[0])));
+  blocks.push(...named, ...(risk ? [{ type: 'redFlags' as const }] : []), ...(all.length >= MANY && about.length === all.length ? manyBlocks(fresh.filter((k) => asked.includes(k) || unitOf(k) !== 'currency').slice(0, 2), [], input.focus ?? front, null, input.level) : chartsFor(fresh, about, next).slice(0, 2)));
   const old = board.blocks.find((b) => b.type === 'quotes');
   return keepValid(start, [
     ...(ids.length > board.companyIds.length ? [{ op: 'setCompanies' as const, companyIds: ids }] : []), ...(span ? [{ op: 'setSpan' as const, span }] : []),
