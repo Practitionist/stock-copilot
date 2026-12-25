@@ -106,9 +106,11 @@ const alone = (what: string) => `says "${what}" moved, but there is no earlier f
 const FROM = /\b(?:since|from|between)\s+(?:the\s+year\s+to\s+march\s+)?(?:fy\s?'?)?(20\d\d|\d\d)\b(?!\s*%|[.,]\d)/i;
 /** `sentence` is the part that speaks of this move, `whole` the sentence without what it compares with. `year` is the only one the whole sentence names, as in "In FY2024, ROCE rose". */
 function moved(sentence: string, whole: string, year: number | null, { what, growth, facts }: { what: string; growth: boolean; facts: readonly Fact[] }, hits: readonly Hit[], flat: boolean, all: readonly Fact[]): string | null {
-  const rate = growth ? undefined : facts.find((f) => GROWTH_KEYS.has(f.metricKeys![0]));
+  // "Sales grew in FY2025" beside the growth of FY2026 is about another year.
+  const rates = growth ? [] : facts.filter((f) => GROWTH_KEYS.has(f.metricKeys![0])), rate = (year !== null && rates.find((f) => yearOf(f) === year)) || rates[0];
   const levels = facts.filter((f) => growth || !GROWTH_KEYS.has(f.metricKeys![0])).sort(byNewest);
   if (!levels.length && !rate) return null;
+  if (!levels.length && year !== null && yearOf(rate) !== year) return alone(what);
   const denied = hits.length > 0 && hits.every((h) => h.denied);
   const said = hits.filter((h) => h.denied === denied);
   const higherIsBetter = METRIC_BY_KEY.get((levels[0] ?? rate).metricKeys![0])?.higherIsBetter ?? null;

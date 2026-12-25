@@ -1,10 +1,12 @@
 import 'server-only';
 import type { MarketDataProvider, ProviderFiling, ProviderInstrument, ProviderStatement, StatementBundle } from '../types';
-import { secJson } from './client';
-import { archiveUrl, filingTitle, submissionsSchema, toEvents, toFilings, typeForForm, type Submissions } from './filings';
+import { log } from '@/server/lib/log';
+import { secFetch, secJson, SecRefusedError } from './client';
+import { archiveUrl, filingTitle, newestAnnual, submissionsSchema, toEvents, toFilings, typeForForm, type Submissions } from './filings';
 import { itemName } from '../types';
 import { filerOfUsListing, indianFiler, indianFilerSource } from './india';
-import { companyFactsSchema, normaliseCompanyFacts, type SecStatement } from './normalise';
+import { addFacts, factsOfReport } from './instance';
+import { companyFactsSchema, normaliseCompanyFacts, type CompanyFacts, type SecStatement } from './normalise';
 import { entityTypeFromSic, sectorFromSic } from './sic';
 
 export const SEC_SOURCE = 'sec-edgar:companyfacts';
@@ -32,13 +34,33 @@ export function sourceText(s: Pick<SecStatement, 'derivation' | 'definitionBreak
   return notes.length > 0 ? `${base} (${notes.join('; ')})` : base;
 }
 
+const MOST_XBRL = 60 * 1024 * 1024;
+/**
+ * The SEC's own table of figures can lack a report for months: in December 2026 it had only the cover of the reports
+ * that Indian companies filed in the summer. The same tagged figures are attached to the report, and are read there.
+ */
+export async function withNewestReport(facts: CompanyFacts, cik: string, sub: Submissions | null): Promise<CompanyFacts> {
+  const newest = sub && newestAnnual(cik, sub), book = facts.facts['ifrs-full'] ?? facts.facts['us-gaap'] ?? {};
+  if (!newest || Object.values(book.Assets?.units ?? {}).some((list) => list.some((f) => f.accn === newest.accession || f.filed > newest.filedAt))) return facts;
+  try {
+    const file = await secFetch(newest.url, MOST_XBRL);
+    return file ? addFacts(facts, factsOfReport(new TextDecoder().decode(file), newest)) : facts;
+  } catch (e) {
+    // The older years are still good without it.
+    if (!(e instanceof SecRefusedError)) throw e;
+    log.warn('sec.report_figures_refused', { cik });
+    return facts;
+  }
+}
+
 async function statements(i: ProviderInstrument): Promise<StatementBundle> {
   const cik = cikOf(i);
   const [json, sub] = await Promise.all([secJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`), submissions(i)]);
   if (json === null) return { statements: [], filings: [] };
   const indian = indianFiler(i.id);
   const lender = ['BANK', 'NBFC'].includes(indian?.entityType ?? entityTypeFromSic(Number(sub?.sic ?? 0)));
-  const normalised = normaliseCompanyFacts(companyFactsSchema.parse(json), { lender, indianFiler: indian !== null });
+  const known = companyFactsSchema.parse(json);
+  const normalised = normaliseCompanyFacts(indian ? await withNewestReport(known, cik, sub) : known, { lender, indianFiler: indian !== null });
   const statementRows = normalised.map((s): ProviderStatement => ({
     basis: 'CONSOLIDATED', periodType: s.periodType, periodEnd: s.periodEnd, fiscalLabel: s.fiscalLabel, currency: s.currency,
     items: s.definitionBreaks.length + s.redefined.length > 0 ? { ...s.items, definition: { breaks: s.definitionBreaks, redefined: s.redefined } } : s.items,

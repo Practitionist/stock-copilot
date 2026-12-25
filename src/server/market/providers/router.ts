@@ -2,12 +2,13 @@ import 'server-only';
 import { env } from '@/server/env';
 import { AppError } from '@/server/lib/errors';
 import { visibleLicences } from '@/server/policy';
+import { annualReportsProvider } from './annual-reports/adapter';
 import { indiaVendorProvider } from './india-vendor/adapter';
 import { secEdgarProvider } from './sec/adapter';
 import type { Capability, CapabilityMap, MarketDataProvider, ProviderInstrument } from './types';
 
-/** Order matters: a licensed Indian feed, once connected, replaces the US filings we use for a few Indian companies. */
-const registry: MarketDataProvider[] = [indiaVendorProvider, secEdgarProvider];
+/** Order matters: a licensed Indian feed, once connected, comes before the companies' own reports, and those before their US filings. */
+const registry: MarketDataProvider[] = [indiaVendorProvider, annualReportsProvider, secEdgarProvider];
 
 /** Tests only: adds a provider, and returns a function that removes it. */
 export function registerProviderForTests(provider: MarketDataProvider): () => void {

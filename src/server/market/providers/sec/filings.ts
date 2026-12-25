@@ -26,6 +26,13 @@ const ITEMS: Record<string, { type: string; title: string }> = {
 export const archiveUrl = (cik: string, accession: string, document?: string) =>
   `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replaceAll('-', '')}/${document ? encodeURIComponent(document) : `${accession}-index.htm`}`;
 
+const isPage = (document: string) => /\.html?$/i.test(document);
+/** The newest yearly report and the address of the XBRL file the SEC makes from it. Null when it has none, as before inline XBRL. */
+export function newestAnnual(cik: string, sub: Submissions): { accession: string; form: string; filedAt: string; url: string } | null {
+  const r = rows(sub).filter((x) => typeForForm(x.form) === 'ANNUAL_REPORT' && isDate(x.filed)).sort((a, b) => b.filed.localeCompare(a.filed))[0];
+  return r && /\.(?:htm|xml)$/.test(r.document) ? { accession: r.accession, form: r.form, filedAt: r.filed, url: archiveUrl(cik, r.accession, r.document.replace(/\.htm$/, '_htm.xml')) } : null;
+}
+
 const label = (form: string) => form.replace(/\/A$/, ' (amended)');
 const KIND: Record<string, string> = { ANNUAL_REPORT: 'Annual report', QUARTERLY_REPORT: 'Quarterly report', CURRENT_REPORT: 'Current report' };
 export const filingTitle = (form: string, periodEnd: string | null) => `${KIND[typeForForm(form) ?? ''] ?? 'Filing'} ${label(form)}${periodEnd ? `, ${typeForForm(form) === 'CURRENT_REPORT' ? 'dated' : 'period ended'} ${periodEnd}` : ''}`;
@@ -44,7 +51,7 @@ export function toFilings(cik: string, sub: Submissions, today: string): Provide
     const type = typeForForm(r.form);
     if (!type || (type === 'CURRENT_REPORT' && r.filed < cutoff)) return [];
     const periodEnd = isDate(r.report) ? r.report : null;
-    return [{ externalId: r.accession, type, form: r.form, title: filingTitle(r.form, periodEnd), periodEnd, filedAt: isDate(r.filed) ? r.filed : null, sourceUrl: archiveUrl(cik, r.accession, r.document || undefined), hasDocument: /\.html?$/i.test(r.document) }];
+    return [{ externalId: r.accession, type, form: r.form, title: filingTitle(r.form, periodEnd), periodEnd, filedAt: isDate(r.filed) ? r.filed : null, sourceUrl: archiveUrl(cik, r.accession, isPage(r.document) ? r.document : undefined), hasDocument: isPage(r.document) }];
   });
 }
 

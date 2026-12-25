@@ -26,7 +26,7 @@ export interface ProviderShareholding { periodEnd: string; promoterPct: number |
 export interface ProviderEvent { type: string; title: string; date: string; sourceUrl: string | null }
 
 /** Oldest version first: a later entry for the same period is a restatement of the earlier one. */
-export interface StatementBundle { statements: ProviderStatement[]; filings: ProviderFiling[] }
+export interface StatementBundle { statements: ProviderStatement[]; filings: ProviderFiling[]; /** Accounts from any other source step down, all years of them: two sets of accounting rules must not stand in one line. */ replacesOthers?: boolean }
 
 export interface CapabilityMap {
   profile: (i: ProviderInstrument) => Promise<ProviderProfile | null>;

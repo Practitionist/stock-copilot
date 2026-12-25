@@ -71,8 +71,9 @@ test('methodology works formulas through with real figures and keeps every one r
   await expect(margin).toContainText(/\d+\.\d%/);
   await margin.getByText('What it cannot tell you').press('Enter');
   await expect(margin.getByText(/one-off gain/i)).toBeVisible();
-  const lender = page.locator('#example-gross_npa');
-  await expect(lender).toContainText('Bad loans');
+  await expect(page.locator('#example-casa')).toContainText('Current and savings deposits');
+  // No bank we hold prints both amounts for its whole group, so the formula stands alone.
+  await expect(page.locator('#example-gross_npa')).toContainText('Gross bad loans ÷ gross loans');
   await page.locator('summary', { hasText: 'Accounting and distress checks' }).click();
   await expect(page.getByText(/Altman Z″: 6\.56/)).toBeVisible();
   await noSidewaysScroll(page);

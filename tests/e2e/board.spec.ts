@@ -26,7 +26,7 @@ test('ask, watch the board fill, change it by chat, undo, rename and open it aga
   await newBoard(page);
   await expect(page.getByText(/^Added a chart of revenue and net profit/)).toBeVisible();
   await look(page, 'Board');
-  await expect(block(page, 'Infosys: key figures')).toContainText('$19.28 billion');
+  await expect(block(page, 'Infosys: key figures')).toContainText('$20.16 billion');
   await expect(page.getByRole('heading', { level: 2, name: 'Infosys: overview', exact: true })).toBeVisible();
 
   await say(page, 'add Wipro');

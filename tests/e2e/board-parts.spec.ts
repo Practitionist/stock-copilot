@@ -39,7 +39,8 @@ test('a scenario is changed on the board and worked out by the server', async ({
   const margin = block.getByRole('textbox', { name: 'Operating margin' });
   await expect(margin).toHaveValue('18');
   const profit = block.getByRole('row', { name: /^Operating profit/ }).getByRole('cell').last();
-  await expect(profit).toHaveText('4.10');
+  // 20.158, growing as it did over three years (3.44% a year), x 18%.
+  await expect(profit).toHaveText('4.02');
 
   await margin.fill('lots');
   await margin.press('Enter');
@@ -56,8 +57,8 @@ test('a scenario is changed on the board and worked out by the server', async ({
   await expect(block.getByText('Revenue falls 5% a year, operating margin 25%, for 3 years.', { exact: false }).first()).toBeVisible();
   await expect(margin).toHaveValue('25');
   await block.getByLabel('Years ahead').selectOption('1');
-  // 19.277 x 0.95 x 25%.
-  await expect(profit).toHaveText('4.58');
+  // 20.158 x 0.95 x 25%.
+  await expect(profit).toHaveText('4.79');
   // Its accounts do not show capital spending, so that is said once and not guessed. The person can fill it in.
   await expect(block.getByRole('row', { name: /^Free cash flow/ })).toContainText('Needs capital spending, which its accounts do not show');
   await expect(block.getByRole('button', { name: 'Free cash flow' })).toHaveCount(0);

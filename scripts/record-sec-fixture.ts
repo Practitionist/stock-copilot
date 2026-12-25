@@ -13,10 +13,13 @@ import { z } from 'zod';
 import type { Block } from '@/server/filings/chunk';
 import { markSections } from '@/server/filings/chunk';
 import { htmlToBlocks } from '@/server/filings/html';
+import { withNewestReport } from '@/server/market/providers/sec/adapter';
 import { secFetch, secJson } from '@/server/market/providers/sec/client';
-import { archiveUrl, submissionsSchema } from '@/server/market/providers/sec/filings';
+import { archiveUrl, newestAnnual, submissionsSchema } from '@/server/market/providers/sec/filings';
 import { INDIAN_FILERS } from '@/server/market/providers/sec/india';
+import { addFacts, factsOfReport } from '@/server/market/providers/sec/instance';
 import { companyFactsSchema, normaliseCompanyFacts, type CompanyFacts } from '@/server/market/providers/sec/normalise';
+import { hasAnnualReports } from '@/server/market/providers/annual-reports/figures';
 import { RULE_TAGS } from '@/server/market/providers/sec/tags';
 
 const OUT = path.join(process.cwd(), 'tests/fixtures/sec');
@@ -83,6 +86,16 @@ function trimFacts(facts: CompanyFacts): CompanyFacts {
   return { cik: facts.cik, entityName: facts.entityName, facts: { dei: trim(facts.facts.dei, (t) => t === 'EntityCommonStockSharesOutstanding'), [rulebook]: trim(facts.facts[rulebook], (t) => RULE_TAGS.has(t)) } };
 }
 
+/** Keeps the facts we read about the whole company, with their dates and units, as the SEC wrote them. */
+function trimReport(xml: string, url: string): string {
+  const all = (name: string) => [...xml.matchAll(new RegExp(`<(?:\\w+:)?${name}\\s[^>]*id="([^"]+)"[^>]*>[\\s\\S]*?</(?:\\w+:)?${name}>`, 'g'))];
+  const whole = new Map(all('context').filter(([body]) => !/<(?:\w+:)?(?:segment|scenario)[\s>]/.test(body)).map(([body, id]) => [id, body]));
+  const facts = [...xml.matchAll(/<(?:ifrs-full|dei):(\w+)\s[^>]*contextRef="([^"]+)"[^>]*>[^<]*<\/[^>]+>/g)].filter(([, tag, context]) => (RULE_TAGS.has(tag) || tag === 'DocumentFiscalYearFocus') && whole.has(context));
+  const used = (name: string) => new Set(facts.map(([fact]) => new RegExp(`${name}="([^"]+)"`).exec(fact)?.[1]));
+  const contexts = used('contextRef'), units = used('unitRef');
+  return [`<?xml version="1.0" encoding="utf-8"?>`, `<!-- Part of a public SEC filing, figures unchanged: ${url} -->`, '<xbrl>', ...[...whole].filter(([id]) => contexts.has(id)).map(([, body]) => body), ...all('unit').filter(([, id]) => units.has(id)).map(([body]) => body), ...facts.map(([fact]) => fact), '</xbrl>', ''].join('\n').replace(/\n\s+/g, '\n');
+}
+
 /** The offline copy must give the same figures as the full data, so a trim that changes a figure is reported. */
 function assertSameFigures(full: CompanyFacts, trimmed: CompanyFacts, cik: string) {
   const filer = INDIAN_FILERS.find((f) => f.cik === cik);
@@ -121,10 +134,23 @@ async function record({ cik, annualForm, annualText }: Company, withNewText: boo
     files.set(file, toHtml(excerpt, urlOf(i)));
     documents.set(urlOf(i), file);
   }
+  // Figures the SEC's table of facts does not have yet are read from the report itself. Not for companies whose accounts come from their own reports.
+  const newest = INDIAN_FILERS.some((f) => f.cik === cik && !hasAnnualReports(f.instrumentId)) ? newestAnnual(cik, sub) : null;
+  let whole = facts;
+  if (newest) whole = await withNewestReport(facts, cik, sub);
+  if (newest && whole !== facts) {
+    const file = path.basename(new URL(newest.url).pathname);
+    files.set(file, trimReport(new TextDecoder().decode((await secFetch(newest.url, 60 * 1024 * 1024))!), newest.url));
+    documents.set(newest.url, file);
+    const small = addFacts(trimFacts(facts), factsOfReport(files.get(file)!, newest));
+    assertSameFigures(whole, small, cik);
+  }
   const notices = of('8-K').filter((i) => r.items[i].split(',').includes('2.02')).slice(0, RESULT_NOTICES);
   const kept = [...annual, ...of('10-Q').slice(0, 9), ...notices].sort((a, b) => a - b);
   // Documents that are not recorded lose their file name, so ingest links to the filing's index page and does not ask for them.
-  const column = (name: keyof typeof r) => kept.map((i) => (name === 'primaryDocument' && !documents.has(urlOf(i)) ? '' : r[name][i]));
+  // The newest report whose figures are recorded keeps the name of that file, which is how ingest finds them.
+  const nameOf = (i: number) => (documents.has(urlOf(i)) ? r.primaryDocument[i] : newest && documents.has(newest.url) && r.accessionNumber[i] === newest.accession ? path.basename(new URL(newest.url).pathname) : '');
+  const column = (name: keyof typeof r) => kept.map((i) => (name === 'primaryDocument' ? nameOf(i) : r[name][i]));
   files.set('submissions.json', JSON.stringify({ name: sub.name, sic: sub.sic, sicDescription: sub.sicDescription, filings: { recent: Object.fromEntries((Object.keys(r) as (keyof typeof r)[]).map((k) => [k, column(k)])) } }));
   const trimmed = trimFacts(facts);
   assertSameFigures(facts, trimmed, cik);
