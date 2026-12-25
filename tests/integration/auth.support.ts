@@ -11,11 +11,17 @@ Object.assign(process.env, {
   RAZORPAY_KEY_ID: 'rzp_test_fixture', RAZORPAY_SECRET: 'fixture-secret', RAZORPAY_WEBHOOK_SECRET: 'fixture-webhook-secret',
 });
 process.env.BETTER_AUTH_SECRET ??= 'integration-test-secret-0123456789abcdef';
-for (const name of ['SEBI_RA_REGISTRATION', 'AUTH_EMAIL_ENABLED', 'RESEND_API_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'BLOB_READ_WRITE_TOKEN', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'SENTRY_DSN', 'INDIA_VENDOR_BASE_URL', 'INDIA_VENDOR_API_KEY', 'INSTRUMENT_LIST_SOURCE', 'PREVIEW_URLS']) delete process.env[name];
+for (const name of ['SEBI_RA_REGISTRATION', 'AUTH_EMAIL_ENABLED', 'RESEND_API_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'SENTRY_DSN', 'INDIA_VENDOR_BASE_URL', 'INDIA_VENDOR_API_KEY', 'INSTRUMENT_LIST_SOURCE', 'PREVIEW_URLS']) delete process.env[name];
 
 /** Any network call a test did not plan for is a failure. */
 type Fetch = typeof fetch;
-export const blockNetwork = () => { globalThis.fetch = (async (input: Parameters<Fetch>[0]) => { throw new Error(`Unplanned network call: ${String(input instanceof Request ? input.url : input)}`); }) as Fetch; };
+const realFetch = globalThis.fetch;
+/** Only a server that a test started itself, on 127.0.0.1, can be reached. */
+export const blockNetwork = () => { globalThis.fetch = (async (input: Parameters<Fetch>[0], init?: RequestInit) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return realFetch(input, init);
+  throw new Error(`Unplanned network call: ${url}`);
+}) as Fetch; };
 blockNetwork();
 
 const jar = (cookies: Map<string, string>) => [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');

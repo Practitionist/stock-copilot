@@ -39,8 +39,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# neon
-.neon
 
 
 # Local MCP config holds API keys; never commit it

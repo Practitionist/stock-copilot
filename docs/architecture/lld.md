@@ -25,7 +25,7 @@ One section per module: what it is responsible for, what others may call, what d
 - **`rateLimit(key, { max, windowSec })`** is a fixed window in Postgres, so it holds across server instances. One SQL statement inserts or increments, so there is no race.
 - **`log`** writes one JSON line with the request id. It accepts only ids, numbers and short strings.
 - **`env()`** validates once and caches. Blank counts as unset. No secret has a default.
-- **`db`** connects on first use. A local host uses the `pg` adapter, anything else uses Neon.
+- **`db`** connects on first use. A database on another machine is reached only over TLS with its certificate checked. In production every statement outside a transaction may get another connection, so use `SET LOCAL` and `pg_advisory_xact_lock`, never session settings.
 - **`policy()` and `visibleLicences()`** are the only sources for regulatory and licence decisions.
 
 ## Finance
@@ -124,6 +124,8 @@ States are drawn in [state-machines.md](../diagrams/state-machines.md#document-i
 5. A failure is stored with its reason and tried again after a day. If the SEC refuses us, the whole job stops asking.
 
 **Uploads** (`uploads.ts`). PDF only, up to 20 MB and 600 pages, 100 documents per user. The file is read during the request. If it cannot be read, the user is told and nothing is stored. The same file from the same user is recognised by its hash.
+
+In production the browser sends the file straight to a private Supabase bucket. Our server gives it a link for one PDF at one address, which works once and ends after two hours. The server then reads the file itself and checks it again. `purgeExpired` deletes files that nobody finished within a day.
 
 **Vectors** are added later by the `embedPending` job, if an AI key exists. An upload is sent for embedding only if its owner has given `AI_PROCESSING` consent. Without vectors, word search still works.
 
@@ -264,7 +266,7 @@ The database also refuses a `remaining` below zero. That is a second lock on the
 
 1. Ask for the password again. An account with only Google must have signed in within 10 minutes.
 2. Record an `ERASURE` request.
-3. Do outside systems first: stop subscriptions at Razorpay, then delete files from Blob. If either fails, stop. The user still has an account to try again from, and nobody is charged after leaving.
+3. Do outside systems first: stop subscriptions at Razorpay, then delete files from storage. If either fails, stop. The user still has an account to try again from, and nobody is charged after leaving.
 4. In one transaction: strip the records we must keep, delete old-table rows, then delete the user, which cascades.
 5. Store the report: what was deleted, what was kept, until when and why.
 

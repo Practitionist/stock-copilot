@@ -34,8 +34,8 @@ All of them are read and validated in `src/server/env.ts`. Blank means unset. Se
 
 | Variable | Notes |
 | --- | --- |
-| `DATABASE_URL` | Pooled URL for the app. On Neon, add `sslmode=require` and `connect_timeout=15` so a sleeping database can wake |
-| `DATABASE_URL_UNPOOLED` | Direct URL for migrations. Read by `prisma.config.ts`, not by the app. Locally it can be the same |
+| `DATABASE_URL` | The app's database. On Vercel leave it unset: the Supabase integration sets `POSTGRES_PRISMA_URL` and `POSTGRES_URL`, and the app reads those. If set, it wins |
+| `DATABASE_URL_UNPOOLED` | For migrations, when it differs. On Vercel `POSTGRES_URL_NON_POOLING` is read instead |
 | `BETTER_AUTH_SECRET` | At least 32 characters. Different per environment. Changing it signs everyone out |
 | `NEXT_PUBLIC_APP_URL` | The site's own address. Locally it defaults to `http://localhost:3000`. On Vercel it can stay unset: production uses the project's production address, and a preview always uses its own |
 
@@ -76,7 +76,7 @@ Change a model only after running the evals.
 | `INSTRUMENT_LIST_SOURCE` | Optional. A private company list, as a file path or an https address. See [market-data.md](../architecture/market-data.md#the-company-list) |
 | `PLAN_CATALOGUE_PATH` | Optional, for `npm run db:seed` only. A file with the real plans and prices, kept outside the repository |
 | `INDIA_VENDOR_BASE_URL`, `INDIA_VENDOR_API_KEY`, `INDIA_VENDOR_LICENCE_REF` | All three, or the vendor stays off. The last is the reference of the signed contract |
-| `BLOB_READ_WRITE_TOKEN` | Stores documents |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Uploaded files. Set by the Supabase integration. Locally leave them unset: files stay in `.data`. The secret key opens every file, so it never goes to a browser |
 | `CRON_SECRET` | At least 16 characters. Vercel sends it with each scheduled call |
 
 ### Monitoring and regulation

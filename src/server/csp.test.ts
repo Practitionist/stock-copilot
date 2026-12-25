@@ -20,4 +20,10 @@ describe('content security policy', () => {
     assert.ok(live.get('connect-src')!.includes('https://o1.ingest.example.io'));
     assert.ok(!contentSecurityPolicy({ nonce: 'a', development: false, https: true, sentryDsn: 'not a url' }).includes('sentry'));
   });
+  it('lets files go to our own storage project and no other, and only when there is one', () => {
+    const plain = live.get('connect-src')!;
+    const withStorage = rules(contentSecurityPolicy({ nonce: 'abc', development: false, https: true, sentryDsn: 'https://key@o1.ingest.example.io/2', storageUrl: 'https://project.example.co/' })).get('connect-src')!;
+    assert.deepEqual(withStorage.filter((v) => !plain.includes(v)), ['https://project.example.co']);
+    assert.ok(!plain.some((v) => /supabase|\*/.test(v)), plain.join(' '));
+  });
 });

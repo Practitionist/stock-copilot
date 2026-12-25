@@ -1,18 +1,15 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { handleUpload } from '@vercel/blob/client';
 import { z } from 'zod';
 import type { FilingSummary } from '@/contracts';
 import { db } from '@/server/db';
-import { env } from '@/server/env';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
 import { toFilingSummary } from './list';
 import { documentStorage, FileTooLargeError } from './storage';
-import { incomingFolder, MAX_UPLOAD_BYTES } from './upload-mode';
+import { incomingFolder, MAX_UPLOAD_BYTES, uploadMode } from './upload-mode';
 import { assertKnownCompany, assertRoomForUpload, ingestUpload } from './uploads';
 
-const TOKEN_LIFETIME_MS = 30 * 60_000;
 const TOO_LARGE = 'This file is larger than 20 MB. Please upload a smaller PDF.';
 const notFound = () => new AppError('NOT_FOUND', 'We could not find that upload. Please send the file again.');
 
@@ -22,26 +19,20 @@ export function isOwnIncomingPath(userId: string, pathname: string): boolean {
   return pathname.startsWith(folder) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$/.test(pathname.slice(folder.length));
 }
 
-/**
- * What `upload()` from @vercel/blob/client posts. The SDK can also call back when an upload finishes; we do not
- * use that, because it does not reach local or protected deployments. The browser calls /complete instead.
- */
-export const tokenRequestSchema = z.object({
-  type: z.literal('blob.generate-client-token'),
-  payload: z.object({ pathname: z.string().max(300), multipart: z.boolean().default(false), clientPayload: z.string().max(1000).nullish().transform((v) => v ?? null) }),
-});
+export const uploadRequestSchema = z.object({ pathname: z.string().max(300) });
 
-export async function issueUploadToken(userId: string, request: Request, body: z.infer<typeof tokenRequestSchema>): Promise<{ type: 'blob.generate-client-token'; clientToken: string }> {
-  const token = env().BLOB_READ_WRITE_TOKEN;
-  if (!token) throw new AppError('NOT_CONFIGURED', 'Direct uploads are not available here.');
-  if (!isOwnIncomingPath(userId, body.payload.pathname)) throw new AppError('FORBIDDEN', 'That upload address is not yours.');
+/**
+ * A link that takes one PDF of up to 20 MB at this address, once. The store checks type and size as well, and ends the
+ * link after two hours, which cannot be shortened. When the file has arrived, the browser calls /complete.
+ * Reading a file frees its address, so until then the link could send one more. The nightly clean-up takes that one.
+ */
+export async function issueUploadUrl(userId: string, pathname: string): Promise<{ url: string }> {
+  if (uploadMode().mode !== 'storage') throw new AppError('NOT_CONFIGURED', 'Direct uploads are not available here.');
+  if (!isOwnIncomingPath(userId, pathname)) throw new AppError('FORBIDDEN', 'That upload address is not yours.');
   await assertRoomForUpload(userId);
-  const result = await handleUpload({
-    token, request, body,
-    onBeforeGenerateToken: async () => ({ allowedContentTypes: ['application/pdf'], maximumSizeInBytes: MAX_UPLOAD_BYTES, addRandomSuffix: false, allowOverwrite: false, ttlDays: 1, validUntil: Date.now() + TOKEN_LIFETIME_MS }),
-  });
-  if (result.type !== 'blob.generate-client-token') throw new Error('Unexpected answer from the storage SDK');
-  return result;
+  const url = await documentStorage().uploadUrl(pathname);
+  if (!url) throw new Error('This store gives no upload links');
+  return { url };
 }
 
 /** The same upload always becomes the same document, so a repeated request finds it. */
@@ -85,7 +76,7 @@ export async function completeClientUpload(input: { userId: string; pathname: st
     if (e instanceof AppError && e.code === 'INVALID_INPUT') await discard();
     throw e;
   }
-  // When the same file was already saved, the waiting copy stays until it expires so a repeat gets the same answer.
+  // When the same file was already saved, the waiting copy stays until the nightly clean-up so a repeat gets the same answer.
   if (filing.id === id) await discard();
   return filing;
 }
