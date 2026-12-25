@@ -68,7 +68,10 @@ function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {
 
 /** Facts and passages chosen by rules. Used when AI is off, over budget, failing, or could not support its answer. */
 export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { code: string; text: string }, session?: CopilotSession): Promise<CopilotOutcome> {
-  const { answer, ledger } = await buildFactsOnly({ question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
+  // "And its margin?" names nobody. The model had looked somebody up, or the board shows who it is about.
+  const looked = session ? [...new Set([...session.ledger.facts.values()].flatMap((f) => (f.company ? [f.company.id] : [])))] : [];
+  const aside = looked.length ? (await Promise.all(looked.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null) : input.board?.onBoard ?? [];
+  const { answer, ledger } = await buildFactsOnly({ aside, question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
   // Written entirely by code, so it skips the clean-up meant for model text.
   // A what-if that the model put on the board stays there, so what it is gets said here too.
   if (input.board?.whatIf) answer.gaps.splice(1, 0, WHAT_IF_NOTE);

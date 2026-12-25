@@ -2,6 +2,8 @@ import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
 import { directionProblem } from './direction.ts';
 import type { Fact } from './factsheet.ts';
+import { sentencesOf } from './sentences.ts';
+import { readStates } from './state.ts';
 import { baseKey, findTerms, shareKey, type Term } from './terms.ts';
 
 /**
@@ -28,7 +30,7 @@ const SERIOUS: { name: string; pattern: RegExp; /** Scores whose own meaning inc
   { name: 'closure or job cuts', pattern: /\b(?:shut\w*\s+down|closure|clos(?:ed|ing)\s+(?:a|its|the|down)|layoffs?|laid\s+off|strike|lockout|recall(?:s|ed)?|accident|explosion|deaths?|died)\b/i },
 ];
 const NEGATION = /\b(?:no|not|never|without|none|nor|neither|nil|denie[sd]|free\s+of|n['’]t)\b/i;
-export const sentencesOf = (text: string) => text.replace(/\n(?!\s*\n)/g, ' ').split(/(?<!\b(?:rs|vs|ltd|no|inc|co|st|dr|mr))[.!?](?=\s|$)|\n+/i).map((s) => s.trim()).filter(Boolean);
+export { sentencesOf };
 /** "No case of fraud" and "fraud" are opposite claims. */
 const denies = (sentence: string, pattern: RegExp) => { const m = pattern.exec(sentence); return m !== null && NEGATION.test(sentence.slice(Math.max(0, m.index - 60), m.index)); };
 
@@ -128,7 +130,9 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     if (missingThing) { add('unsupported_claim', missingThing); continue; }
     const compared = src.companiesIn ? comparisonProblem(own, src.facts, src.companiesIn) : null;
     if (compared) add('unsupported_claim', compared);
-    let rest = own;
+    const state = readStates(own, { ...src, passageSentences });
+    for (const p of state.problems) add('unsupported_claim', p);
+    let rest = state.rest;
     for (const s of SERIOUS) {
       if (!s.pattern.test(own)) continue;
       const scoreItself = s.metric !== undefined && metrics.has(s.metric) && findTerms(own).some((t) => t.keys.has(s.metric!));

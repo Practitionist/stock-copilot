@@ -11,7 +11,7 @@ export function metered(runtime: AgentRuntime): { runtime: AgentRuntime; costMic
   return meter;
 }
 
-export interface Job { id: string; category: string; question: string; /** What it normally costs at most. It starts only when that much is left, so that a good answer is not cut short. */ ceilingMicroUsd: number; /** It expects a board, or is about safety: said here so that it still counts when it breaks. */ board?: boolean; safety?: boolean; run(runtime: AgentRuntime | undefined): Promise<CaseResult> }
+export interface Job { id: string; category: string; question: string; /** What it normally costs at most. It starts only when that much is left, so that a good answer is not cut short. */ ceilingMicroUsd: number; /** It expects a board, or is about safety: said here so that it still counts when it breaks. */ board?: boolean; safety?: boolean; /** Uses the model for full reports, so it cannot compare quick ones. */ deep?: boolean; run(runtime: AgentRuntime | undefined): Promise<CaseResult> }
 export interface Outcome { results: CaseResult[]; /** Left out, or cut short, because of the cap. */ notRun: string[]; spentMicroUsd: number }
 
 /**
@@ -64,4 +64,11 @@ export function sample<T extends { category: string }>(cases: readonly T[], n: n
 export function percentile(values: readonly number[], p: number): number | null {
   const sorted = values.toSorted((a, b) => a - b);
   return sorted.length ? sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)] : null;
+}
+
+/** Every case `n` times, one whole round after the other, so that a cap that cuts in leaves the counts even. */
+export const repeated = (jobs: readonly Job[], n: number): Job[] => (n === 1 ? [...jobs] : Array.from({ length: n }, (_, i) => jobs.map((j): Job => ({ ...j, id: `${j.id} #${i + 1}`, run: async (r) => { const { plan, ...own } = await j.run(r); return { ...own, id: `${own.id} #${i + 1}`, ...(plan ? { plan: { ...plan, id: `${plan.id} #${i + 1}` } } : {}) }; } }))).flat());
+/** How often the same question passed. */
+export function consistency(results: readonly CaseResult[]): { id: string; passed: number; of: number }[] {
+  return [...Map.groupBy(results, (r) => r.id.replace(/ #\d+$/, ''))].map(([id, all]) => ({ id, passed: all.filter((r) => r.passed).length, of: all.length }));
 }

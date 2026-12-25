@@ -1,5 +1,6 @@
 import type { Answer } from '../../../contracts/copilot.ts';
 import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, type BindingCandidate, type Company } from './binding.ts';
+import { readPlainly } from './plain.ts';
 import { findClaimProblems, sentencesOf, seriousWords, stem } from './claims.ts';
 import { missingProblem } from './comparison.ts';
 import type { Fact } from './factsheet.ts';
@@ -144,8 +145,8 @@ export interface CheckedText { where: string; text: string; citationIds: readonl
 export function checkText({ where, text: raw, citationIds, requireCitation, title }: CheckedText, evidence: EvidenceIndex): AnswerIssue[] {
   const issues: AnswerIssue[] = [];
   const add = (kind: AnswerIssueKind, detail: string) => issues.push({ where, kind, detail });
-  const text = maskNames(normaliseText(raw), evidence.names);
-  if (!text.trim()) add('empty', 'no text');
+  const written = maskNames(normaliseText(raw), evidence.names);
+  if (!written.trim()) add('empty', 'no text');
 
   const facts: Fact[] = [];
   const passages: EvidencePassage[] = [];
@@ -158,6 +159,8 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   }
   if (requireCitation && facts.length + passages.length === 0) add('missing_citation', 'has no valid citation');
 
+  // A passage is compared with the words as they stand.
+  const text = facts.length && !passages.length ? readPlainly(written) : written;
   const sources = [...facts.map((f) => f.label), ...passages.map((p) => normaliseText(p.text))];
   const matched: BindingCandidate[] = [];
   for (const n of extractNumbers(text)) {
@@ -191,7 +194,7 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   for (const quote of quotationsIn(raw)) {
     if (!passages.some((p) => quoteIsVerbatim(quote, p.text))) add('altered_quote', `"${quote.slice(0, 80)}" is not word for word in a cited passage`);
   }
-  for (const label of new Set(findAdvisoryLanguage(text))) add('advisory_language', label);
+  for (const label of new Set(findAdvisoryLanguage(written))) add('advisory_language', label);
   return issues;
 }
 

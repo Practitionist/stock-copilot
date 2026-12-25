@@ -217,6 +217,10 @@ describe('validateNarrative', () => {
 });
 
 describe('advisory language', () => {
+  it('flags a personal choice, and not a choice the company made', () => {
+    for (const t of ['My pick is HDFC Bank.', 'My personal pick would be Wipro.', 'Our favourite of the two is Infosys.', 'I would pick HDFC Bank.', 'I’d go with Wipro.', 'I prefer Infosys.', 'My vote goes to HDFC Bank.', 'If I had to choose, it is Wipro.', 'Of the two, HDFC Bank wins.', 'HDFC Bank is the winner here.', 'These margins make a strong case for owning Wipro.', 'There is a good case to buy it.']) assert.ok(findAdvisoryLanguage(t).length > 0, t);
+    for (const t of ['The board picked a new auditor.', 'Management chose to close the plant.', 'Our bank had 34.75% of deposits in current and savings accounts.', 'The company wins large contracts.', 'The court case for the unpaid tax is open.', 'Wipro won a contract from a bank.']) assert.deepEqual(findAdvisoryLanguage(t), [], t);
+  });
   it('flags recommendations, targets, sizing and guarantees', () => {
     for (const text of [
       'We recommend accumulating on dips.',

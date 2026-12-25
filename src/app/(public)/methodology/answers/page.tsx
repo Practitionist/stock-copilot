@@ -14,6 +14,7 @@ const CHECKED = [
   ['Figures', 'Each amount, percentage or ratio must match a source the answer points to, apart from rounding.'],
   ['What a figure belongs to', 'When the sentence names a company, year or measure, it must be the one the figure is for.'],
   ['Rises and falls', 'If the answer says a figure rose, fell or improved, code compares it with the earlier figure.'],
+  ['Profit, loss and debt', 'If the answer says a company made a loss, or has no debt, code looks at the figure itself.'],
   ['One company against another', 'When our figures are used to say that one company is higher or lower than another, both must be there, for the same year and in the same currency, and agree.'],
   ['Quotes', 'A quote of three words or more must stand in the source, word for word.'],
   ['Sources', 'Each statement must point to a source we looked up for your question.'],

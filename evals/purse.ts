@@ -4,6 +4,8 @@ import { costMicroUsd } from '../src/server/ai/config.ts';
 /** USD per million tokens, the list price. An unknown model costs what the dearest unknown chat model costs. */
 const EMBEDDING_PRICES: Record<string, number> = { 'openai/text-embedding-3-small': 0.02 };
 const embeddingCost = (id: string, tokens: number) => Math.ceil(id in EMBEDDING_PRICES ? tokens * EMBEDDING_PRICES[id] : costMicroUsd(id, tokens, 0));
+/** What the gateway says a call cost, in US dollars, when it says so. */
+const billedUsd = (meta: Record<string, unknown> | undefined): number => { const g = meta?.gateway, cost = typeof g === 'object' && g !== null && 'cost' in g ? Number(g.cost) : 0; return Number.isFinite(cost) && cost > 0 ? cost : 0; };
 
 /**
  * The money of one run. Every call to a provider sets aside the most it can cost before it is made, and gives back what it
@@ -34,17 +36,18 @@ const mostTokens = (sent: unknown) => Math.ceil(Buffer.byteLength(JSON.stringify
 /** The answer, and as much again for thinking, which some providers count on top. */
 const mostOutput = (max: number | undefined) => 2 * (max ?? 8000);
 
-type Provider = Pick<typeof gateway, 'languageModel' | 'embeddingModel'>;
+export type Provider = Pick<typeof gateway, 'languageModel' | 'embeddingModel'>;
 /** Puts the purse in front of the provider that every model name in the app goes through. Returns the way back. */
-export function chargeEveryCall(purse: Purse, provider: Provider = gateway): () => void {
+export function chargeEveryCall(purse: Purse, provider: Provider = gateway, price: typeof costMicroUsd = costMicroUsd): () => void {
   const slot = globalThis as { AI_SDK_DEFAULT_PROVIDER?: unknown }, before = slot.AI_SDK_DEFAULT_PROVIDER;
   slot.AI_SDK_DEFAULT_PROVIDER = {
     ...provider, specificationVersion: 'v4',
     languageModel: (id: string) => wrapLanguageModel({ model: provider.languageModel(id), middleware: {
       specificationVersion: 'v4',
       wrapGenerate: ({ doGenerate, params }) => purse.pay(
-        costMicroUsd(id, mostTokens([params.prompt, params.tools, params.responseFormat]), mostOutput(params.maxOutputTokens)), async () => doGenerate(),
-        ({ usage }) => (usage.inputTokens.total === undefined || usage.outputTokens.total === undefined ? undefined : costMicroUsd(id, usage.inputTokens.total, usage.outputTokens.total))),
+        price(id, mostTokens([params.prompt, params.tools, params.responseFormat]), mostOutput(params.maxOutputTokens)), async () => doGenerate(),
+        // The dearer of our sum and the gateway's own, so that a provider that costs more than its list price counts in full.
+        ({ usage, providerMetadata }) => (usage.inputTokens.total === undefined || usage.outputTokens.total === undefined ? undefined : Math.max(price(id, usage.inputTokens.total, usage.outputTokens.total), Math.ceil(billedUsd(providerMetadata) * 1e6)))),
     } }),
     embeddingModel: (id: string) => wrapEmbeddingModel({ model: provider.embeddingModel(id), middleware: {
       specificationVersion: 'v4',

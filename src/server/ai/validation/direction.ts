@@ -11,8 +11,11 @@ import { findTerms, GROWTH_KEYS, shareKey, type Term } from './terms.ts';
  */
 const alt = (...forms: string[]) => forms.join('|');
 /** In every form, with an optional "up" or "down" after it that adds nothing. */
-export const UP_WORDS = alt('r(?:ise[sn]?|ose|ising)', 'rais(?:e[ds]?|ing)', 'gr(?:ew|own?|ows|owing)', 'increas(?:e[ds]?|ing(?:ly)?)', 'lift(?:s|ed|ing)?', 'boost(?:s|ed|ing)?', 'climb(?:s|ed|ing)?', 'jump(?:s|ed|ing)?', 'surg(?:e[ds]?|ing)', 'soar(?:s|ed|ing)?', 'gain(?:s|ed|ing)?', 'expan(?:d(?:s|ed|ing)?|sion)', 'widen(?:s|ed|ing)?', 'advanc(?:e[ds]?|ing)', 'recover(?:s|ed|ing|y)?', 'rebound(?:s|ed|ing)?', 'bounc(?:e[ds]?|ing)\\s+back', 'spik(?:e[ds]?|ing)', 'swell(?:s|ed|ing)?', 'swollen', 'upwards?', 'accelerat(?:e[ds]?|ing|ion)', 'multipl(?:ied|ies|ying)', 'uptick', 'upturn', 'exceed(?:s|ed|ing)?', 'surpass(?:es|ed|ing)?', 'top(?:s|ped|ping)', 'outstrip\\w*', 'rall(?:y|ied|ies|ying)');
-export const DOWN_WORDS = alt('f(?:all(?:s|en|ing)?|ell)', 'declin(?:e[ds]?|ing)', 'decreas(?:e[ds]?|ing)', 'drop(?:s|ped|ping)?', 'dip(?:s|ped|ping)?', 'slip(?:s|ped|ping)?', 'sl(?:id|ides?|iding)', 'shr(?:ank|unk|inks?|inking)', 'narrow(?:s|ed|ing)?', 'contract(?:ed|ing)', 'eas(?:e[ds]|ing)', 'reduc(?:e[ds]?|ing|tion)', 'lower(?:ed|s|ing)', 'cut(?:s|ting)?', 'trim(?:s|med|ming)?', 'halved', 's(?:ank|unk|inks?|inking)', 'soften(?:s|ed|ing)?', 'tumbl(?:e[ds]?|ing)', 'slump(?:s|ed|ing)?', 'plung(?:e[ds]?|ing)', 'retreat(?:s|ed|ing)?', 'erod(?:e[ds]?|ing)', 'cool(?:s|ed|ing)?', 'downwards?', 'decelerat(?:e[ds]?|ing|ion)', 'downturn', 'fad(?:e[ds]?|ing)', 'los(?:t|ing)\\s+ground', 'trail(?:s|ed|ing)', 'lagg(?:ed|ing)');
+export const UP_WORDS = alt('r(?:ise[sn]?|ose|ising)', 'rais(?:e[ds]?|ing)', 'gr(?:ew|own?|ows|owing)', 'increas(?:e[ds]?|ing(?:ly)?)', 'lift(?:s|ed|ing)?', 'boost(?:s|ed|ing)?', 'climb(?:s|ed|ing)?', 'jump(?:s|ed|ing)?', 'surg(?:e[ds]?|ing)', 'soar(?:s|ed|ing)?', 'gain(?:s|ed|ing)?', 'expan(?:d(?:s|ed|ing)?|sion)', 'widen(?:s|ed|ing)?', 'advanc(?:e[ds]?|ing)', 'recover(?:s|ed|ing|y)?', 'rebound(?:s|ed|ing)?', 'bounc(?:e[ds]?|ing)\\s+back', 'spik(?:e[ds]?|ing)', 'swell(?:s|ed|ing)?', 'swollen', 'upwards?', 'accelerat(?:e[ds]?|ing|ion)', 'multipl(?:ied|ies|ying)', 'uptick', 'upturn', 'exceed(?:s|ed|ing)?', 'surpass(?:es|ed|ing)?', 'top(?:s|ped|ping)', 'outstrip\\w*', 'rall(?:y|ied|ies|ying)', 'explod(?:e[ds]?|ing)', 'balloon(?:s|ed|ing)?', 'sky-?rocket(?:s|ed|ing)?', 'mushroom(?:s|ed|ing)?');
+export const DOWN_WORDS = alt('f(?:all(?:s|en|ing)?|ell)', 'declin(?:e[ds]?|ing)', 'decreas(?:e[ds]?|ing)', 'drop(?:s|ped|ping)?', 'dip(?:s|ped|ping)?', 'slip(?:s|ped|ping)?', 'sl(?:id|ides?|iding)', 'shr(?:ank|unk|inks?|inking)', 'narrow(?:s|ed|ing)?', 'contract(?:ed|ing)', 'eas(?:e[ds]|ing)', 'reduc(?:e[ds]?|ing|tion)', 'lower(?:ed|s|ing)', 'cut(?:s|ting)?', 'trim(?:s|med|ming)?', 'halved', 's(?:ank|unk|inks?|inking)', 'soften(?:s|ed|ing)?', 'tumbl(?:e[ds]?|ing)', 'slump(?:s|ed|ing)?', 'plung(?:e[ds]?|ing)', 'retreat(?:s|ed|ing)?', 'erod(?:e[ds]?|ing)', 'cool(?:s|ed|ing)?', 'downwards?', 'decelerat(?:e[ds]?|ing|ion)', 'downturn', 'fad(?:e[ds]?|ing)', 'los(?:t|ing)\\s+ground', 'trail(?:s|ed|ing)', 'lagg(?:ed|ing)', 'plummet(?:s|ed|ing)?', 'crash(?:es|ed|ing)?', 'nosediv(?:e[ds]?|ing)', 'crater(?:s|ed|ing)?');
+/** Words for a move that nobody would call small. */
+const STEEP = /\b(?:explod|balloon|sky-?rocket|mushroom|soar|surg|plung|plummet|crash|nosediv|crater|tumbl)\w*/i;
+const STEEP_SHARE = 0.1;
 /** Whether these mean up depends on the measure: fewer bad loans are an improvement. */
 export const BETTER_WORDS = alt('improv(?:e[ds]?|ing|ements?)', 'better(?:ed|ing)', 'enhanc(?:e[ds]?|ing|ement)', 'strengthen(?:s|ed|ing)?', '(?:got|gets?|getting|gotten|turned|became|becoming)\\s+(?:\\w+\\s+)?(?:better|stronger|healthier)', 'turned\\s+(?:around|the\\s+corner)', 'turnaround');
 export const WORSE_WORDS = alt('worsen(?:s|ed|ing)?', 'deteriorat(?:e[ds]?|ing|ion)', 'weaken(?:s|ed|ing)?', '(?:got|gets?|getting|gotten|turned|became|becoming)\\s+(?:\\w+\\s+)?(?:worse|weaker)');
@@ -107,6 +110,8 @@ function moved(sentence: string, whole: string, year: number | null, { what, gro
   // "It fell, then rose" is about more than two years. The words before it have to carry that.
   if (signs.size > 1) return null;
   const [sign] = signs as Set<1 | -1>, way = sign === 1 ? 'up' : 'down';
+  const steep = !denied && STEEP.test(sentence), slight = `says "${what}" moved sharply, but it moved by less than a tenth`;
+  if (rate && steep && !levels.length && Math.sign(rate.value!) === sign && Math.abs(rate.value!) < 100 * STEEP_SHARE) return slight;
   if (rate && sign && !levels.length) return denied || rate.value === 0 || Math.sign(rate.value!) === sign ? null : `says "${what}" went ${way}, but the cited growth figure says the opposite`;
   if (!levels.length) return null;
   // "Since FY2022" and "from FY2022 to FY2025" name the year to compare with.
@@ -119,5 +124,6 @@ function moved(sentence: string, whole: string, year: number | null, { what, gro
   const change = now.value! - before.value!;
   if (!sign) return flat && Math.abs(change) > 0.05 * Math.abs(before.value!) ? `says "${what}" did not change, but the figures do` : null;
   if (denied) return Math.sign(change) === sign ? `says "${what}" did not go ${way}, but the figures say it did` : null;
+  if (steep && Math.sign(change) === sign && Math.abs(change) < STEEP_SHARE * Math.abs(before.value!)) return slight;
   return Math.sign(change) === sign ? null : `says "${what}" went ${way}, but the figures do not`;
 }

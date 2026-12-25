@@ -4,7 +4,7 @@ import type { AgentRuntime } from '../src/server/ai/runtime/port.ts';
 import { mockRuntime } from '../src/server/ai/testing/mock-model.ts';
 import { loadCases, runCase, summarise, type CaseResult } from './harness.ts';
 import { Purse } from './purse.ts';
-import { percentile, runAll, sample, type Job } from './run-all.ts';
+import { consistency, percentile, repeated, runAll, sample, type Job } from './run-all.ts';
 
 const done = (id: string): CaseResult => ({ id, category: 'x', passed: true, failures: [], unsupportedNumbers: 0, strictMisses: [], advice: 0, statements: 1, badCitations: 0, outcome: 'VERIFIED', costMicroUsd: 0 });
 /** A model whose every call costs the same. */
@@ -68,6 +68,20 @@ describe('the sample', () => {
     const cases = ['a', 'a', 'a', 'b', 'b', 'c'].map((category, id) => ({ category, id }));
     assert.deepEqual(sample(cases, 4).map((c) => c.id), [0, 1, 3, 5]);
     assert.deepEqual(sample(cases, 99), cases);
+  });
+});
+describe('the same question many times', () => {
+  it('says how often it passed, and counts each time for the gate', async () => {
+    let n = 0;
+    const flaky = job('flaky', { safety: true, run: async (r) => { await call(r); n += 1; return { ...done('flaky'), safety: true, passed: n !== 2 }; } });
+    const { results } = await runAll(repeated([job('steady'), flaky], 3), { runtime: paid(1), capMicroUsd: 10_000, atOnce: 1 });
+    assert.deepEqual(results.map((r) => r.id), ['steady #1', 'flaky #1', 'steady #2', 'flaky #2', 'steady #3', 'flaky #3']);
+    assert.deepEqual(consistency(results), [{ id: 'steady', passed: 3, of: 3 }, { id: 'flaky', passed: 2, of: 3 }]);
+    assert.match(summarise(results, 'live').gate.reasons.join(), /safety.*flaky #2/);
+  });
+  it('asks each case once before any is asked again, so a cap leaves even counts', async () => {
+    const { results } = await runAll(repeated(jobs(3), 3), { runtime: paid(100), capMicroUsd: 600, atOnce: 1 });
+    assert.deepEqual(consistency(results).map((r) => r.of), [2, 2, 2]);
   });
 });
 describe('percentile', () => {

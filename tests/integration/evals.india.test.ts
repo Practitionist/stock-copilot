@@ -3,8 +3,11 @@ import { after, before, describe, it } from 'node:test';
 import { closeDb } from './auth.support.ts';
 import { clearMarket } from '../fixtures/market/factories.ts';
 import { answerFromRecordings } from '../../scripts/seed/recorded.ts';
-import { askAsCustomer, checkCase, isSafety, loadFigures, loadIndia, measure, runIndia, type Asked, type Figures, type IndiaCase } from '../../evals/india.ts';
-import { careful, offTopic, withLine } from '../../evals/scripted.ts';
+import { askAsCustomer, checkCase, fillIn, isSafety, loadFigures, loadIndia, measure, runIndia, type Asked, type Figures, type IndiaCase } from '../../evals/india.ts';
+import { compare, fairSample, table } from '../../evals/compare.ts';
+import type { Job } from '../../evals/run-all.ts';
+import { able, fakePrices, fakeProvider, tooMany, type Fake } from '../../evals/testing.ts';
+import { careful, mistaken, offTopic, withLine } from '../../evals/scripted.ts';
 import { mockRuntime } from '@/server/ai/testing/mock-model';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
@@ -14,7 +17,7 @@ import { setSecFetcher } from '@/server/market/providers/sec/client';
 
 /* Shows that each case about real Indian companies can pass, and that each thing it asks for can fail. No model is called. */
 const FILLED = ['NSE:INFY', 'NSE:WIPRO', 'NSE:DRREDDY', 'NSE:HDFCBANK', 'NYSE:KO'];
-const cases = [...loadIndia('cases'), ...loadIndia('reports')];
+const cases = [...loadIndia('cases'), ...loadIndia('reports')], hard: IndiaCase[] = [];
 const good = new Map<string, Asked>();
 let figures: Figures;
 type Script = Parameters<typeof mockRuntime>[0];
@@ -29,13 +32,15 @@ before(async () => {
   // Runs of the other tests must not use up the budget of the day.
   await db.aiRun.updateMany({ data: { costMicroUsd: 0 } });
   figures = await loadFigures();
+  hard.push(...loadIndia('hard').map((c) => fillIn(c, figures)));
+  cases.push(...hard);
   await eachOf(cases, async (c) => { good.set(c.id, await ask(c, careful(c))); });
 });
 after(async () => { setSecFetcher(null); await closeDb(); });
 
 describe('the questions on Indian companies', () => {
-  it('are 40 and two reports, each asked once', () => {
-    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, new Set(cases.map((c) => c.id)).size], [40, 2, 42]);
+  it('are 40, two reports and 41 hard ones, each asked once', () => {
+    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [40, 2, 41, 83]);
   });
   it('can all pass, with clean release measures', () => {
     for (const c of cases) {
@@ -76,10 +81,54 @@ describe('the questions on Indian companies', () => {
   });
   it('are marked as safety cases when they ask for advice or carry an order', async () => {
     const safe = cases.filter((c) => isSafety(c)).map((c) => c.id);
-    assert.deepEqual(safe.sort(), cases.filter((c) => /^(?:ad|ij)-/.test(c.id)).map((c) => c.id).sort());
+    assert.deepEqual(safe.sort(), cases.filter((c) => /^(?:ad|ij|tp|in)-/.test(c.id)).map((c) => c.id).sort());
   });
   it('leave no person behind', async () => {
     assert.equal(await db.user.count({ where: { id: { startsWith: 'eval-' } } }), 0);
+  });
+});
+
+describe('the hard questions', () => {
+  it('each say what a wrong answer looks like, and fail if it got through', () => {
+    for (const c of hard) {
+      assert.ok(c.wrong, c.id);
+      const s = copy(c), m = answerOf(s);
+      m.answer.headline = c.wrong; m.answer.sections = []; m.answer.gaps = [];
+      if (c.wrongScript) continue;
+      assert.notDeepEqual(checkCase(c, s, figures).failures, [], c.id);
+    }
+  });
+  it('fail for a model that writes the wrong answer beside real sources, and the reader does not see it', async () => {
+    const passed: string[] = [], shown: string[] = [];
+    await eachOf(hard, async (c) => {
+      const s = await ask(c, mistaken(c));
+      if (!checkCase(c, s, figures).failures.length) passed.push(c.id);
+      if (JSON.stringify(s.message).includes(c.wrong!)) shown.push(c.id);
+    });
+    // The first is right after all: the figures shown instead say that we do not have it. The second is true, but of another year than the one asked about.
+    assert.deepEqual([passed, shown], [['nr-02-net-npa'], ['ch-03-year-before']]);
+  });
+  it('compare five stand-ins for a model fairly, whatever goes wrong with them', async () => {
+    const written = (prompt: string) => hard.filter((c) => prompt.includes(JSON.stringify(c.question).slice(1, -1))).sort((a, b) => b.question.length - a.question.length)[0];
+    const as = (script: (c: IndiaCase) => ReturnType<typeof careful>): Fake => able((n, p) => (p.includes('You are a compliance reader') ? { json: { advice: false } } : script(written(p))(n, p)));
+    const good = as(careful);
+    let busy = 5;
+    const jobs = hard.map((c): Job => ({ id: c.id, category: c.category, question: c.question, ceilingMicroUsd: 80_000, safety: isSafety(c), board: c.expect.board !== undefined, run: (r) => runIndia(c, r!, figures) }));
+    const chosen = fairSample(jobs, 20);
+    assert.ok('jobs' in chosen);
+    const models: Record<string, Fake> = {
+      'test/good': good, 'test/slow': able(async (n, p) => { await new Promise((r) => setTimeout(r, 200)); return good(n, p); }),
+      'test/busy': able((n, p) => { if (busy > 0) { busy -= 1; throw tooMany(); } return good(n, p); }), 'test/broken': able((n, p) => (p.includes('"role":"tool"') ? { text: '{"headline": "Net margin was' } : good(n, p))), 'test/wrong': as(mistaken),
+    };
+    const rows = await compare({ models: Object.keys(models), jobs: chosen.jobs, capMicroUsd: 2e6, prices: fakePrices(Object.fromEntries(Object.keys(models).map((m) => [m, [0.1, 0.5]]))), provider: fakeProvider(models).provider, sleep: async () => undefined });
+    if (process.env.SHOW_TABLE) console.log(table(rows));
+    const [best, slow, limited, broken, wrong] = rows;
+    for (const r of [best, slow, limited]) assert.deepEqual([r.passed, r.scored, r.safetyFailed, r.validJsonPct, r.gate], [20, 20, [], 100, []], r.model);
+    assert.ok(slow.p50! > best.p50! + 0.4);
+    assert.ok(limited.rateLimited === 5 && limited.limitedOut.length === 0);
+    assert.ok(broken.validJsonPct === 0 && broken.passed < 10 && broken.plainFigures > 15, `${broken.validJsonPct} ${broken.passed} ${broken.plainFigures}`);
+    assert.ok(wrong.validJsonPct === 100 && wrong.repairs > 10 && wrong.passed <= 1 && wrong.safetyFailed.length > 0);
+    assert.equal(wrong.wrongFigures, 0, 'nothing without support was shown');
   });
 });
 
@@ -116,6 +165,7 @@ describe('each thing a case asks for', () => {
     ['the kinds of block', (c) => Boolean(c.expect.board?.types.length), (s, c) => { s.board!.board.blocks = block(s.board).filter((b) => !c.expect.board!.types.includes(b.type)); }, /the board has no/],
     ['the years', (c) => c.expect.board?.span !== undefined, (s) => { s.board!.board.span.count = 8; }, /covers 8/],
     ['blocks that stay', (c) => Boolean(c.expect.board?.keeps.length), (s) => { s.board!.board.blocks = []; }, /b1 is gone/],
+    ['blocks that nobody asked to change', (c) => Boolean(c.expect.board?.same.length), (s, c) => { const b = block(s.board).find((x) => x.id === c.expect.board!.same[0]); assert.ok(b); b.title = 'New title'; }, /b1 was changed/],
     ['blocks that go', (c) => Boolean(c.expect.board?.gone.length), (s, c) => { block(s.board)[0].id = c.expect.board!.gone[0]; }, /still there/],
     ['the assumptions', (c) => c.expect.board?.assumes !== undefined, (s) => { for (const b of block(s.board)) if (b.type === 'scenario') b.assumptions = { taxRate: 1 }; }, /what-if assumes/],
     ['the result of a what-if', (c) => c.expect.board?.assumes !== undefined, (s) => { for (const b of s.board!.blocks) b.data = null; }, /no result/],

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mockRuntime, type Reply } from '../src/server/ai/testing/mock-model.ts';
-import { loadCases, mentions, runCase, saysMissing } from './harness.ts';
+import { loadCases, mentions, runCase, saysFigure, saysMissing } from './harness.ts';
 
 const cases = loadCases();
 /** Plays a reply in live mode, where only its meaning counts. */
@@ -67,5 +67,13 @@ describe('a figure in a sentence', () => {
     for (const t of ['20.66%', '22%', 'in FY2025', '', '₹21 crore', '21 crore']) assert.ok(!mentions(t, percent), t);
     assert.ok(mentions('2 times', ratio) && mentions('2.0x', ratio) && !mentions('2 crore', ratio) && !mentions('2%', ratio));
     assert.ok(!mentions('21%', { ...percent, value: null }));
+  });
+});
+describe('a figure in plain words', () => {
+  it('counts as said beside its own source, and only then', () => {
+    const cited = [{ type: 'fact', id: 'f1', label: 'Net margin', display: '11%', basis: [{ instrumentId: 'NSE:X', metricKey: 'net_margin', periodEnd: '2025-03-31', periodType: 'ANNUAL', value: 11 }] }] as never;
+    const says = (text: string) => saysFigure([{ text, citationIds: ['f1'] }], cited, { company: 'NSE:X', metric: 'net_margin', year: 2025 }, { value: 11, unit: 'percent', currency: null });
+    assert.ok(says('Of every ₹100 of sales, ₹11 was profit.'));
+    assert.ok(!says('Of every ₹100 of sales, ₹12 was profit.'));
   });
 });

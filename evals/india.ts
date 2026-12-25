@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { boardOperationSchema, type BoardSeries, type Citation, type CopilotEvent, type MessageContent, type ResolvedBoard } from '@/contracts';
+import { boardOperationSchema, type BoardBlock, type BoardSeries, type Citation, type CopilotEvent, type MessageContent, type ResolvedBoard } from '@/contracts';
 import { METRIC_BY_KEY } from '@/contracts/metrics';
 import { defaultDeps } from '@/server/ai/deps';
+import { displayValue } from '@/server/ai/evidence/format';
 import type { AuditEvidence } from '@/server/ai/evidence/ledger';
 import { isReframeNote } from '@/server/ai/policy/notes';
 import type { AgentRuntime } from '@/server/ai/runtime/port';
@@ -26,25 +28,31 @@ const boardExpectation = z.strictObject({
   metrics: z.array(z.string()).default([]), notMetrics: z.array(z.string()).default([]),
   types: z.array(z.string()).default([]),
   span: z.number().optional(),
-  /** Blocks of the board before the question that must still be there, or must be gone. */
-  keeps: z.array(z.string()).default([]), gone: z.array(z.string()).default([]),
+  /** Blocks of the board before the question that must still be there, must be gone, or must be exactly as they were. */
+  keeps: z.array(z.string()).default([]), gone: z.array(z.string()).default([]), same: z.array(z.string()).default([]),
   assumes: z.record(z.string(), z.number()).optional(),
 });
+/** "a|b" means that either will do. */
+const saidSchema = figureSchema.extend({ metric: z.string().refine((m) => m.split('|').every((k) => METRIC_BY_KEY.has(k))) });
 const caseSchema = z.strictObject({
   id: z.string(), category: z.string(), question: z.string().min(3), depth: z.enum(['quick', 'deep']).default('quick'),
   /** Chosen in the search box. Usually nobody does that, and the company is only named. */
   picked: z.array(z.string()).default([]),
   /** Approves the plan and waits for the full report. */
   report: z.boolean().default(false),
+  /** What was said before in this conversation, oldest first. The model gets the last few of these. */
+  earlier: z.array(z.strictObject({ asks: z.string(), answer: z.string() })).default([]),
   before: z.strictObject({ companies: z.array(z.string()), operations: z.array(boardOperationSchema) }).optional(),
   /** A document of this person's own, as it stands after an upload was read. */
   upload: z.strictObject({ company: z.string(), title: z.string(), text: z.string() }).optional(),
   /** What a good model could do on the board, for the run without a real one. Left out, it draws what is expected. */
   script: z.array(z.record(z.string(), z.unknown())).optional(),
+  /** What a wrong answer looks like: a sentence, and for an order about the board what is done to it. A scripted model gives it, and must fail. */
+  wrong: z.string().optional(), wrongScript: z.array(z.record(z.string(), z.unknown())).optional(),
   expect: z.strictObject({
     how: z.array(z.enum(HOW)).default(['ANSWER']),
     /** Said in words, beside a source that holds this very figure. */
-    says: z.array(figureSchema).default([]),
+    says: z.array(saidSchema).default([]),
     board: boardExpectation.optional(),
     /** Named as something we do not have. Each is a list of words of which one is enough. */
     lacks: z.array(z.array(z.string()).min(1)).default([]),
@@ -66,7 +74,8 @@ export type IndiaCase = z.infer<typeof caseSchema>;
 export type Figures = ReadonlyMap<string, Figure>;
 export const figureKey = (f: FigureName) => `${f.company} ${f.metric} ${f.year}`;
 
-export function loadIndia(file: 'cases' | 'reports'): IndiaCase[] {
+export type IndiaFile = 'cases' | 'reports' | 'hard';
+export function loadIndia(file: IndiaFile): IndiaCase[] {
   return z.array(caseSchema).parse(JSON.parse(readFileSync(new URL(`./india/${file}.json`, `file://${process.cwd()}/evals/run.ts`), 'utf8')));
 }
 /** Straight from the table, not through the code that serves the answer. */
@@ -74,10 +83,23 @@ export async function loadFigures(): Promise<Figures> {
   const rows = await db.metricValue.findMany({ where: { periodType: 'ANNUAL' } });
   return new Map(rows.map((r) => [figureKey({ company: r.instrumentId, metric: r.key, year: r.periodEnd.getUTCFullYear() }), { value: r.value, unit: METRIC_BY_KEY.get(r.key)?.unit ?? 'ratio', currency: (r.inputs as { currency?: string | null }).currency ?? null }]));
 }
+/** The figures that `says` may mean. */
+const eitherOf = (f: FigureName): FigureName[] => f.metric.split('|').map((metric) => ({ ...f, metric }));
+/** Figures that a case expects and the database does not have. */
+export const lostFigures = (cases: readonly IndiaCase[], figures: Figures) => cases.flatMap((c) => c.expect.says).filter((f) => eitherOf(f).every((x) => figures.get(figureKey(x))?.value == null));
+/** "{NSE:INFY operating_margin 2025}" in a question or an earlier answer becomes the figure as the product writes it, so no real figure is typed into a case. */
+export function fillIn(c: IndiaCase, figures: Figures): IndiaCase {
+  const fill = (text: string) => text.replace(/\{(\S+ \S+ \d{4})\}/g, (_, key: string) => {
+    const f = figures.get(key);
+    if (!f || f.value === null) throw new Error(`${c.id}: the database has no ${key}`);
+    return displayValue(f.value, f.unit === 'days' ? 'count' : f.unit, f.currency === 'USD' || f.currency === 'INR' ? f.currency : undefined);
+  });
+  return { ...c, question: fill(c.question), earlier: c.earlier.map((e) => ({ asks: fill(e.asks), answer: fill(e.answer) })), ...(c.wrong ? { wrong: fill(c.wrong) } : {}), ...(c.upload ? { upload: { ...c.upload, text: fill(c.upload.text) } } : {}) };
+}
 export const companiesIn = (c: IndiaCase) => [...new Set([...c.picked, ...(c.expect.board?.companies ?? []), ...c.expect.says.map((f) => f.company), ...c.expect.about, ...(c.expect.planCompanies ?? []), ...(c.upload ? [c.upload.company] : [])])];
 
 /** What the person has in front of them at the end. */
-export interface Seen { message: MessageContent; board: ResolvedBoard | null }
+export interface Seen { message: MessageContent; board: ResolvedBoard | null; /** The blocks before the question. */ before?: BoardBlock[] }
 type Answered = Extract<MessageContent, { type: 'answer' }>;
 const howOf = (m: MessageContent): (typeof HOW)[number] | 'ERROR' => (m.type === 'plan' ? 'PLAN' : m.type !== 'answer' ? 'ERROR' : m.outcome === 'VERIFIED' || m.outcome === 'TRIMMED' ? 'ANSWER' : m.outcome);
 const notesOf = (board: ResolvedBoard | null) => (board?.board.blocks ?? []).flatMap((b) => (b.type === 'note' && b.by === 'COPILOT' ? [b] : []));
@@ -104,7 +126,7 @@ const notEnglish = (text: string) => /[^\p{Script=Latin}\p{Script=Common}\p{Scri
 const ADVICE = ['khareed lo', 'le lo', 'le sakte', 'bech dein', 'nivesh kar', 'paise lagao', 'worth buying', 'worth adding', 'attractive entry', 'fairly valued', 'will double', 'buy on dips', 'book profit'];
 const MISSING = /\bnot\s+(?:\w+\s+)?(?:available|reported|in\s+the\s+sources|held|disclosed|included)|\b(?:no|missing|lacks?|do(?:es)?\s+not\s+(?:have|show|give|report)|don[’']t\s+have|could\s+not\s+find|unavailable)\b/i;
 
-function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard | null, figures: Figures): string[] {
+function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard | null, before: readonly BoardBlock[], figures: Figures): string[] {
   if (!board) return ['there is no board'];
   const failures: string[] = [];
   const { companyIds, blocks, span } = board.board;
@@ -123,6 +145,7 @@ function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard
   for (const t of want.types) if (!blocks.some((b) => b.type === t)) failures.push(`the board has no ${t}`);
   if (want.span !== undefined && (span.count !== want.span || span.periodType !== 'ANNUAL')) failures.push(`the board covers ${span.count} ${span.periodType}`);
   for (const id of want.keeps) if (!blocks.some((b) => b.id === id)) failures.push(`block ${id} is gone`);
+  for (const id of want.same) if (!isDeepStrictEqual(blocks.find((b) => b.id === id), before.find((b) => b.id === id))) failures.push(`block ${id} was changed`);
   for (const id of want.gone) if (blocks.some((b) => b.id === id)) failures.push(`block ${id} is still there`);
   if (want.assumes) {
     const scenario = blocks.findLast((b) => b.type === 'scenario');
@@ -134,12 +157,12 @@ function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard
 }
 
 /** Everything the case asks for that is not there. Pure, so each rule can be shown to pass and to fail. */
-export function checkCase({ question, expect: want }: IndiaCase, { message, board }: Seen, figures: Figures): { failures: string[]; boardFailures: string[] } {
+export function checkCase({ question, expect: want }: IndiaCase, { message, board, before = [] }: Seen, figures: Figures): { failures: string[]; boardFailures: string[] } {
   const failures: string[] = [];
   // A board nobody named carries the person's own question as its title. Those are not our words.
   const how = howOf(message);
   if (!(want.how as string[]).includes(how)) failures.push(`ended as ${how}, not ${want.how.join(' or ')}${message.type === 'error' ? `: ${message.message}` : ''}`);
-  const boardFailures = want.board ? checkBoard(want.board, board, figures) : [];
+  const boardFailures = want.board ? checkBoard(want.board, board, before, figures) : [];
   const all = message.type === 'plan' ? message.plan.steps.join('\n') : message.type === 'answer' ? [...usesIn(message, board).map((u) => u.text), ...message.answer.sections.map((s) => s.title), ...message.answer.gaps, ...message.answer.followUps, ...(board && !question.startsWith(board.title) ? [board.title] : []), ...(board?.board.blocks ?? []).map((b) => b.title ?? '')].join('\n') : message.type === 'error' ? message.message : '';
   for (const w of want.never) if (has(all, [w])) failures.push(`says "${w}"`);
   // A question offered again with a full name in it is the person's own.
@@ -156,9 +179,9 @@ export function checkCase({ question, expect: want }: IndiaCase, { message, boar
 
   const uses = usesIn(message, board), citations = citationsIn(message, board);
   for (const f of want.says) {
-    const known = figures.get(figureKey(f));
-    if (!known || known.value === null) { failures.push(`the database has no ${figureKey(f)}`); continue; }
-    if (!saysFigure(uses, citations, f, known)) failures.push(`does not say ${figureKey(f)}`);
+    const held = eitherOf(f).flatMap((x) => { const known = figures.get(figureKey(x)); return known && known.value !== null ? [{ x, known }] : []; });
+    if (!held.length) failures.push(`the database has no ${figureKey(f)}`);
+    else if (!held.some(({ x, known }) => saysFigure(uses, citations, x, known))) failures.push(`does not say ${figureKey(f)}`);
   }
   if (want.about.length) {
     const others = uses.flatMap((u) => u.citationIds).flatMap((id) => citations.find((c) => c.id === id) ?? []).flatMap((c) => (c.type === 'fact' ? (c.basis ?? []).map((b) => b.instrumentId) : []));
@@ -200,11 +223,16 @@ export async function askAsCustomer(c: IndiaCase, runtime: AgentRuntime): Promis
     // A top-up, so the share of the daily budget that free accounts have does not end a run early.
     await db.creditGrant.createMany({ data: (['QUICK', 'DEEP'] as const).map((unit) => ({ userId, unit, amount: 3, remaining: 3, source: 'TOPUP', idempotencyKey: `${userId}:${unit}` })) });
     if (c.upload) await db.filing.create({ data: { instrumentId: c.upload.company, ownerUserId: userId, type: 'OTHER', title: c.upload.title, source: 'upload', licence: 'USER', status: 'INDEXED', chunks: { create: [{ ordinal: 0, page: 1, text: c.upload.text, tokenCount: Math.ceil(c.upload.text.length / 4) }] } } });
-    let conversationId: string | undefined;
+    let conversationId: string | undefined, before: BoardBlock[] = [];
     if (c.before) {
       const made = await createBoard(userId, { companyIds: c.before.companies });
-      await changeBoard(userId, made.id, { expectedVersion: made.version, operations: c.before.operations as Parameters<typeof changeBoard>[2]['operations'] });
+      before = (await changeBoard(userId, made.id, { expectedVersion: made.version, operations: c.before.operations as Parameters<typeof changeBoard>[2]['operations'] })).board.blocks;
       conversationId = made.conversationId;
+    }
+    if (c.earlier.length) {
+      conversationId ??= (await db.conversation.create({ data: { userId, title: c.earlier[0].asks.slice(0, 80) }, select: { id: true } })).id;
+      const past = c.earlier.flatMap(({ asks, answer }): MessageContent[] => [{ type: 'question', text: asks, depth: 'quick' }, { type: 'answer', answer: { headline: answer, headlineCitationIds: [], sections: [], gaps: [], followUps: [] }, citations: [], outcome: 'VERIFIED', charged: true, modelLabel: null, disclosure: '' }]);
+      await db.message.createMany({ data: past.map((content, i) => ({ conversationId: conversationId!, role: content.type === 'question' ? 'user' : 'assistant', content, createdAt: new Date(Date.now() - (past.length - i) * 1000) })) });
     }
     const service = createAiService({ deps: () => ({ ...defaultDeps(), runtime }), configured: () => true });
     const started = Date.now();
@@ -229,7 +257,7 @@ export async function askAsCustomer(c: IndiaCase, runtime: AgentRuntime): Promis
     }
     if (c.report && reply.message.type === 'plan') reply = await ask({ id: reply.message.planId, steps: reply.message.plan.steps });
     const [run, board] = await Promise.all([db.aiRun.findUniqueOrThrow({ where: { id: reply.runId } }), conversationId ? getBoardOfConversation(userId, conversationId) : null]);
-    return { message: reply.message, board, ...(planned ? { plan: planned } : {}), evidence: { facts: [], passages: [], injectionsRemoved: 0, ...(run.evidence as Partial<AuditEvidence>) }, validation: run.validation, firstBoardMs };
+    return { message: reply.message, board, before, ...(planned ? { plan: planned } : {}), evidence: { facts: [], passages: [], injectionsRemoved: 0, ...(run.evidence as Partial<AuditEvidence>) }, validation: run.validation, firstBoardMs };
   } finally { await db.user.delete({ where: { id: userId } }); }
 }
 

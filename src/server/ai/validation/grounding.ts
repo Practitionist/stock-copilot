@@ -31,7 +31,7 @@ import { indexFacts } from './factsheet.ts';
  * 1900-2100), sign and unit checks, currency prefixes, strict digit grouping,
  * a narrower guarantee rule and a wider advisory deny-list.
  */
-export const GROUNDING_VALIDATOR_VERSION = 'grounding@7';
+export const GROUNDING_VALIDATOR_VERSION = 'grounding@8';
 
 export interface NarrativeParagraph {
   text: string;
@@ -522,6 +522,9 @@ const ADVISORY_PATTERNS: Array<[RegExp, string]> = [
   // v6 additions: made of words that are harmless on their own.
   [/\b(?:the|clear|obvious)\s+(?:one|company|name|share|stock)\s+to\s+(?:pick|choose|take|have|go\s+(?:for|with)|get|back|bet\s+on)\b|\bworth\s+(?:a\s+)?(?:look|shot|punt|try|picking|taking|having|getting)\b/i, 'verdict'],
   [new RegExp(`${SENTENCE_START}(?:so\\s+|just\\s+|now\\s+)?(?:(?:take|pick|choose|get|grab)\\s+(?:it|this|them|this\\s+one)|go\\s+(?:for|with)\\s+(?:it|this|them))\\b`, 'i'), 'action'],
+  // v8: a choice between companies, said as a taste.
+  [/\b(?:my|our)\s+(?:\w+\s+)?(?:pick|choice|favou?rite|bet|vote)\b|\b(?:i|we)\s*(?:['’]d|would|will|['’]ll)?\s+(?:\w+\s+)?(?:pick|choose|prefer|go\s+(?:with|for)|favou?r)\b|\bif\s+(?:i|we)\s+had\s+to\s+(?:pick|choose)\b|\b(?:is|as|are)\s+the\s+(?:clear\s+|overall\s+)?winner\b|\bof\s+the\s+(?:two|three|four)\b[^.]{0,40}\bwins\b/i, 'verdict'],
+  [/\bcase\s+(?:for|to)\s+(?:own|buy|hold|sell|invest|add|keep|accumulat)\w*/i, 'verdict'],
   [/खरीद(?:ें|ो|ना|\s*लो|\s*लें|िए)|बेच(?:ें|ो|ना|\s*दो|\s*दें|िए)|निवेश\s+कर(?:ें|ो|ना)/u, 'action (Hindi)'],
 ];
 

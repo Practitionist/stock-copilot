@@ -39,6 +39,7 @@ function pickCompany(phrase: string, hits: readonly InstrumentRef[]): Instrument
 
 /** More than a board holds, so that we can say who was left out. */
 const MOST_FOUND = 8;
+const MOST_LOOKED_UP = 30;
 /** Finds the companies named in the question, in the order they are written. Only strong matches count: showing the wrong company's figures is worse than showing none. */
 export async function companiesInQuestion(question: string, market: AiDeps['market']): Promise<InstrumentRef[]> {
   // A name does not run across a comma, so a list of companies stays a list.
@@ -54,7 +55,9 @@ export async function companiesInQuestion(question: string, market: AiDeps['mark
   const found: { company: InstrumentRef; at: number }[] = [];
   const covered = new Set<string>();
   // Asked together: one after the other would make the person wait for every trip to the database.
-  const wanted = [...phrases.keys()].slice(0, 20);
+  const all = [...phrases.keys()], capital = (p: string) => p.split(' ').every((w) => /^[\p{Lu}\p{N}&]/u.test(w));
+  // Of a long message only so much can be looked up. Names are usually written with a capital, and the question comes last.
+  const wanted = all.length <= MOST_LOOKED_UP ? all : [...all.filter(capital), ...all.filter((p) => !capital(p)).sort((a, b) => phrases.get(b)! - phrases.get(a)!)].slice(0, MOST_LOOKED_UP).sort((a, b) => b.split(' ').length - a.split(' ').length);
   const hits = await Promise.all(wanted.map((phrase) => market.searchInstruments(phrase, { limit: 6 })));
   for (const [n, phrase] of wanted.entries()) {
     const low = phrase.toLowerCase();
@@ -95,9 +98,10 @@ type Known = ReturnType<EvidenceLedger['addFact']>;
 const moveOf = ([latest, before]: Known[]): Move => (!before ? 'single' : latest.value! > before.value! ? 'up' : latest.value! < before.value! ? 'down' : 'same');
 const factBlock = (f: Known) => ({ text: `${f.label}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] });
 
-export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
+export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The companies of the conversation, for a question that names none. */ aside?: readonly InstrumentRef[]; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
   const ledger = new EvidenceLedger();
-  const instruments = input.instruments.length ? input.instruments : (await companiesInQuestion(input.question, deps.market)).slice(0, BOARD_LIMITS.companies);
+  const named = input.instruments.length ? input.instruments : await companiesInQuestion(input.question, deps.market);
+  const instruments = (named.length ? named : [...(input.aside ?? [])]).slice(0, BOARD_LIMITS.companies);
   ledger.setUserCompanies(instruments);
   const gaps = [input.reason];
   const question = normaliseText(input.question);

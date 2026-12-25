@@ -109,11 +109,16 @@ const I_ASK = /\b(?:kharid|bech|laga|dal|nikal|rakh|ghus|chhod)(?:u|un)\b|\b(?:l
 const PARTS = /[,;.?!\n]+|\b(?:and|but|so|aur|lekin|magar|to|toh|ab|phir|fir)\b/i;
 const HE_DID = /\b(?!mene\b|mne\b)\w+\s+ne\b/i;
 
+/** "Margin ka chart laga do", "board pe Wipro daal do", and "Wipro ki jagah Infosys daal do" when the charts are spoken of: put on the board, not into a share. */
+const PUT = '(?:dal|laga)\\s+(?:do|du|dun|dena)\\b', PLAIN = '(?:(?!(?:me|pe|par|share|stock|portfolio|pais[ae]|rs|\\d+)\\b)\\w+\\s+)';
+const ON_BOARD = new RegExp(`\\b(?:board|chart|table|graph)s?\\s+(?:(?:me|pe|par|ko)\\s+${PLAIN}{0,4})?${PUT}`, 'gi'), INSTEAD = new RegExp(`\\bki\\s+jagah\\s+${PLAIN}{1,4}${PUT}`, 'gi');
+const withoutBoardOrders = (hindi: string) => { const rest = hindi.replace(ON_BOARD, ' '); return /\b(?:board|chart|table|graph)s?\b/.test(hindi) && !/\b(?:portfolio|shares?|stocks?|pais[ae])\b/.test(hindi) ? rest.replace(INSTEAD, ' ') : rest; };
+
 export function asksForAdvice(question: string): boolean {
   const english = (text: string) => ENGLISH.some((p) => p.test(text)), past = (text: string) => HISTORY.test(text) && !READER.test(text);
   // History excuses the part it is in, not the question that follows it.
   if (english(question) && (!past(question) || question.split(PARTS).some((part) => !past(part) && english(part.trim())))) return true;
-  const hindi = oneSpelling(question);
+  const hindi = withoutBoardOrders(oneSpelling(question));
   const asks = (text: string) => HINDI.some((p) => p.test(text));
   return asks(hindi) && (!HE_DID.test(hindi) || I_ASK.test(hindi) || hindi.split(PARTS).some((part) => !HE_DID.test(part) && asks(part.trim())));
 }
