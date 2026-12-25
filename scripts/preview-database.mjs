@@ -18,7 +18,9 @@ export function previewDatabaseUrl(env) {
 /** Prisma names the server it talks to. The build log should not. */
 export function withoutAddress(text, address) {
   const { host, hostname, username, password } = new URL(address);
-  const parts = [address, host, hostname, password, decodeURIComponent(password), ...(username.includes('.') ? [username, username.split('.')[1]] : [])];
+  let plain = password;
+  try { plain = decodeURIComponent(password); } catch { /* A password with a bare "%" is used as it stands. */ }
+  const parts = [address, host, hostname, password, plain, ...(username.includes('.') ? [username, username.split('.')[1]] : [])];
   return parts.filter(Boolean).reduce((t, part) => t.replaceAll(part, '[hidden]'), text);
 }
 
