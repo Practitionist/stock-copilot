@@ -1,5 +1,5 @@
 import 'server-only';
-import { env } from '@/server/env';
+import { env, hasAiAccess } from '@/server/env';
 import type { RunLimits } from './runtime/port';
 
 /** Starting values from the plan. Change them only with an eval run to show why. */
@@ -60,6 +60,6 @@ export type AiOffReason = 'DISABLED' | 'NO_KEY';
 export function aiStatus(): { configured: boolean; reason: string | null; code: AiOffReason | null } {
   const e = env();
   if (!e.AI_ENABLED) return { configured: false, code: 'DISABLED', reason: 'AI answers are switched off at the moment.' };
-  if (!e.AI_GATEWAY_API_KEY && !e.VERCEL_OIDC_TOKEN) return { configured: false, code: 'NO_KEY', reason: 'AI answers are not set up on this site yet.' };
+  if (!hasAiAccess()) return { configured: false, code: 'NO_KEY', reason: 'AI answers are not set up on this site yet.' };
   return { configured: true, code: null, reason: null };
 }

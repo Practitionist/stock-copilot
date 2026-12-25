@@ -50,5 +50,7 @@ export function env(): Env {
   if (!parsed.success) throw new Error(`Invalid environment: ${parsed.error.issues.map((i) => `${i.path.join('.')} (${i.message})`).join(', ')}`);
   return (cached = parsed.data);
 }
+/** Whether AI can be paid for: with a key, or on Vercel, which hands a short-lived one to each request instead of to the settings. */
+export const hasAiAccess = (): boolean => { const e = env(); return Boolean(e.AI_GATEWAY_API_KEY || e.VERCEL_OIDC_TOKEN || process.env.VERCEL === '1'); };
 /** Tests only. */
 export const resetEnvForTests = () => { cached = undefined; };

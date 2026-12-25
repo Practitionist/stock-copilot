@@ -3,7 +3,7 @@ import { reconcileLedger } from '@/server/billing';
 import { razorpayMode } from '@/server/billing/razorpay';
 import { db } from '@/server/db';
 import { emailEnabled } from '@/server/email';
-import { env } from '@/server/env';
+import { env, hasAiAccess } from '@/server/env';
 import { uploadMode } from '@/server/filings/upload-mode';
 import { policy } from '@/server/policy';
 
@@ -20,7 +20,7 @@ export async function getSystemHealth(now = new Date()): Promise<SystemHealth> {
   const [mismatches, jobs, data, waiting, oldest] = await Promise.all([reconcileLedger(), jobItems(now), dataItems(now), db.webhookEvent.count({ where: { processedAt: null } }), db.webhookEvent.findMany({ where: { processedAt: null }, orderBy: { createdAt: 'asc' }, take: 20, select: { id: true, type: true, error: true, createdAt: true } })]);
   const e = env();
   const razorpay = razorpayMode();
-  const ai = !e.AI_ENABLED ? ('off' as const) : e.AI_GATEWAY_API_KEY || e.VERCEL_OIDC_TOKEN ? ('on' as const) : ('missing' as const);
+  const ai = !e.AI_ENABLED ? ('off' as const) : hasAiAccess() ? ('on' as const) : ('missing' as const);
   return {
     checkedAt: now.toISOString(),
     services: [
