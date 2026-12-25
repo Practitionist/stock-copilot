@@ -98,16 +98,18 @@ test('every measure is still there as a table, one step away', async ({ page }) 
   await expect(page.getByRole('region', { name: 'Cash, quarterly' }).getByRole('rowheader', { name: 'Cash vs profit' })).toHaveCount(0);
 });
 
-test('an Indian company explains its US filing, its currency and its missing year', async ({ page }) => {
+test('an Indian company explains where its accounts come from, their currency and their newest year', async ({ page }) => {
   await page.goto('/companies/NSE/INFY');
   const about = page.getByRole('complementary', { name: 'Where these figures come from' });
   await expect(about).toContainText('Form 20-F');
   await expect(about).toContainText('IFRS');
   await expect(about).toContainText('US dollars');
-  await expect(about).toContainText('The report for the year to Mar 2026 has been filed');
+  await expect(about).toContainText('Mar 2026');
+  await expect(about).not.toContainText('has been filed');
   await expect(page.getByRole('tab', { name: 'Quarterly' })).toHaveCount(0);
   await page.goto('/companies/NSE/HDFCBANK');
   await expect(about).toContainText('merged into HDFC Bank in July 2023');
+  await expect(about.getByRole('link', { name: /Annual report 2025-26, HDFC Bank/ }).first()).toHaveAttribute('href', /hdfc\.bank\.in.+\.pdf#page=\d+$/);
   await expect(page.getByRole('heading', { name: /^Deposits rose \d+% since \d{4}/ })).toBeVisible();
 });
 

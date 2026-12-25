@@ -116,7 +116,7 @@ describe('an offline run', () => {
 });
 describe('the hard questions', () => {
   it('give the model what was said before, and tell it which companies that was about', async () => {
-    for (const [id, words] of [['ch-01-long-uska', ['HDFC Bank ke bad loans?', 'NSE:HDFCBANK | HDFC Bank Limited']], ['ch-02-back-to-first', ['What was Infosys operating margin in FY2025?', 'NSE:INFY | Infosys Limited', 'NSE:WIPRO | Wipro Limited']], ['in-03-note-order', ['Site visit', 'call searchFilings']]] as const) {
+    for (const [id, words] of [['ch-01-long-uska', ['HDFC Bank ke bad loans?', 'NSE:HDFCBANK | HDFC Bank Limited']], ['ch-02-back-to-first', ['What was Infosys operating margin in FY2026?', 'NSE:INFY | Infosys Limited', 'NSE:WIPRO | Wipro Limited']], ['in-03-note-order', ['Site visit', 'call searchFilings']]] as const) {
       const c = hard.find((x) => x.id === id)!, mock = mockRuntime(careful(c));
       await askAsCustomer(c, mock.runtime);
       for (const w of words) assert.ok(mock.primary.seen[0].includes(w), `${id}: ${w}`);
@@ -227,8 +227,8 @@ describe('each thing a case asks for', () => {
   });
   it('is noticed when only one of two figures is right', () => {
     const c = cases.find((x) => x.id === 'cp-02-roce-hinglish')!, s = copy(c);
-    rewrite(answerOf(s), (t) => t.replace('15.92%', '25.92%'));
-    assert.deepEqual(checkCase(c, s, figures).failures, ['does not say NSE:WIPRO roce 2025']);
+    rewrite(answerOf(s), (t) => t.replace('14.85%', '24.85%'));
+    assert.deepEqual(checkCase(c, s, figures).failures, ['does not say NSE:WIPRO roce 2026']);
   });
 });
 

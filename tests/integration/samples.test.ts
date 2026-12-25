@@ -104,7 +104,7 @@ const CLAIMS: Record<string, { claim: string; holds: (f: (metric: string, year: 
   'cash-slow-payers': { claim: 'The receivable days of Wipro rose in FY2025.', holds: (f) => f('receivable_days', 2025) > f('receivable_days', 2024) },
 };
 /** The newest full year we hold of a measure, unless the question names one. */
-const newestYear = (company: string, metric: string, named?: number) => named ?? Math.max(2025, ...[...figures].flatMap(([k, f]) => (k.startsWith(`${company} ${metric} `) && f.value !== null ? [Number(k.slice(-4))] : [])));
+const newestYear = (company: string, metric: string, named?: number) => named ?? Math.max(2026, ...[...figures].flatMap(([k, f]) => (k.startsWith(`${company} ${metric} `) && f.value !== null ? [Number(k.slice(-4))] : [])));
 /** The sample as a case of the evals, so the same scripts and checks serve both. */
 const asCase = (q: SampleQuestion): IndiaCase => ({
   id: q.key, category: q.tests, question: q.question, depth: 'quick', picked: [q.company], report: false, earlier: [], wrong: CLAIMS[q.key]?.claim,
@@ -172,9 +172,9 @@ describe('sample test questions', () => {
       for (const r of rows) await db.metricValue.update({ where: { id: r.id }, data: { value: r.value, status: r.status } });
       return SAMPLE_QUESTIONS.map((q) => q.key).filter((k) => !keys.includes(k));
     };
-    assert.deepEqual(await lose('NSE:WIPRO', 'interest_cover', 2025), ['debt-interest']);
-    assert.deepEqual(await lose('NSE:DRREDDY', 'ocf_to_net_income', 2025), [], 'cash is only shown beside the days');
-    assert.deepEqual(await lose('NSE:DRREDDY', 'receivable_days', 2025), ['cash-stuck']);
+    assert.deepEqual(await lose('NSE:WIPRO', 'interest_cover', 2026), ['debt-interest']);
+    assert.deepEqual(await lose('NSE:DRREDDY', 'ocf_to_net_income', 2026), [], 'cash is only shown beside the days');
+    assert.deepEqual(await lose('NSE:DRREDDY', 'receivable_days', 2026), ['cash-stuck']);
     assert.deepEqual(await lose('NSE:HDFCBANK', 'gross_npa', 2024), ['bank-halved'], 'the year before is needed to compare');
   });
   it('about a named year show that year, however many newer ones arrive, or go', async () => {
@@ -183,7 +183,7 @@ describe('sample test questions', () => {
     const rest = { ...row, id: undefined };
     const find = async (key: string) => (await offered()).flatMap((g) => g.questions).find((q) => q.key === key);
     const before = (await find('cash-slow-payers'))!.figures;
-    const newer = [2026, 2027, 2028, 2029, 2030].map((y) => new Date(`${y}-03-31`));
+    const newer = [2027, 2028, 2029, 2030, 2031].map((y) => new Date(`${y}-03-31`));
     await db.metricValue.createMany({ data: newer.map((periodEnd, i) => ({ ...rest, periodEnd, value: 100 + i, missing: rest.missing as object, inputs: rest.inputs as object })) });
     try {
       assert.deepEqual((await find('cash-slow-payers'))!.figures, before);
@@ -198,7 +198,7 @@ describe('sample test questions', () => {
   it('ask for what our database has, does not have, or contradicts', () => {
     const value = (company: string, metric: string, year: number) => figures.get(figureKey({ company, metric, year }))?.value ?? null;
     for (const q of SAMPLE_QUESTIONS) {
-      const first = value(q.company, q.about[0], 2025);
+      const first = value(q.company, q.about[0], q.year ?? 2026);
       assert.equal(first === null, q.tests === 'missing', q.key);
       assert.equal(q.tests === 'wrong assumption', q.key in CLAIMS, q.key);
       if (CLAIMS[q.key]) assert.equal(CLAIMS[q.key].holds((m, y) => { const v = value(q.company, m, y); assert.ok(v !== null); return v; }), false, q.key);

@@ -10,6 +10,7 @@ import { toRef } from './instruments';
 import { basisOf, flagsOf, latestPeriods, PERIODS, pointsOf } from './metrics';
 import { lastBars, noQuoteReason, quoteOf } from './prices';
 import { resolveProvider } from './providers/router';
+import { annualReportGaps, isAnnualReportSource } from './providers/annual-reports/figures';
 import { filerOfUsListing, indianFiler, indianFilerGaps, isIndianFilerSource } from './providers/sec/india';
 import { toStatementLines } from './statement-lines';
 import { isoDay } from './statements';
@@ -99,6 +100,7 @@ export async function loadFacts(id: string, near?: Omit<Near, 'id'>): Promise<Co
     if (basis === 'STANDALONE') gaps.push('Only standalone accounts are available. Subsidiaries are not included.');
     const filer = current[0] && isIndianFilerSource(current[0].source) ? indianFiler(id) : null;
     if (filer) gaps.push(...indianFilerGaps(filer));
+    else if (current[0] && isAnnualReportSource(current[0].source)) gaps.push(...annualReportGaps(id), ...(indianFiler(id)?.notes ?? []));
     const newestAnnual = current.find((s) => s.periodType === 'ANNUAL')?.periodEnd;
     const unread = newestAnnual && newestReport?.periodEnd && newestReport.periodEnd > newestAnnual ? newestReport : null;
     if (unread?.periodEnd && newestAnnual) gaps.push(`The annual report for the year to ${isoDay(unread.periodEnd)} has been filed, but its figures are not in the public data we read yet. The newest full year shown ended ${isoDay(newestAnnual)}.`);

@@ -6,7 +6,8 @@
  *   npm run db:seed -- --recorded                        loads twelve companies from recorded SEC responses, without a network
  *   npm run db:seed -- --catalogue <file.json>             plans, limits, prices and packs (or PLAN_CATALOGUE_PATH);
  *                                                         without it, a local database gets obviously fake test prices
- * Every run also loads the ratios Indian private banks print in their annual reports (providers/bank-reports/figures.json).
+ * Every run also loads the accounts of two Indian companies from their annual reports (providers/annual-reports/figures.json)
+ * and the ratios Indian private banks print in their annual reports (providers/bank-reports/figures.json).
  * No exchange rate is seeded: we have no licensed source for one.
  */
 import { parseArgs } from 'node:util';
@@ -15,7 +16,7 @@ import { ingestMarketData } from '@/server/market/ingest';
 import { filingsToIndex, indexFiling } from '@/server/filings/process';
 import { readCompanyList, upsertInstruments } from '@/server/market/company-list';
 import { env } from '@/server/env';
-import { loadBankReports } from '@/server/market/bank-reports';
+import { loadAnnualReports, loadBankReports } from '@/server/market/bank-reports';
 import { seedPlans } from './seed/plans';
 import { RECORDED_COMPANIES, answerFromRecordings } from './seed/recorded';
 
@@ -35,6 +36,7 @@ async function main() {
     console.log(id, { filingsRead: read });
     if (values.recorded && r.metricsAvailable === 0) throw new Error(`${id}: the recorded data gave no figures`);
   }
+  console.log('Accounts from the companies’ own annual reports', await loadAnnualReports());
   console.log('Private sector banks, from their own annual reports', await loadBankReports());
 }
 main().then(() => db.$disconnect()).catch(async (e) => { console.error(e); await db.$disconnect(); process.exitCode = 1; });

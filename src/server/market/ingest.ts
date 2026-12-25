@@ -38,7 +38,7 @@ export async function ingestMarketData(instrumentId: string): Promise<IngestResu
     const { id, licence } = statements.provider;
     const bundle = await statements.run(instrument);
     track(id, await saveFilings(instrumentId, id, licence, bundle.filings));
-    ({ added, corrected } = await saveStatements(instrumentId, id, licence, bundle.statements));
+    ({ added, corrected } = await saveStatements(instrumentId, id, licence, bundle.statements, bundle.replacesOthers));
     if (bundle.statements.length === 0) skipped.push('Statements: the source has no structured statements for this company.');
   } else skipped.push(`Statements: ${statements.reason}`);
 

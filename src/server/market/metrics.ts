@@ -6,6 +6,7 @@ import { db } from '@/server/db';
 import { checkPeriodSequence, detectRestatements, financeEngine } from '@/server/finance/index';
 import { visibleLicences } from '@/server/policy';
 import { definitionBreakFor, readDefinition, type SeriesBreak } from './definition-breaks';
+import { reportPage } from './providers/annual-reports/figures';
 import { STATED, statedFigures } from './providers/bank-reports/figures';
 import { isIndianFilerSource, PER_SHARE_REASON } from './providers/sec/india';
 import { itemName, missingName } from './providers/types';
@@ -94,10 +95,11 @@ export async function recomputeMetrics(instrumentId: string): Promise<{ stored: 
     const own = used.find((s) => isoDay(s.periodEnd) === m.periodEnd) ?? used.at(-1);
     const main = holding ?? own ?? statements.at(-1);
     const priced = group === 'valuation' ? bar : null;
+    const place = (main && !holding && reportPage(instrumentId, main.sourceUrl, m.inputs.items)) || { source: main?.source ?? 'unknown', sourceUrl: main?.sourceUrl ?? null };
     return {
       statementIds: m.inputs.statementIds, items: m.inputs.items, currency: own?.currency ?? accountsCurrency,
       licence: strictest([...(used.length > 0 ? used : statements).map((s) => s.licence), ...(holding ? [holding.licence] : []), ...(priced ? [priced.licence] : [])]),
-      source: [main?.source ?? 'unknown', ...(priced ? [priced.source] : [])].join(' + '), sourceUrl: main?.sourceUrl ?? null, asOf: priced ? isoDay(priced.date) : m.periodEnd,
+      source: [place.source, ...(priced ? [priced.source] : [])].join(' + '), sourceUrl: place.sourceUrl, asOf: priced ? isoDay(priced.date) : m.periodEnd,
       ...(broken.has(m) ? { definitionBreak: broken.get(m) } : {}),
     };
   };
@@ -111,7 +113,7 @@ export async function recomputeMetrics(instrumentId: string): Promise<{ stored: 
       missing: m.missing, formulaVersion: m.formulaVersion, inputs: lineage(m), isLatest: latest.get(`${m.key}|${m.periodType}`) === m.periodEnd,
     });
   }
-  // What a bank prints under Indian rules takes the place of the whole series we would work out from its US report, so that
+  // What a bank prints under Indian rules takes the place of the whole series we would work out from its accounts, so that
   // no line changes its rulebook half way and Indian banks can be set beside each other.
   const stated = statedFigures(instrumentId), own = new Set(stated.map((s) => s.key));
   for (const [k, r] of rows) if (own.has(r.key)) rows.delete(k);

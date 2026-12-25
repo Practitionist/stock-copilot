@@ -132,6 +132,6 @@ test.describe('without JavaScript', () => {
   test('the board is already drawn', async ({ page }) => {
     await page.goto('/');
     await expect(demo(page).getByRole('region', { name: 'Operating margin (EBIT): Infosys and Wipro' })).toBeVisible();
-    await expect(demo(page).getByText('21.1%').first()).toBeVisible();
+    await expect(demo(page).getByText('20.3%').first()).toBeVisible();
   });
 });
