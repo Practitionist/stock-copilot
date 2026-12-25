@@ -79,7 +79,7 @@ async function eraseDocuments(userId: string, counts: Map<UserTable, number>): P
   // Figures read from an upload would otherwise lose their link to it and stay behind.
   if (counts.get('StatementPeriod')) await db.statementPeriod.deleteMany({ where: { filing: { ownerUserId: userId } } });
   // Nothing was finished or is waiting in storage. Unfinished files only exist when the browser sends them there itself.
-  if (!counts.get('Filing') && uploadMode().mode !== 'blob') return;
+  if (!counts.get('Filing') && uploadMode().mode !== 'storage') return;
   const { deleteAllUploads } = await import('@/server/filings');
   try { await deleteAllUploads(userId); } catch {
     throw new AppError('UNAVAILABLE', 'We could not delete your uploaded files just now, so we stopped. Your account is still here. Please try again.');
@@ -109,7 +109,10 @@ async function deleteEverything(subject: Subject, email: string, report: Erasure
     DELETE FROM better_auth_users WHERE id = ${id}`;
 }
 
-/** Nightly: deletes kept records once their time is up. Only records already separated from a person, plus old staff logs. */
+/**
+ * Nightly: deletes kept records once their time is up. Only records already separated from a person, plus old staff logs.
+ * Also deletes files that were sent to storage and never turned into a document within a day.
+ */
 export async function purgeExpiredRecords(now = new Date()) {
   const { registered } = policy();
   const before = (id: RetentionRule['id']) => ({ lt: purgeBefore(RETENTION[id], registered, now) });
@@ -120,5 +123,8 @@ export async function purgeExpiredRecords(now = new Date()) {
     await db.payment.deleteMany({ where: { userId: null, createdAt: before('FINANCIAL') } }),
     await db.auditLog.deleteMany({ where: { createdAt: before('STAFF_AUDIT') } }),
   ];
-  return { runs: runs.count, consents: consents.count, requests: requests.count, payments: payments.count, audit: audit.count };
+  // Last, so a file store that does not answer fails the job but does not keep the records.
+  const { purgeAbandonedUploads } = await import('@/server/filings');
+  const uploads = await purgeAbandonedUploads(now);
+  return { runs: runs.count, consents: consents.count, requests: requests.count, payments: payments.count, audit: audit.count, uploads };
 }

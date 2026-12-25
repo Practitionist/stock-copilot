@@ -42,14 +42,15 @@ export function UploadForm({ company: initial, config, from, inDialog }: { compa
     const typed = title !== '' && title !== nameOf(file);
     setFile(f);
     if (!typed) setTitle(nameOf(f));
-    if (!f) return;
-    if (f.size > config.maxBytes) setError(`This file is ${(f.size / 1024 / 1024).toFixed(0)} MB. The limit is ${maxMb(config)} MB.`);
-    else if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') setError('Choose a PDF file.');
   };
+  const unusable = !file ? null
+    : file.size > config.maxBytes ? `This file is ${(file.size / 1024 / 1024).toFixed(0)} MB. The limit is ${maxMb(config)} MB.`
+      : !/\.pdf$/i.test(file.name) && file.type !== 'application/pdf' ? 'Choose a PDF file.' : null;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!file) return setError('Choose a PDF file.');
-    if (error || busy) return;
+    if (unusable || busy) return;
+    setError(null);
     abort.current = new AbortController();
     setPhase({ name: 'sending', percent: 0 });
     try {
@@ -67,7 +68,7 @@ export function UploadForm({ company: initial, config, from, inDialog }: { compa
   if (!config.available) return <p className="border-y border-rule py-4 text-ink-soft">Uploads are not switched on for this site yet. Documents you already uploaded stay available below.</p>;
   return (
     <form onSubmit={submit} noValidate className="max-w-xl space-y-4">
-      <Field label="Report" hint={`A PDF with text in it, up to ${maxMb(config)} MB and 600 pages. Scanned pages cannot be read yet.`} error={error}>
+      <Field label="Report" hint={`A PDF with text in it, up to ${maxMb(config)} MB and 600 pages. Scanned pages cannot be read yet.`} error={unusable ?? error}>
         <Input ref={input} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => choose(e.target.files?.[0] ?? null)} className="file:mr-3 file:rounded-sm file:border-0 file:bg-pen-wash file:px-2 file:py-1 file:font-semibold file:text-pen" />
       </Field>
       {company
@@ -75,7 +76,7 @@ export function UploadForm({ company: initial, config, from, inDialog }: { compa
         : <CompanySearch hideLabel={false} label="Company it belongs to" placeholder="Company name or symbol" onSelect={setCompany} />}
       <Field label="Name" optional><Input maxLength={200} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} placeholder="Annual report 2026" /></Field>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" pending={busy} disabled={!file || error !== null}>Upload</Button>
+        <Button type="submit" pending={busy} disabled={!file || unusable !== null}>Upload</Button>
         {phase.name === 'sending' ? <Button variant="quiet" onClick={() => abort.current?.abort()}>Stop</Button> : null}
         {!company && file ? <p className="text-sm text-ink-soft">Without a company we can store it, but answers will not find it.</p> : null}
       </div>

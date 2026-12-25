@@ -1,18 +1,19 @@
 import 'server-only';
-import { PrismaNeon } from '@prisma/adapter-neon';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@/generated/prisma/client';
+import { connectionSettings } from '@/lib/database-url';
 import { env } from './env';
 
 const holder = globalThis as unknown as { __db?: PrismaClient };
 
-function create(): PrismaClient {
-  const url = env().DATABASE_URL;
-  const local = ['localhost', '127.0.0.1', 'postgres'].includes(new URL(url).hostname);
-  // Opening a connection takes several trips to a database that is far away. The default lets one go after ten idle seconds.
-  const pool = { connectionString: url, max: 10, idleTimeoutMillis: 60_000 };
-  return new PrismaClient({ adapter: local ? new PrismaPg(pool) : new PrismaNeon(pool) });
-}
+/**
+ * In production this goes through a shared pooler that may give every statement outside a transaction another connection.
+ * So nothing may rely on a session: use SET LOCAL and pg_advisory_xact_lock, inside a transaction.
+ * Five connections: enough for a page's reads side by side, and forty running copies fit in the free plan's 200.
+ * Opening one takes several trips, and the default lets it go after ten idle seconds.
+ */
+const create = () => new PrismaClient({ adapter: new PrismaPg({ ...connectionSettings(env().DATABASE_URL), max: 5, idleTimeoutMillis: 60_000, connectionTimeoutMillis: 15_000 }) });
+
 /** There is no in-memory fallback: if the database is down, requests fail with UNAVAILABLE. */
 export const db: PrismaClient = new Proxy({} as PrismaClient, {
   get(_t, prop) {

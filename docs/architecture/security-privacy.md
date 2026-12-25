@@ -15,6 +15,7 @@ The legal parts are an engineer's reading, not legal advice. To report a weaknes
 | Threat | Example | Defence |
 | --- | --- | --- |
 | Account takeover | Password guessing | Limits per account and address, two-factor for staff, sessions that can be revoked |
+| Reading the database through Supabase's web API | The project's public key | Its roles have no access to any table, and row security is on for all. `public-access.test.ts` proves it, later tables included |
 | Reading another user's data | Guessing a thesis or upload id | User id comes from the session. Every query filters by owner. Another user's id gives `NOT_FOUND`, not "forbidden" |
 | Staff abuse or a stolen staff login | Changing balances | Two-factor needed for any staff power, audit log, no user content in run lists |
 | Forged payment | Fake "paid" callback | Only a signed webhook grants access. Amount and currency are checked against our record |
@@ -85,7 +86,7 @@ The Digital Personal Data Protection Act 2023 and Rules 2025. The Rules were pub
 | Correction and erasure | Act s.12 | Self-service and requests | Built |
 | Grievance reply, at most 90 days | Act s.13, Rule 14(3) | `PrivacyRequest.dueAt` | Built |
 | Nominate someone | Act s.14, Rule 14(4) | `Nominee` | Built |
-| Processing outside India | Act s.16, Rule 15 | Data may be processed abroad unless restricted. The privacy page says so | Built |
+| Processing outside India | Act s.16, Rule 15 | The database and uploaded files are in Mumbai. AI, monitoring, payment and email providers may process data abroad, which is allowed unless restricted. The privacy page says so | Built |
 
 **Download is not a named right in the Act.** We offer it because it builds trust.
 

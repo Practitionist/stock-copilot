@@ -1,24 +1,14 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer, type AddressInfo } from 'node:net';
 import { expect, test as base, type Page } from '@playwright/test';
 import { testReports } from '../fixtures/reports/layouts';
 import { accessible, post, signUp } from './privacy.support';
+import { withServer } from './server.support';
 
 /**
  * From an annual report to a board. The production build stores uploads only in private cloud storage, so this spec
  * starts the same build once more in development mode, which keeps them on this machine.
  */
 const test = base.extend<object, { site: string }>({
-  site: [async ({}, provide) => {
-    // A free one: a fixed number may belong to another program, whose answers would look like ours.
-    const port = await new Promise<number>((resolve) => { const probe = createServer().listen(0, () => { const { port: free } = probe.address() as AddressInfo; probe.close(() => resolve(free)); }); });
-    const url = `http://localhost:${port}`;
-    const server: ChildProcess = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(port)], { env: { ...process.env, NODE_ENV: 'development', NEXT_PUBLIC_APP_URL: url, BLOB_READ_WRITE_TOKEN: '', AI_GATEWAY_API_KEY: '' }, stdio: 'ignore' });
-    try {
-      for (let i = 0; ; i += 1) { if (await fetch(`${url}/api/health`).then((r) => r.ok, () => false)) break; if (i > 60) throw new Error('The test server did not start'); await new Promise((r) => setTimeout(r, 500)); }
-      await provide(url);
-    } finally { server.kill(); }
-  }, { scope: 'worker', timeout: 60_000 }],
+  site: [async ({}, provide) => withServer({ NODE_ENV: 'development', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '' }, provide), { scope: 'worker', timeout: 60_000 }],
   baseURL: async ({ site }, provide) => provide(site),
 });
 test.describe.configure({ mode: 'serial', timeout: 120_000 });

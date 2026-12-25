@@ -2,7 +2,7 @@
 
 ## Hosting
 
-The app runs on **Vercel**, in Singapore (`sin1`), with Postgres on **Neon**. Settings are in `vercel.json`.
+The app runs on **Vercel**, in Mumbai (`bom1`), with Postgres and uploaded files on **Supabase**, also in Mumbai (`ap-south-1`). Settings are in `vercel.json`.
 
 **A merge to `main` deploys to production.** Treat merges as releases.
 
@@ -10,7 +10,7 @@ The app runs on **Vercel**, in Singapore (`sin1`), with Postgres on **Neon**. Se
 
 | | Local | Preview | Production |
 | --- | --- | --- | --- |
-| Database | Local Postgres, or a Neon dev branch | Neon preview branch | Neon production |
+| Database | Local Postgres | A Supabase project for tests | A Supabase project of its own |
 | Licences shown | Not `TEST` | Set `NODE_ENV=production`, so only public, commercial and own uploads | Same |
 | Payments | Razorpay test keys, or off | Test keys, or off | Off until the regulatory switch is set |
 | AI | Off, or a key with a small budget | Small budget | Real budget |
@@ -21,18 +21,25 @@ Variables are listed in [the setup guide](../setup/better-auth-and-resend.md#env
 ## Database changes
 
 1. Write the migration: `npx prisma migrate dev --name <change>` on a local database.
-2. Add columns and tables first. Remove old ones in a later release.
-3. CI migrates an empty Postgres and runs integration tests.
-4. Rehearse anything risky on a Neon branch of production.
-5. In production, snapshot, then run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` with the unpooled URL, **before** deploying the code that needs it.
+2. End each new table with `ALTER TABLE "name" ENABLE ROW LEVEL SECURITY;`. A test fails without it.
+3. Add columns and tables first. Remove old ones in a later release.
+4. CI migrates an empty Postgres and runs integration tests.
+5. Rehearse anything risky on a copy of production.
+6. In production, take a backup, then run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` with the session address, **before** deploying the code that needs it.
 
 `prisma.config.ts` refuses a remote database without that flag. This protects production from a stray shell variable.
 
+**Which address.** Supabase has three. The app uses the transaction pooler (port 6543), table changes use the session pooler (port 5432). The direct address works only over IPv6 on the free plan, so it is replaced by the session pooler, or refused.
+
+**Public access.** Supabase puts a web API in front of the database. We do not use it, and migration `0011` closes every table to it. Switch the Data API off in the project's settings as well.
+
+**Certificates.** `src/lib/supabase-ca.ts` holds Supabase's two public root certificates. The app and the migrations accept no others. If Supabase announces a new one, add it there first.
+
 ## First production deploy
 
-1. Create the Vercel project from the repository and a Neon database. Set the variables in [the setup guide](../setup/better-auth-and-resend.md#environment-variables), with different values for Preview and Production.
+1. Create the Vercel project from the repository and a Supabase database in Mumbai, through Vercel's Storage tab. The region cannot be changed later. Set the variables in [the setup guide](../setup/better-auth-and-resend.md#environment-variables), with different values for Preview and Production.
 2. **Give Preview its own database.** A preview build changes the database it is given.
-3. From your own machine, run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` against production's unpooled address, then `npm run db:seed -- --catalogue <file>` with the real plans.
+3. From your own machine, run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` against production's session address, then `npm run db:seed -- --catalogue <file>` with the real plans.
 4. Deploy, and check `/api/health`.
 
 ## Jobs
@@ -49,7 +56,7 @@ Variables are listed in [the setup guide](../setup/better-auth-and-resend.md#env
 | `refreshInstruments` | Weekly | Loads our company list, plus the private one if `INSTRUMENT_LIST_SOURCE` is set |
 | `rankIndia` | Weekly. Does nothing without licensed prices | Ranks our own top 500 |
 
-`extractGuidance` (every 6 hours), `refreshFx` (weekdays) and `purgeExpired` (nightly) run too. All times are in `vercel.json`, in UTC. Vercel's free plan allows a job at most every 15 minutes and may start it up to 15 minutes late; a test keeps the file within that. Schedules run in production only, unless you switch one on for a preview.
+`extractGuidance` (every 6 hours), `refreshFx` (weekdays) and `purgeExpired` (nightly: old records, and uploads nobody finished) run too. All times are in `vercel.json`, in UTC. Vercel's free plan allows a job at most every 15 minutes and may start it up to 15 minutes late; a test keeps the file within that. Schedules run in production only, unless you switch one on for a preview.
 
 `GET /api/cron/[job]` checks `CRON_SECRET`, which must have at least 16 characters. A request without it is refused.
 
@@ -130,7 +137,7 @@ Events are stored before they are processed. Look for rows with no `processedAt`
 
 ## Backups
 
-Neon keeps point-in-time history for a period set by the plan. Check that period, and rehearse a restore twice a year. Turn on versioning or a second copy for Blob, which Neon does not cover.
+Supabase's free plan makes no backups, and pauses a project after a quiet week. Before real customers, choose a plan that does, or run `pg_dump` on a schedule. Its database backups do not include uploaded files, so those need a second copy. Rehearse a restore twice a year.
 
 ## Previews
 

@@ -16,12 +16,12 @@ const LOCAL = String.raw`(?:localhost|127\.0\.0\.1|\[::1\]|postgres|host|ep-[a-z
 
 const RULES = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ['an API key', /\b(?:sk-(?:ant-|proj-|or-|lf-)?[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|xox[abprs]-[\w-]{10,}|npm_\w{30,}|npg_\w{10,}|vc[a-z]_\w{20,}|vercel_blob_rw_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}|re_\w{8,}_\w{16,}|GOCSPX-[\w-]{20,}|sntr[ysu]+_\w{20,}|lin_api_\w{20,})/],
+  ['an API key', /\b(?:sk-(?:ant-|proj-|or-|lf-)?[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|xox[abprs]-[\w-]{10,}|npm_\w{30,}|npg_\w{10,}|sb_secret_[\w-]{20,}|sbp_\w{20,}|vc[a-z]_\w{20,}|vercel_blob_rw_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}|re_\w{8,}_\w{16,}|GOCSPX-[\w-]{20,}|sntr[ysu]+_\w{20,}|lin_api_\w{20,})/],
   ['a payment key', /\brzp_live_[A-Za-z0-9]{14}\b|\brzp_test_(?!placeholder|x+\b|test\b)[A-Za-z0-9]{14}\b/],
   ['a signed token', /\beyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{10,}/],
   ['a database address with a password', new RegExp(String.raw`\bpostgres(?:ql)?://[^\s:/@"'<>]+:[^\s@"'<>]+@(?!${LOCAL}(?:[:/?"'\s]|$))`, 'i')],
   ['a monitoring address', /https:\/\/[0-9a-f]{32}@[\w.-]*sentry\.io/i],
-  ['a private web address', /\b(?:[\w-]+\.)*(?:notion\.(?:so|site)|neon\.tech|netlify\.app)\b|\b(?:docs|drive)\.google\.com\/\w+|\bclaude\.ai\/code\/session|\bhooks\.slack\.com\//i],
+  ['a private web address', /\b(?:[\w-]+\.)*(?:notion\.(?:so|site)|neon\.tech|[a-z]{20}\.supabase\.co|netlify\.app)\b|\b(?:docs|drive)\.google\.com\/\w+|\bclaude\.ai\/code\/session|\bhooks\.slack\.com\//i],
   ['a private network address', /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/],
   ['a folder on someone’s computer', /(?:^|[\s"'`(=])\/(?:home|Users|root)\/[\w.-]+/],
 ];

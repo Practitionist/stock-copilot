@@ -4,7 +4,7 @@ Code under `src/` is the final word on what exists today.
 
 ## In one paragraph
 
-One Next.js app runs on Vercel. It talks to one Postgres database on Neon. Pages and route handlers call domain modules under `src/server`. A copilot module calls AI models through a gateway, gathers evidence with typed tools, and checks the draft before anyone sees it. Scheduled jobs bring in filings and statements, compute metrics and re-check theses. There are no other services to run.
+One Next.js app runs on Vercel. It talks to one Postgres database on Supabase, which also keeps uploaded files. Pages and route handlers call domain modules under `src/server`. A copilot module calls AI models through a gateway, gathers evidence with typed tools, and checks the draft before anyone sees it. Scheduled jobs bring in filings and statements, compute metrics and re-check theses. There are no other services to run.
 
 ## Context
 
@@ -31,12 +31,13 @@ flowchart TB
   subgraph Vercel
     W["Next.js 16 app<br/>pages, route handlers"]
     J["Workflow and scheduled jobs"]
-    B[("Blob storage<br/>uploaded and fetched documents")]
   end
-  subgraph Neon
+  subgraph Supabase["Supabase, Mumbai"]
     P[("Postgres<br/>pgvector, full text, trigram")]
+    B[("Storage<br/>uploaded documents")]
   end
   Browser --> W
+  Browser -->|upload link| B
   W --> P
   W --> B
   W --> GW["AI Gateway"]
@@ -52,7 +53,7 @@ flowchart TB
 | Next.js app | Everything a user or admin touches | One codebase, one deploy |
 | Workflow and schedules | Ingestion, thesis checks, digests, clean-up | Work that is slow or must survive a restart |
 | Postgres | All state: facts, passages, runs, ledger, limits | One place to back up and reason about |
-| Blob | Original documents | Too big for the database |
+| Storage | Original documents | Too big for the database |
 | AI Gateway | Model access, fallback, usage | Models change by config, not by code |
 
 ## Module boundaries
@@ -126,7 +127,7 @@ The chain can be walked backwards. A number on screen leads to a `MetricValue`, 
 ## Deployment
 
 - **Hosting:** Vercel. See [ADR-0001](../adr/ADR-0001-vercel-hosting-and-durable-jobs.md).
-- **Region:** run functions close to the database. Each query from a far region adds a round trip.
+- **Region:** functions, database and files are in Mumbai (`bom1` and `ap-south-1`). Each query from a far region adds a round trip.
 - **Environments:** local, preview and production. A preview never uses the production database.
 - **Migrations** run before the app version that needs them. They add first and remove later.
 - **A merge to `main` deploys to production.** Treat merges as releases.
