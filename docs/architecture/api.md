@@ -129,7 +129,7 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | `GET /api/admin/plans`, `PATCH .../plans/[id]`, `PATCH .../prices/[id]`, `PUT .../packs/[id]` | Business admin | Plans, prices, top-ups |
 | `GET`, `POST /api/admin/corrections`, `PATCH`, `DELETE .../[id]` | Business admin | Public error log |
 | `GET /api/admin/privacy-requests`, `PATCH .../[id]` | Business admin | Answer corrections and grievances |
-| `POST /api/admin/test-questions`, `PATCH`, `DELETE .../[id]` | Business admin | Write, judge and delete a test question. A verdict names the answer it is about: `CONFLICT` when a newer one arrived |
+| `POST /api/admin/test-questions`, `PATCH`, `DELETE .../[id]` | Business admin | Write, judge and delete a test question. `sample` names the sample it started from, so our own figures can be shown beside it. A verdict names the answer it is about: `CONFLICT` when a newer one arrived |
 | `POST /api/admin/test-questions/[id]/run` | Business admin, 200 an hour | Answer it now. `UNAVAILABLE` at the daily AI limit |
 | `GET /api/admin/system` | Staff engineer | Health of services, jobs and data |
 | `POST /api/admin/webhooks/[id]/retry`, `POST .../close` | Staff engineer | Retry a held payment event, or close it with a reason |

@@ -70,7 +70,7 @@ test('a guide cannot go live until it passes its check', async ({ page }) => {
 test('a guide and a test question can start from a sample', async ({ page }, { project }) => {
   test.slow();
   // Guides stay for good, so each kind of screen has its own sample, removed before it starts.
-  const sample = project.name === 'phone' ? { slug: 'drug-maker', title: 'Drug maker', ask: 'How long does Dr Reddy’s stock' } : { slug: 'it-services-exporter', title: 'IT services exporter', ask: 'How much of each sale does Infosys keep' };
+  const sample = project.name === 'phone' ? { slug: 'sample-drug-maker', company: 'Reddy', title: 'Drug maker', ask: 'How long does Dr Reddy’s stock' } : { slug: 'sample-it-services-exporter', company: 'Infosys', title: 'IT services exporter', ask: 'How much of each sale does Infosys keep' };
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   await db.query('DELETE FROM lenses WHERE slug = $1', [sample.slug]);
@@ -93,13 +93,32 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   const question = page.getByLabel('Question', { exact: true });
   await expect(question).toBeFocused();
   await expect(question).toHaveValue(new RegExp(`^${sample.ask}`));
-  await expect(page.getByLabel('A good answer must cover')).toHaveValue(/Our own figures, read on .*\n.*\d.* \(year to /);
+  await expect(page.getByLabel('A good answer must cover')).toHaveValue(/^A good answer: \D+$/);
+  const figures = page.getByText(/^Our own figures for /).locator('..');
+  await expect(figures).toContainText(/\d.* \(year to 31 March/);
   await expect(page.getByRole('combobox', { name: /Guide/ }).locator('option:checked')).toHaveText(sample.title);
   await accessible(page);
+  // The question is saved about the company in the box, or not at all. Left without a choice, the box puts the name back.
+  const company = page.getByRole('combobox', { name: 'Company' });
+  const chosen = await company.inputValue();
+  await company.fill('HDFC');
+  await expect(figures).toHaveCount(0);
+  await question.click();
+  await expect(company).toHaveValue(chosen);
+  await expect(figures).toBeVisible();
+  await company.fill('');
+  await expect(figures).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save question' }).click();
+  await expect(page.getByText('Choose a company from the list.')).toBeVisible();
+  await company.fill(sample.company);
+  await page.getByRole('option', { name: new RegExp(sample.company) }).first().click();
+  await expect(figures).toBeVisible();
   await question.fill(`${await question.inputValue()} My own words.`);
   await page.getByRole('button', { name: 'Save question' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /My own words\.$/ })).toBeVisible();
   await expect(page.getByText('Not run yet.')).toBeVisible();
+  await expect(figures).toContainText(/\d.* \(year to 31 March/);
   await page.getByRole('button', { name: 'Delete this question' }).click();
   await page.getByRole('button', { name: 'Confirm delete' }).click();
   await expect(page).toHaveURL(/\/admin\/test-questions$/);

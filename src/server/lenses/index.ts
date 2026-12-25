@@ -7,10 +7,11 @@ import type { AgentRuntime } from '@/server/ai/runtime/port';
 import { db, type Tx } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { requestContext } from '@/server/lib/log';
+import { SAMPLE_SLUG } from '@/server/samples/guides';
 import { lintLens, LENS_LINT_VERSION, type LintFinding } from './lint';
 import { runLiveLensTest, type LiveReport } from './live-test';
 
-const slug = z.string().trim().min(2).max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lower-case letters, numbers and dashes');
+const slug = z.string().trim().min(2).max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lower-case letters, numbers and dashes').refine((s) => !s.startsWith(SAMPLE_SLUG), `Short names that start with “${SAMPLE_SLUG}” are kept for our own samples`);
 const body = z.string().trim().min(1).max(8000);
 export const createLensSchema = z.object({ slug, title: z.string().trim().min(3).max(80), description: z.string().trim().min(3).max(240), body, note: z.string().trim().max(300).optional() });
 export const newVersionSchema = z.object({ body, note: z.string().trim().max(300).optional() });

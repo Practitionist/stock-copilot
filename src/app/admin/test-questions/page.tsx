@@ -19,8 +19,8 @@ export default async function TestQuestionsPage({ searchParams }: { searchParams
   const [groups, { guide }] = await Promise.all([sampleQuestions(guides, questions), searchParams]);
   return (
     <>
-      <PageHeader title="Test questions" description="Ask what a customer might ask, about a real company, and judge the answer. Customers never see these, and they use nobody’s allowance." actions={questions.length ? <a href="#samples" className={`flex min-h-11 items-center ${textLink}`}>Start from a sample</a> : null} />
-      {questions.length === 0 ? <EmptyState title="No test questions yet">Start from a sample below, or write your own. Say what a good answer must cover, then run it.</EmptyState> : (
+      <PageHeader title="Test questions" description="Ask what a customer might ask, about a real company, and judge the answer. Customers never see these, and they use nobody’s allowance." actions={questions.length && groups.length ? <a href="#samples" className={`flex min-h-11 items-center ${textLink}`}>Start from a sample</a> : null} />
+      {questions.length === 0 ? <EmptyState title="No test questions yet">{groups.length ? 'Start from a sample below, or write your own.' : 'Write the first one below.'} Say what a good answer must cover, then run it.</EmptyState> : (
         <div className="flex flex-col gap-4">
           <RunAll questions={questions.map(({ id, question }) => ({ id, question }))} />
           <ul className="border-t border-rule">

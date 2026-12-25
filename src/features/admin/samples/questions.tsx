@@ -44,7 +44,7 @@ export function NewTestQuestions({ guides, groups, guideId }: { guides: readonly
         </Section>
       ) : null}
       <Section id="new" title="New test question" className="border-t">
-        <NewTestQuestion key={picked?.n ?? 0} guides={guides} sample={picked?.sample} guideId={picked ? picked.lensId ?? undefined : guideId} />
+        <NewTestQuestion key={picked?.n ?? 0} guides={guides} sample={picked?.sample} guideId={picked?.lensId ?? guideId} />
       </Section>
     </>
   );

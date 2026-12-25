@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { textLink } from '@/components/ui/styles';
+import { QrCode } from '@/features/settings/qr-code';
 import { authClient } from '@/lib/auth-client';
 import { AuthForm, authErrorText, leaveFor, useAuthSubmit } from './form-parts';
 
@@ -64,7 +65,9 @@ export function TwoFactorSetupForm({ callbackURL }: { callbackURL: string }) {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p>1. In your authenticator app, add an account using this setup key.</p>
+        <p className="mb-2">1. In your authenticator app, add an account and scan this.</p>
+        <QrCode value={setup.uri} label="QR code for your authenticator app. The same key is written below." />
+        <p className="mt-2 text-sm">Cannot scan? Type this key:</p>
         <p className="tabular my-2 rounded-md border border-rule-strong bg-surface p-3 font-mono break-all select-all">{secret}</p>
         <a href={setup.uri} className={textLink}>Open in an authenticator app on this device</a>
       </div>

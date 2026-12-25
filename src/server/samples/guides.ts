@@ -3,7 +3,7 @@
  * To add one, add it here: the tests hold every sample to the same rules as a guide written by hand.
  */
 export interface SampleGuide {
-  /** Becomes the guide's short name, so the same sample is never copied twice. */
+  /** See `sampleSlug`. */
   key: string;
   title: string;
   /** When to use it. Customers see this line if the guide goes live. */
@@ -140,4 +140,7 @@ Then give three things: one that went well, one that got worse, and one question
 If something is missing, say so in simple words. It is fine to have fewer figures.`,
   },
 ];
+/** Short names nobody can give by hand, so a guide with one was made from that sample, whatever it says now. */
+export const SAMPLE_SLUG = 'sample-';
+export const sampleSlug = (key: string) => `${SAMPLE_SLUG}${key}`;
 export const SAMPLE_GUIDE_KEYS = SAMPLE_GUIDES.map((g) => g.key) as [string, ...string[]];

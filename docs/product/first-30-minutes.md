@@ -4,11 +4,18 @@ For the person who knows business and will teach the copilot how to look at comp
 
 **Two words to know.** A **guide** is a short note in plain words that says what to look at first in a kind of company. A **test question** is a question a customer might ask, so that you can read the answer and judge it.
 
-## 1. Sign in (5 minutes)
+## 1. Sign in (10 minutes, once)
 
-1. Open the address you were given and sign in with your email and password.
-2. The first time, turn on two-factor sign-in. You need an authenticator app on your phone. The page shows you how.
-3. Open the menu behind the round button with your initial and choose **Admin**. You will use two tabs there: **Guides** and **Test questions**.
+You need a computer, your phone and a safe place for a few codes. The word **Admin** is not in the menu until step 6 is done. That is normal.
+
+1. On your phone, install an **authenticator app** from the app store. Google Authenticator and Microsoft Authenticator are both free. It shows a 6-digit code that changes every 30 seconds.
+2. On the computer, open the address you were given. Use your **email and password**, not "Continue with Google".
+3. Press the round button with your initial and choose **Settings**. At the top it says that your admin access is waiting for two-factor sign-in. Press **Set up two-factor now**. If you do not see it, ask the technical operator to give your account its role.
+4. Type your password and press **Continue**. A square code appears. In the app on your phone, press **+**, choose to scan a QR code, and point the phone at the screen.
+5. The page also lists **backup codes**. They are shown only once. Write them on paper or print them, and keep them away from your phone. Each one lets you in once if your phone is lost.
+6. Type the 6-digit code from the app and press **Turn on two-factor**. The admin pages open.
+
+Next time, sign in with your password and then the code from the app. **Admin** is now in the menu behind the round button. You will use two tabs there: **Guides** and **Test questions**.
 
 ## 2. Open a sample and change one sentence (5 minutes)
 
@@ -17,12 +24,12 @@ For the person who knows business and will teach the copilot how to look at comp
 3. Change one sentence to what you would really look at first. For example, change "the last three years" to "the last five years".
 4. Under **What changed**, write a few words. Press **Save new version**. The sample's own words stay as version 1.
 
-## 3. Try it (10 minutes)
+## 3. Try it (5 minutes)
 
 1. On the guide's page, press **ask a test question with it**. The samples for that guide are open.
 2. Press **Use this sample** beside a question. It fills in the form. Read it, change anything you like, and press **Save question**.
 3. Press **Run this question**. The answer can take a minute.
-4. Read the answer beside "A good answer must cover". Our own figures are listed there, so you can check the numbers. Press a small number in the answer to see its source.
+4. Compare the answer with "A good answer must cover" above it. Our own figures are listed there too, so you can check the numbers. Press a small number in the answer to see its source.
 
 If you see only figures and no written answer, the AI is not switched on yet. Tell the technical operator.
 
@@ -56,4 +63,4 @@ They can already see your verdicts and notes. Send a short message when:
 - a company or a figure you need is missing: its name, and why it matters
 - a page is confusing or shows an error: a photo of the screen
 
-Never send passwords or the codes from your phone, to anyone.
+Never send your password, the 6-digit codes or the backup codes to anyone, not even to the operator.

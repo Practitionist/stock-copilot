@@ -12,6 +12,7 @@ import { api, ApiFailure, useAction } from '@/features/settings/client';
 import { ErrorText } from '@/features/settings/parts';
 import type { SampleQuestionView } from '@/server/samples';
 import type { TestQuestionView } from '@/server/test-questions';
+import { Figures } from '../samples/figures';
 import { text, useAdmin } from '../use-admin';
 
 const BASE = '/api/admin/test-questions';
@@ -27,7 +28,7 @@ export function NewTestQuestion({ guides, sample, guideId }: { guides: readonly 
     void action.run(async () => {
       if (!company) throw new Error('Choose a company from the list.');
       const lensId = text(data, 'lensId');
-      const { id } = await api<{ id: string }>(BASE, 'POST', { question: text(data, 'question'), mustCover: text(data, 'mustCover'), instrumentId: company.id, ...(lensId ? { lensId } : {}) });
+      const { id } = await api<{ id: string }>(BASE, 'POST', { question: text(data, 'question'), mustCover: text(data, 'mustCover'), instrumentId: company.id, ...(lensId ? { lensId } : {}), ...(sample ? { sample: sample.key } : {}) });
       router.push(`/admin/test-questions/${id}`);
     });
   };
@@ -35,8 +36,9 @@ export function NewTestQuestion({ guides, sample, guideId }: { guides: readonly 
     <form method="post" onSubmit={submit} className="flex max-w-2xl flex-col gap-4">
       {sample ? <p role="status" className="border-l-2 border-pen pl-3">Filled in from the sample. Nothing is saved yet.</p> : null}
       <Field label="Question" hint="Write it the way a customer would." required><Textarea name="question" rows={2} minLength={3} maxLength={2000} defaultValue={sample?.question} autoFocus={sample !== undefined} /></Field>
-      <CompanySearch label="Company" hideLabel={false} placeholder="Type a name or symbol" defaultValue={company} onSelect={setCompany} />
-      <Field label="A good answer must cover" hint="In plain words. For example: how bad loans changed over three years, and why." required><Textarea name="mustCover" rows={sample ? 10 : 3} minLength={3} maxLength={2000} defaultValue={sample?.mustCover} /></Field>
+      <CompanySearch label="Company" hideLabel={false} placeholder="Type a name or symbol" defaultValue={company} onSelect={setCompany} onClear={() => setCompany(null)} />
+      <Field label="A good answer must cover" hint="In plain words. For example: how bad loans changed over three years, and why." required><Textarea name="mustCover" rows={sample ? 6 : 3} minLength={3} maxLength={2000} defaultValue={sample?.mustCover} /></Field>
+      {sample && sample.company.id === company?.id ? <Figures figures={sample.figures} /> : null}
       {guides.length ? <Field label="Guide" hint="The newest version is used, even if it is not live yet." optional><Select name="lensId" defaultValue={guideId} placeholder="No guide" options={guides.map((g) => ({ value: g.id, label: g.title }))} /></Field> : null}
       <ErrorText>{action.error}</ErrorText>
       <div><Button type="submit" pending={action.pending} disabled={!hydrated}>Save question</Button></div>
