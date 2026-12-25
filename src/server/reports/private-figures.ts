@@ -76,9 +76,11 @@ function comparable(years: readonly Row[], all: readonly Row[]): { breaks: YearB
     if (!before || before.filingId === y.filingId) return;
     // The year before comes from an older report. If that report gave this year too, and differently, the two years are not on one footing.
     const older = same.find((r) => r.filingId === before.filingId), mine = parseItems(y.items), theirs = older ? parseItems(older.items) : null;
-    const items = theirs ? (Object.keys(mine) as LineItem[]).filter((k) => k !== 'eps' && typeof mine[k] === 'number' && typeof theirs[k] === 'number' && Math.abs(mine[k] - theirs[k]) > Math.abs(theirs[k]) * 0.005) : [];
-    if (items.length) changed.set(y.id, items);
-    if (items.length || (!older && says(y, 'restated'))) breaks.push({ end, text: `Not like for like: a newer report gives other figures for ${year}. The years before it are from an older report and were not changed.`, items: items.length ? items : null, partYear: false });
+    const reported = (Object.keys(mine) as LineItem[]).filter((k) => k !== 'eps' && typeof mine[k] === 'number');
+    const items = theirs ? reported.filter((k) => typeof theirs[k] === 'number' && Math.abs(mine[k]! - theirs[k]) > Math.abs(theirs[k]) * 0.005) : says(y, 'restated') ? reported : [];
+    if (!items.length) return;
+    changed.set(y.id, items);
+    breaks.push({ end, text: `Not like for like: ${theirs ? `a newer report gives other figures for ${year}` : `your report marks ${year} as restated`}. The years before it are from an older report and were not changed.`, items, partYear: false });
   });
   return { breaks, mergers, changed };
 }

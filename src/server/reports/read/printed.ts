@@ -13,5 +13,7 @@ export function printedPages(pages: readonly { page: number; sheets: readonly (r
   const votes = [1, 2].flatMap((each) => { const count = new Map<number, number>(); for (const { page, numbers } of seen) for (const n of numbers) { const off = n - page * each; if (each === 1 || numbers.has(n + 1)) count.set(off, (count.get(off) ?? 0) + 1); } return [...count].map(([off, n]) => ({ each, off, n })); });
   const best = votes.sort((a, b) => b.n - a.n)[0];
   if (!best || best.n < 3 || best.n < seen.length / 2) return {};
-  return Object.fromEntries([...new Set(wanted)].map((page) => { const n = page * best.each + best.off; return [page, best.each === 2 ? `${n}-${n + 1}` : String(n)]; }));
+  // Said only of a page that shows it. An insert in between can shift the numbers after it.
+  const on = new Map(seen.map((s) => [s.page, s.numbers]));
+  return Object.fromEntries([...new Set(wanted)].flatMap((page) => { const n = page * best.each + best.off, own = on.get(page); return own?.has(n) && (best.each === 1 || own.has(n + 1)) ? [[page, best.each === 2 ? `${n}-${n + 1}` : String(n)]] : []; }));
 }

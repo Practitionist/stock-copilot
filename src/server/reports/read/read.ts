@@ -40,9 +40,9 @@ export function readReport(pages: readonly PageText[]): ReadReport {
       if (!t || t.rows.length < 3) continue;
       if (t.partYear) { quarters = true; open = null; continue; }
       const near: boolean = open !== null && page.page - open.pages.at(-1)! <= 1;
-      const goesOn: boolean = open !== null && near && !isComplete(open.kind, open.table) && (t.kind === null ? signs(open.kind, t) >= 1 : t.kind === open.kind && (t.basis === null || t.basis === open.basis || !open.stated)) && t.international === open.table.international && (t.periods.length ? sameDays(t, open.table) : t.columns === open.table.columns);
+      const goesOn: boolean = open !== null && near && !isComplete(open.kind, open.table) && (t.kind === null ? signs(open.kind, t) >= 1 : t.kind === open.kind && (t.basis === null || t.basis === open.basis || !open.stated)) && !(t.standard && open.table.standard && t.standard !== open.table.standard) && (t.periods.length ? sameDays(t, open.table) : t.columns === open.table.columns);
       if (open && goesOn) {
-        open.table = { ...open.table, unit: open.table.unit ?? t.unit, rows: [...open.table.rows, ...inherit(open.table, t)] };
+        open.table = { ...open.table, unit: open.table.unit ?? t.unit, standard: open.table.standard ?? t.standard, rows: [...open.table.rows, ...inherit(open.table, t)] };
         if (!open.pages.includes(page.page)) open.pages.push(page.page);
         open.score = signs(open.kind, open.table);
         continue;
@@ -56,10 +56,15 @@ export function readReport(pages: readonly PageText[]): ReadReport {
 
   // Some companies print the group accounts twice, under Indian rules and under IFRS, with different figures. One set is read, never a mix.
   for (const basis of ['CONSOLIDATED', 'STANDALONE'] as const) {
-    const own = found.filter((f) => f.basis === basis), other = own.filter((f) => f.table.international);
-    if (!other.length || other.length === own.length) continue;
-    for (const f of other) found.splice(found.indexOf(f), 1);
-    notes.push(`The report also has accounts under international rules (IFRS), from page ${other[0].pages[0]}. We read the ones under Indian rules.`);
+    const sets = setsOf(found.filter((f) => f.basis === basis)), international = sets.filter((x) => x.standard === 'IFRS'), others = sets.filter((x) => x.standard !== 'IFRS');
+    if (!international.length || !others.length) continue;
+    // Accounts that say they follow Indian rules come first. When the others say nothing, the fuller set is the accounts and the rest an extract.
+    const indian = others.filter((x) => x.standard === 'INDIAN'), most = (list: typeof sets) => Math.max(...list.map((x) => x.statements.length));
+    const kept = indian.length ? indian : most(others) >= most(international) ? others : international;
+    for (const f of sets.filter((x) => !kept.includes(x)).flatMap((x) => x.statements)) found.splice(found.indexOf(f), 1);
+    const from = (list: typeof sets) => list[0].statements[0].pages[0];
+    notes.push(kept === international ? `We read the accounts under international rules (IFRS), from page ${from(international)}. A shorter set, from page ${from(others)}, does not name its rules and was left out.`
+      : `The report also has accounts under international rules (IFRS), from page ${from(international)}. We read the ones ${indian.length ? 'under Indian rules' : `from page ${from(others)}, which do not name their rules`}.`);
   }
   const chosen: typeof found = [];
   for (const basis of ['CONSOLIDATED', 'STANDALONE'] as const) for (const kind of ['balance', 'income', 'cash'] as const) {
@@ -82,6 +87,16 @@ export function readReport(pages: readonly PageText[]): ReadReport {
   const entityType = entityOf(tables);
   const mapping = Object.fromEntries((['CONSOLIDATED', 'STANDALONE'] as const).map((b) => [b, entityType === 'INSURER' ? [] : mapLines(tables.filter((t) => t.basis === b), entityType)])) as ReadReport['mapping'];
   return { entityType, tables, mapping, notes, printed: printedPages([...sheets].map(([page, own]) => ({ page, sheets: own })), tables.flatMap((t) => t.pages)) };
+}
+/** Statements in a row that belong together: a second balance sheet, or another standard, starts a new set. What one page says of its rules holds for its set. */
+function setsOf<T extends { kind: ReportStatement; table: Pick<RawTable, 'standard'> }>(statements: readonly T[]): { standard: RawTable['standard']; statements: T[] }[] {
+  const sets: { standard: RawTable['standard']; statements: T[] }[] = [];
+  for (const s of statements) {
+    const last = sets.at(-1), { standard } = s.table;
+    if (!last || last.statements.some((x) => x.kind === s.kind) || (standard && last.standard && standard !== last.standard)) sets.push({ standard, statements: [s] });
+    else { last.statements.push(s); last.standard ??= standard; }
+  }
+  return sets;
 }
 /** Accounts that take in another company, or give up a part of this one, in the middle of the row of years say so in their own rows. */
 export interface BusinessChange { basis: ReportBasis; end: string; kind: 'merger' | 'demerger'; label: string }

@@ -14,3 +14,7 @@ it('subjects without a measure are all named, in the order of the question', () 
   assert.equal(title('Is its profit turning into cash?'), 'Wipro: profit and cash');
   assert.equal(title('What about margins?'), 'Wipro: margins');
 });
+it('as many subjects as fit are kept, so that boards for different questions differ', () => {
+  const names = 'Hindustan Petroleum, Bharat Petroleum, Infosys and Wipro';
+  assert.equal(title('Compare growth, returns and cash', [], names), `${names}: growth and returns`);
+});

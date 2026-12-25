@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { MetricPoint } from '../../contracts/company.ts';
-import { cautionsAmong, mergerBreaks, withCautions, type YearBreak } from './comparable.ts';
+import type { StatementLines } from '../../contracts/services.ts';
+import { cautionsAmong, cautionsOfYears, mergerBreaks, withCautions, type YearBreak } from './comparable.ts';
 
 const point = (key: string, year: number, value: number | null): MetricPoint => ({ key, periodType: 'ANNUAL', periodEnd: `${year}-03-31`, value, currency: 'INR', status: 'OK', reason: null, formulaVersion: 'x', provenance: null });
 const said = (points: MetricPoint[], breaks: YearBreak[] = []) => withCautions(points, breaks).filter((p) => p.caution).map((p) => `${p.key} ${p.periodEnd.slice(0, 4)}`);
@@ -48,4 +49,32 @@ it('an amount alone needs no word, growth always does', () => {
   assert.deepEqual(cautionsAmong(withCautions([point('revenue', 2024, 5), point('revenue', 2023, 5)], breaks)), ['why']);
   assert.deepEqual(cautionsAmong(withCautions([point('revenue_growth_yoy', 2024, 5)], breaks)), ['why']);
   assert.deepEqual(cautionsAmong(withCautions([point('profit_growth_yoy', 2024, 5)], breaks)), []);
+});
+
+describe('which breaks lie between the figures shown', () => {
+  const at = (year: number, items: YearBreak['items'] = null, partYear = false): YearBreak => ({ end: `${year}-03-31`, text: `break ${year}`, items, partYear });
+  const line = (year: number, values: Partial<StatementLines['values']>, periodType: 'ANNUAL' | 'QUARTER' = 'ANNUAL') => ({ periodType, periodEnd: `${year}-03-31`, currency: 'INR', values: values as StatementLines['values'] });
+  const lines = [2026, 2025, 2024, 2023, 2022, 2021].map((y) => line(y, { revenue: 100, operatingCashFlow: 10, capex: 5, totalAssets: 500 }));
+  it('free cash flow rests on what is spent as well', () => {
+    assert.deepEqual(said([point('fcf', 2025, 5), point('ocf', 2025, 5)], [at(2025, ['capex'])]), ['fcf 2025']);
+    assert.deepEqual(said([point('fcf', 2025, 5), point('ocf', 2025, 5)], [at(2025, ['operatingCashFlow'])]), ['fcf 2025', 'ocf 2025']);
+  });
+  it('two years with the break between them, though its own year is not shown', () => {
+    assert.deepEqual(cautionsAmong(withCautions([point('revenue', 2026, 5), point('revenue', 2023, 5)], [at(2024)])), ['break 2024']);
+    assert.deepEqual(cautionsOfYears([lines[0], lines[3]], [at(2024)], ['revenue']), ['break 2024']);
+  });
+  it('for the rows on screen: a break in one line is said under that line and what is made of it', () => {
+    const only = (rows: string[]) => cautionsOfYears(lines, [at(2024, ['operatingCashFlow'])], rows);
+    assert.deepEqual([only(['operatingCashFlow']), only(['freeCashFlow']), only(['revenue', 'capex'])], [['break 2024'], ['break 2024'], []]);
+  });
+  it('for the years on screen, while hidden years still tell a jump', () => {
+    const ends = ['2023-03-31', '2024-03-31', '2025-03-31', '2026-03-31'];
+    assert.deepEqual(cautionsOfYears(lines, [at(2022), at(2023), at(2024)], ['revenue'], ends), ['break 2024']);
+    assert.deepEqual(cautionsOfYears(lines.map((l, i) => (i < 3 ? { ...l, values: { ...l.values, revenue: 300 } } : l)), [], ['revenue'], ends).length, 1);
+  });
+  it('a balance has the other business in it from the first year end on, sales only from the first full year', () => {
+    const later = [lines[0], lines[1], lines[2]];
+    assert.deepEqual([cautionsOfYears(later, [at(2024, null, true)], ['revenue']), cautionsOfYears(later, [at(2024, null, true)], ['totalAssets'])], [['break 2024'], []]);
+  });
+  it('says nothing about quarters', () => assert.deepEqual(cautionsOfYears([line(2026, { revenue: 1 }, 'QUARTER'), line(2022, { revenue: 9 }, 'QUARTER')], [at(2024)], ['revenue']), []));
 });
