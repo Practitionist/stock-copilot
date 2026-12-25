@@ -4,6 +4,7 @@ import { cache } from 'react';
 import type { InstrumentRef } from '@/contracts';
 import { db } from '@/server/db';
 import { toRef } from '@/server/market/instruments';
+import { KEEP_SECONDS } from '@/server/market/kept';
 
 export const BROWSE_PAGE = 30;
 const REF = { id: true, exchange: true, symbol: true, name: true, country: true, currency: true, entityType: true, sector: true, coverage: true } as const;
@@ -13,8 +14,7 @@ export const instrumentSelect = REF;
 export type ListedCompany = InstrumentRef & { industry: string | null };
 /** Carries an answer out of a cached function without keeping it. */
 class NotKept extends Error { constructor(readonly company: ListedCompany | null) { super('not kept'); } }
-/** As long as the company list keeps its rows. What is kept is the same for every reader. */
-export const KEEP_SECONDS = 600;
+/** What is kept is the same for every reader. */
 const keptCompany = unstable_cache(async (exchange: string, symbol: string): Promise<ListedCompany> => {
   const row = await db.instrument.findUnique({ where: { exchange_symbol: { exchange, symbol } }, select: { ...REF, industry: true } });
   const company = row ? { ...toRef(row), industry: row.industry } : null;

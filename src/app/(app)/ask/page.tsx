@@ -8,7 +8,7 @@ import { readSplit, SPLIT_COOKIE } from '@/features/copilot/split';
 import { suggestQuestions } from '@/features/copilot/suggestions';
 import { WAITING_COOKIE } from '@/features/landing/waiting-question';
 import { requireUser } from '@/server/auth/session';
-import { marketService } from '@/server/market';
+import { keptMarket } from '@/server/market/kept';
 
 export const metadata: Metadata = { title: 'Ask' };
 type Query = Record<'company' | 'q', string | string[] | undefined>;
@@ -16,7 +16,7 @@ type Query = Record<'company' | 'q', string | string[] | undefined>;
 export default async function AskPage({ searchParams }: { searchParams: Promise<Query> }) {
   const [user, query, jar] = await Promise.all([requireUser(), searchParams, cookies()]);
   const ids = [query.company ?? []].flat().slice(0, 5);
-  const [context, companies, first] = await Promise.all([askContext(user.id), instrumentsById(ids, user.id), ids[0] ? marketService.getCompany(ids[0]) : null]);
+  const [context, companies, first] = await Promise.all([askContext(user.id), instrumentsById(ids, user.id), ids[0] ? keptMarket.getCompany(ids[0]) : null]);
   return (
     <AskScreen
       key={ids.join()} {...context} conversation={null} board={null} split={readSplit(jar.get(SPLIT_COOKIE)?.value)} companies={companies} question={(typeof query.q === 'string' ? query.q : ids.length ? '' : jar.get(WAITING_COOKIE)?.value ?? '').slice(0, 6000)}

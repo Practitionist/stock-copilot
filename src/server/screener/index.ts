@@ -131,7 +131,7 @@ export async function screenPage(input: ScreenQuery, columns: readonly string[])
     db.$queryRaw<{ id: string }[]>`SELECT i.id FROM instruments i ${sortJoin} WHERE ${where} ORDER BY ${order} LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`,
     db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM instruments i WHERE ${where}`,
   ]);
-  const found = new Map((await getHistory(ids.map((r) => r.id), columns)).map((h) => [h.instrument.id, h]));
+  const found = new Map((await getHistory(ids.map((r) => r.id), columns, ['ANNUAL'])).map((h) => [h.instrument.id, h]));
   return { total, companies: ids.flatMap(({ id }) => {
     const h = found.get(id);
     return h ? [{ instrument: toRef(h.instrument), metrics: columns.flatMap((key): MetricSeries[] => {

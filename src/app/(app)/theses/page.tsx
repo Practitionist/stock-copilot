@@ -12,6 +12,7 @@ import { reasonHistory } from '@/features/thesis/history';
 import { MarksKey } from '@/features/thesis/reason-marks';
 import { ThesisList } from '@/features/thesis/thesis-list';
 import { requireUser } from '@/server/auth/session';
+import { limitViews } from '@/server/lib/rate-limit';
 import { billingService } from '@/server/billing';
 import { listTheses } from '@/server/thesis';
 
@@ -19,7 +20,7 @@ export const metadata: Metadata = { title: 'Theses' };
 
 export default async function ThesesPage() {
   const user = await requireUser();
-  const loading = Promise.all([listTheses(user.id, { includeArchived: true }), billingService.getAllowance(user.id)]);
+  const loading = limitViews(user.id).then(() => Promise.all([listTheses(user.id, { includeArchived: true }), billingService.getAllowance(user.id)]));
   return (
     <>
       <PageHeader title="Your theses" description="Why you own each company, checked against every new result." actions={<Suspense fallback={null}><WriteLink loading={loading} /></Suspense>} />

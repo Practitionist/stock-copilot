@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { appDatabaseUrl } from '@/lib/database-url';
 import { siteUrl } from '@/lib/site-url';
+import { missingStorage } from '@/lib/storage-settings';
 
 /** Every environment read goes through here. A blank variable counts as unset. No secret has a fallback. */
 const blank = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
 const optional = z.preprocess(blank, z.string().trim().optional());
 const flag = z.preprocess(blank, z.enum(['true', 'false']).default('false')).transform((v) => v === 'true');
 
-const STORAGE = ['STORAGE_ENDPOINT', 'STORAGE_REGION', 'STORAGE_BUCKET', 'STORAGE_ACCESS_KEY_ID', 'STORAGE_SECRET_ACCESS_KEY'] as const;
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /** Or one of the names Vercel's Neon or Supabase integration sets. See src/lib/database-url.ts. */
@@ -36,8 +36,7 @@ const schema = z.object({
   /** A private company list: a file path or an https address. See src/server/market/company-list.ts. */
   INSTRUMENT_LIST_SOURCE: optional, SEC_USER_AGENT: z.preprocess(blank, z.string().default('equity-research-client/1.0')),
 }).superRefine((vars, context) => {
-  const missing = STORAGE.filter((name) => !vars[name]);
-  if (missing.length < STORAGE.length) for (const name of missing) context.addIssue({ code: 'custom', path: [name], message: 'missing: file storage needs all five STORAGE_ settings, or none' });
+  for (const name of missingStorage(vars)) context.addIssue({ code: 'custom', path: [name], message: 'missing: file storage needs all five STORAGE_ settings, or none' });
 });
 export type Env = z.infer<typeof schema>;
 let cached: Env | undefined;

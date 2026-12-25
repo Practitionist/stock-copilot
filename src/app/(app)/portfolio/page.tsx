@@ -17,12 +17,14 @@ import { holdingMaps } from '@/features/portfolio/spread';
 import { Summary } from '@/features/portfolio/summary';
 import { Section } from '@/features/settings/parts';
 import { requireUser } from '@/server/auth/session';
+import { limitViews } from '@/server/lib/rate-limit';
 import { getPortfolio, listPortfolios } from '@/server/portfolio';
 
 export const metadata: Metadata = { title: 'Portfolio' };
 
 interface Loaded { list: Awaited<ReturnType<typeof listPortfolios>>; portfolio: PortfolioView | null }
 async function load(userId: string, wanted: string | undefined): Promise<Loaded> {
+  await limitViews(userId);
   const list = await listPortfolios(userId);
   const chosen = list.find((x) => x.id === wanted) ?? list[0];
   return { list, portfolio: chosen ? await getPortfolio(userId, chosen.id) : null };

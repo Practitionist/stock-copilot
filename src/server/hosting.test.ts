@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { previewDatabaseUrl, withoutAddress } from '../../scripts/preview-database.mjs';
 import { buildSteps } from '../../scripts/vercel-build.mjs';
+import { missingStorage } from '@/lib/storage-settings';
 
 const POSTGRES_URL_NON_POOLING = 'postgresql://u.projectref:p%40ss@db.example.test:5432/db?sslmode=require';
 const PREVIEW = { VERCEL: '1', VERCEL_ENV: 'preview', POSTGRES_URL_NON_POOLING };
@@ -37,6 +38,16 @@ describe('the build on Vercel', () => {
     assert.equal(config.buildCommand, 'node scripts/vercel-build.mjs');
     assert.ok(buildSteps(PREVIEW).flat().includes('scripts/preview-database.mjs'));
     for (const VERCEL_ENV of ['production', 'development', 'staging', undefined]) assert.deepEqual(buildSteps({ ...PREVIEW, VERCEL_ENV }), [['npm', 'run', 'build']]);
+  });
+  it('stops before any database is touched when only some storage settings are there, and names the missing ones only', () => {
+    const some = { STORAGE_ENDPOINT: 'https://files.example.test', STORAGE_BUCKET: 'reports', STORAGE_REGION: ' ', STORAGE_ACCESS_KEY_ID: 'an-id' };
+    for (const VERCEL_ENV of ['preview', 'production']) {
+      const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/vercel-build.mjs'], { env: { PATH: '', NODE_ENV: 'test', VERCEL: '1', VERCEL_ENV, ...some }, encoding: 'utf8' });
+      assert.equal(status, 1);
+      assert.match(stderr, /Missing: STORAGE_REGION, STORAGE_SECRET_ACCESS_KEY\./);
+      assert.ok(!/example\.test|reports|an-id/.test(stdout + stderr));
+    }
+    assert.deepEqual([missingStorage({}), missingStorage({ ...some, STORAGE_REGION: 'r', STORAGE_SECRET_ACCESS_KEY: 's' })], [[], []]);
   });
   it('runs in Singapore, next to the database, with no job more often than the free plan allows', () => {
     assert.deepEqual(config.regions, ['sin1']);

@@ -16,6 +16,7 @@ import { projectScenario } from '@/server/finance/scenario';
 import { log } from '@/server/lib/log';
 import { indianFiler, mergersOf } from '@/server/market/providers/sec/india';
 import { marketService } from '@/server/market';
+import type { SharedMarket } from '@/server/market/kept';
 import { latestPeriods } from '@/server/market/metrics';
 import { reportsBehind } from '@/server/reports/source';
 import { viewerMarket } from '@/server/reports/viewer-market';
@@ -57,7 +58,7 @@ const passageKey = (p: BoardPassage) => `${p.chunkId}:${p.from}:${p.to}`;
  * currencies and sources are read here, and documents and figures from a person's own report only when this person may
  * see them. Null is a stranger, who sees neither.
  */
-export async function resolveBoard(record: BoardRecord, viewerId: string | null): Promise<ResolvedBoard> {
+export async function resolveBoard(record: BoardRecord, viewerId: string | null, shared?: SharedMarket): Promise<ResolvedBoard> {
   const { board } = record;
   const { blocks, span } = board;
   const of = <T extends BoardBlock['type']>(...types: T[]) => blocks.filter((b): b is Of<T> => (types as string[]).includes(b.type));
@@ -69,7 +70,7 @@ export async function resolveBoard(record: BoardRecord, viewerId: string | null)
   const flagIds = [...new Set(of('redFlags').flatMap((b) => companiesOf(b, board)))];
   const passages = of('quotes').flatMap((b) => b.passages);
   const cited = [...new Set(of('note').flatMap((b) => b.citations.flatMap((c) => (c.type === 'passage' ? [c.filingId] : reportsBehind(c.provenance.source)))))];
-  const market = viewerMarket(viewerId, board.companyIds);
+  const market = viewerMarket(viewerId, board.companyIds, shared);
   const yearly = measured.some((b) => b.type === 'tiles' || (b.type === 'compare' && b.over === 'latest'));
 
   const [companies, history, lines, years, flags, screens, quotes, readable, own] = await Promise.all([

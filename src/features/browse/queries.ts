@@ -5,6 +5,7 @@ import { coverageCounts, instrumentSelect, toInstrument, BROWSE_PAGE } from '@/f
 import { db } from '@/server/db';
 import { log } from '@/server/lib/log';
 import { marketService } from '@/server/market';
+import { visibleLicences } from '@/server/policy';
 import { annualTrend, figuresFrom, type Trend, type View } from './view';
 
 export interface Figures {
@@ -33,10 +34,14 @@ async function figuresOf(id: string): Promise<Figures | null> {
   };
 }
 
+/** The few figures of one row, kept because the full list and every search show the covered companies first. None yet is not kept. */
+const keptFigures = (id: string): Promise<Figures | null> => unstable_cache(async () => { const f = await figuresOf(id); if (!f) throw new Error(NONE); return f; }, ['browse-figures-v1', id, ...visibleLicences()], { revalidate: 600 })().catch((e: unknown) => { if (e instanceof Error && e.message === NONE) return null; throw e; });
+const NONE = 'No accounts yet';
+
 /** One company's figures failing to load leaves its row without them, not the page without rows. */
 const withFigures = (rows: InstrumentRef[]): Promise<Company[]> => Promise.all(rows.map(async (i) => ({
   ...i,
-  figures: i.coverage ? await figuresOf(i.id).catch((error: unknown) => { log.error('browse.figures_failed', { instrument: i.id, error: String(error) }); return null; }) : null,
+  figures: i.coverage ? await keptFigures(i.id).catch((error: unknown) => { log.error('browse.figures_failed', { instrument: i.id, error: String(error) }); return null; }) : null,
 })));
 
 async function find(view: View): Promise<{ rows: InstrumentRef[]; total: number }> {

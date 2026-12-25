@@ -8,11 +8,11 @@ import { Button, LinkButton } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { LengthNote } from '@/components/ui/length-note';
 import { Input, Textarea } from '@/components/ui/input';
-import type { CompanyView, InstrumentRef, ThesisInput, ThesisView } from '@/contracts';
+import type { InstrumentRef, ThesisInput, ThesisView } from '@/contracts';
 import { errorText, request, RequestError } from '@/features/copilot/http';
 import { formatMetric } from '@/lib/format';
 import { ClaimEditor } from './claim-editor';
-import { claimFromMeasure, latestOf, newClaim, starterMeasures, toClaim, toDraft, toMeasures, type DraftClaim, type Measure } from './measures';
+import { claimFromMeasure, latestOf, newClaim, starterMeasures, toClaim, toDraft, type DraftClaim, type Measure } from './measures';
 
 export interface ThesisEditorProps {
   /** Set when editing. The company cannot change then. */
@@ -72,7 +72,7 @@ export function ThesisEditor(props: ThesisEditorProps) {
     // Written reasons still make sense for another company. Measured ones may not.
     setClaims((list) => list.filter((c) => c.kind === 'TEXT'));
     if (!i.coverage) return;
-    try { setMeasures(toMeasures(await request<CompanyView>(`/api/companies/${encodeURIComponent(i.id)}`))); } catch (e) { setProblem({ code: 'LOAD', message: errorText(e) }); }
+    try { setMeasures((await request<{ measures: Measure[] }>(`/api/companies/${encodeURIComponent(i.id)}/measures`)).measures); } catch (e) { setProblem({ code: 'LOAD', message: errorText(e) }); }
   };
   const tell = (code: string, message: string) => { setProblem({ code, message }); top.current?.focus(); };
   const fail = (e: unknown) => tell(e instanceof RequestError ? e.code : 'INTERNAL', errorText(e));

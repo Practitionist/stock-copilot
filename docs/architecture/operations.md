@@ -154,9 +154,10 @@ Neon's free plan can take the database back at most 6 hours, and cannot bring ba
 
 What uses up the 5 GB, measured on test data in December 2026:
 
-- **A company's figures: about 0.7 MB.** Its page keeps them for 10 minutes for everyone. Comparing companies, and choosing a company in a question, read them each time.
-- **An answer: about 20 KB,** plus 0.7 MB when a company is chosen.
-- **A report: its own size about three times:** once to check it, once to read its figures, once to show it beside them. Uploading itself does not count.
+- **A company's figures: about 0.7 MB,** kept for 10 minutes for everyone (`src/server/market/kept.ts`). The company page, comparisons, boards and reasons share that copy, so opening them again costs a few KB.
+- **An answer: about 20 KB** with a stand-in for the AI model.
+- **The front page: about 1 MB,** at most once an hour.
+- **A report: its own size about three times:** once to check it, once to read its figures, once to show it beside them. Uploading itself does not count. One person can have about 200 MB of files read in an hour, and the export of their data counts towards it.
 
 So 5 GB is roughly 7,000 loads of company figures, or 80 reports of 20 MB. Jobs in production also count, and one runs every 15 minutes, which keeps the database awake for a third of the day. Watch the usage page in Neon.
 

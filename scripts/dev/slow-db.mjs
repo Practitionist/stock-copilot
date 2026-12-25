@@ -8,7 +8,7 @@
  * database are on different continents. The port above --port answers over HTTP:
  *   /reset          start counting again
  *   /delay?ms=0     change the delay, for example while the dev server compiles pages
- *   /stats          { trips, connections, statements }. `trips` leaves out opening connections; trips that ran side
+ *   /stats          { trips, connections, bytes, statements }. `bytes` is what the database sent. `trips` leaves out opening connections; trips that ran side
  *                   by side are counted one by one, so compare the time taken with trips x delay to see what waits.
  * Local use only: it listens on 127.0.0.1 and refuses a target that is not this machine.
  */
@@ -20,7 +20,8 @@ const { values } = parseArgs({ options: { delay: { type: 'string', default: '220
 const [host, targetPort] = values.target.split(':');
 if (!['localhost', '127.0.0.1'].includes(host)) throw new Error('The target must be on this machine.');
 let delay = Number(values.delay);
-let stats = { trips: 0, connections: 0, statements: [] };
+const nothing = () => ({ trips: 0, connections: 0, bytes: 0, statements: [] });
+let stats = nothing();
 
 /** Passes chunks on after half the delay, in order. */
 function late(write) {
@@ -61,6 +62,7 @@ createServer({ noDelay: true }, (client) => {
   const toClient = late((c) => { if (!client.destroyed) client.write(c); });
   client.on('data', (c) => { read(c); if (ready && waiting) { stats.trips += 1; waiting = false; } toServer(c); });
   server.on('data', (c) => {
+    stats.bytes += c.length;
     // "Z" with a length of 5 ends a reply: the client may ask the next thing.
     if (c.length >= 6 && c[c.length - 6] === 0x5a) { ready = true; waiting = true; }
     toClient(c);
@@ -71,7 +73,7 @@ createServer({ noDelay: true }, (client) => {
 
 createHttp((req, res) => {
   const url = new URL(req.url, 'http://localhost');
-  if (url.pathname === '/reset') stats = { trips: 0, connections: 0, statements: [] };
+  if (url.pathname === '/reset') stats = nothing();
   if (url.pathname === '/delay') delay = Number(url.searchParams.get('ms'));
   res.setHeader('content-type', 'application/json').end(JSON.stringify({ delay, ...stats }));
 }).listen(Number(values.port) + 1, '127.0.0.1');

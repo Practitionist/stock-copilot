@@ -22,6 +22,7 @@ import { currencyName, formatNumber } from '@/lib/format';
 import { plural } from '@/lib/plural';
 import { amountCurrency, METRIC_BY_KEY, type ScreenQuery } from '@/contracts';
 import { requireUser } from '@/server/auth/session';
+import { limitViews } from '@/server/lib/rate-limit';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { conditionFigures, leftOutByCurrency, listSectors, type LeftOut, screenMatches, screenPage, type MatchRow, type PageCompany } from '@/server/screener';
@@ -86,6 +87,7 @@ function Companies({ query, look, found }: { query: ScreenQuery; look: Look; fou
 }
 
 async function Screener({ userId, params }: { userId: string; params: Record<string, string | string[] | undefined> }) {
+  await limitViews(userId);
   const query = queryFromParams(params);
   const look = lookFromParams(params);
   // Nothing is listed until asked for: an unfiltered list would read like a ranking.

@@ -12,6 +12,7 @@ import { reasonCharts } from '@/features/inbox/reason-charts';
 import { countUnread, followedIds, INBOX_FILTERS, INBOX_PAGE, listNotifications, thesisReasons, upcomingResults, type InboxFilter } from '@/features/inbox/queries';
 import { cn } from '@/lib/utils';
 import { requireUser } from '@/server/auth/session';
+import { limitViews } from '@/server/lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Inbox' };
 const LABEL: Record<InboxFilter, string> = { all: 'All', theses: 'Theses', filings: 'Filings', results: 'Results', other: 'Other' };
@@ -28,6 +29,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 }
 
 async function Inbox({ userId, query }: { userId: string; query: Query }) {
+  await limitViews(userId);
   const filter: InboxFilter = query.show && Object.hasOwn(INBOX_FILTERS, query.show) ? (query.show as InboxFilter) : 'all';
   const unreadOnly = query.unread === '1';
   const page = Math.min(Math.max(Number.parseInt(query.page ?? '1', 10) || 1, 1), 500);

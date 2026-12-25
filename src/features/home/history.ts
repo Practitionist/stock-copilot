@@ -10,7 +10,8 @@ export type Histories = ReadonlyMap<string, CompanyHistory>;
 /** Revenue, profit and any measure a reason uses, for every company on a screen, in one trip. */
 export async function companyHistory(ids: readonly string[], extra: readonly string[] = []): Promise<Histories> {
   const keys = [...new Set<string>([...TREND_KEYS, ...extra])];
-  const found = await getHistory([...new Set(ids)], keys);
+  // A screen of companies draws six years of each. A reason needs eleven readings, and may be about quarters.
+  const found = await (extra.length ? getHistory([...new Set(ids)], keys, undefined, 13) : getHistory([...new Set(ids)], keys, ['ANNUAL'], 10));
   return new Map(found.map(({ instrument, points }) => [instrument.id, {
     instrument: toRef(instrument),
     metrics: keys.flatMap((key) => {

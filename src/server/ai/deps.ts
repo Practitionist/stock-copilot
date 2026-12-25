@@ -4,6 +4,7 @@ import { filingService } from '@/server/filings';
 import { financeEngine } from '@/server/finance';
 import { marketService } from '@/server/market';
 import { toRef } from '@/server/market/instruments';
+import { keptMarket } from '@/server/market/kept';
 import { createAiSdkRuntime } from './runtime/ai-sdk';
 import type { AiDeps, WorkspaceReader } from './types';
 
@@ -26,4 +27,4 @@ const workspace: WorkspaceReader = {
 
 let cached: AiDeps | undefined;
 /** Built on first use, so modules that import each other do not depend on load order. */
-export const defaultDeps = (): AiDeps => (cached ??= { market: marketService, filings: filingService, finance: financeEngine, workspace, runtime: createAiSdkRuntime(), adviceCheck: true });
+export const defaultDeps = (): AiDeps => (cached ??= { market: { ...marketService, getCompany: keptMarket.getCompany, getRedFlags: keptMarket.getRedFlags }, filings: filingService, finance: financeEngine, workspace, runtime: createAiSdkRuntime(), adviceCheck: true });

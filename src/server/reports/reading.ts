@@ -7,6 +7,7 @@ import { MAX_PDF_BYTES, MAX_PDF_PAGES } from '@/server/filings/pdf';
 import { documentStorage } from '@/server/filings/storage';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
+import { spendTransfer } from '@/server/lib/rate-limit';
 import { pagesToRead } from './find-pages';
 import { suggestLabels } from './label-help';
 import type { PageText } from './read/layout';
@@ -74,6 +75,7 @@ export async function startReading(userId: string, filingId: string, instrumentI
     await db.filing.updateMany({ where: { id: filingId, ownerUserId: userId, instrumentId: null }, data: { instrumentId } });
   }
   if (company.coverage) throw say('We already have the accounts of this company from its own filings, so charts use those. You can still ask about this document.');
+  await spendTransfer(userId, filing.byteSize ?? MAX_PDF_BYTES);
   const attempts = await claim(filingId, true);
   if (attempts === null) return;
   if (attempts > MAX_ATTEMPTS) { await finish(filingId, attempts, { status: 'FAILED', error: 'We tried several times and could not read this document. Delete it and upload another copy to try again.' }); return; }

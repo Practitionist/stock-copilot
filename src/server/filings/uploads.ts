@@ -4,11 +4,12 @@ import type { FilingSummary } from '@/contracts';
 import { Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
+import { spendTransfer } from '@/server/lib/rate-limit';
 import { removeSourceQuotes } from '@/server/privacy/deleted-source';
 import { cleanText } from './html';
 import { toFilingSummary } from './list';
 import { pdfToChunks } from './pdf';
-import { incomingFolder, uploadMode } from './upload-mode';
+import { incomingFolder, MAX_UPLOAD_BYTES, uploadMode } from './upload-mode';
 import { documentStorage } from './storage';
 
 const MAX_DOCUMENTS = 100;
@@ -79,6 +80,7 @@ export const purgeAbandonedUploads = async (now: Date): Promise<number> => (uplo
 
 export async function readUpload(userId: string, filingId: string): Promise<{ title: string; bytes: Uint8Array }> {
   const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId } });
+  if (filing?.storageKey) await spendTransfer(userId, filing.byteSize ?? MAX_UPLOAD_BYTES);
   const bytes = filing?.storageKey ? await documentStorage().get(filing.storageKey) : null;
   if (!filing || !bytes) throw new AppError('NOT_FOUND', 'We could not find that document.');
   return { title: filing.title, bytes };

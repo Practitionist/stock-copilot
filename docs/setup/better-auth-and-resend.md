@@ -76,7 +76,7 @@ Change a model only after running the evals.
 | `INSTRUMENT_LIST_SOURCE` | Optional. A private company list, as a file path or an https address. See [market-data.md](../architecture/market-data.md#the-company-list) |
 | `PLAN_CATALOGUE_PATH` | Optional, for `npm run db:seed` only. A file with the real plans and prices, kept outside the repository |
 | `INDIA_VENDOR_BASE_URL`, `INDIA_VENDOR_API_KEY`, `INDIA_VENDOR_LICENCE_REF` | All three, or the vendor stays off. The last is the reference of the signed contract |
-| `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Uploaded files, in a private bucket of any store that speaks S3. All five or none: with only some, the app does not start. Set by hand: see [File storage](#file-storage). Locally leave them unset: files stay in `.data`. The secret key opens every file, so it never goes to a browser |
+| `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Uploaded files, in a private bucket of any store that speaks S3. All five or none: with only some, the build on Vercel stops and names the missing ones. Set by hand: see [File storage](#file-storage). Locally leave them unset: files stay in `.data`. The secret key opens every file, so it never goes to a browser |
 | `CRON_SECRET` | At least 16 characters. Vercel sends it with each scheduled call |
 
 ### Monitoring and regulation

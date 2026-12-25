@@ -8,14 +8,14 @@ import { toMeasures } from '@/features/thesis/measures';
 import { aiReady, startFromRun } from '@/features/thesis/queries';
 import { requireUser } from '@/server/auth/session';
 import { billingService } from '@/server/billing';
-import { marketService } from '@/server/market';
+import { keptMarket } from '@/server/market/kept';
 
 export const metadata: Metadata = { title: 'New thesis' };
 
 export default async function NewThesisPage({ searchParams }: { searchParams: Promise<{ company?: string; run?: string }> }) {
   const [user, query] = await Promise.all([requireUser(), searchParams]);
   const [company, start, ai, allowance] = await Promise.all([
-    typeof query.company === 'string' ? marketService.getCompany(query.company) : null, typeof query.run === 'string' ? startFromRun(user.id, query.run) : null, aiReady(user.id), billingService.getAllowance(user.id),
+    typeof query.company === 'string' ? keptMarket.getCompany(query.company) : null, typeof query.run === 'string' ? startFromRun(user.id, query.run) : null, aiReady(user.id), billingService.getAllowance(user.id),
   ]);
   const { used, limit } = allowance.theses;
   if (used >= limit) {

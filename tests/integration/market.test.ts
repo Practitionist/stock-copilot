@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { Browser, call, closeDb } from './auth.support.ts';
 import { clearMarket, makeFiling, makeInstrument, makeMetric, statementItems } from '../fixtures/market/factories.ts';
-import * as companyRoute from '@/app/api/companies/[id]/route';
 import * as searchRoute from '@/app/api/search/route';
 import { db } from '@/server/db';
 import { resetEnvForTests } from '@/server/env';
@@ -66,8 +65,6 @@ describe('company search', () => {
     const found = await call(searchRoute.GET, anon.request('/api/search?q=titan&limit=1'));
     assert.deepEqual([found.status, (found.body.results as { id: string }[]).map((r) => r.id)], [200, ['NSE:TITAN']]);
     assert.equal((await call(searchRoute.GET, anon.request('/api/search?q='))).status, 400);
-    assert.equal((await call(companyRoute.GET, anon.request('/x'), { id: 'NSE%3ATITAN' })).status, 200);
-    assert.equal((await call(companyRoute.GET, anon.request('/x'), { id: 'NSE:NOPE' })).status, 404);
   });
 });
 

@@ -19,6 +19,7 @@ import { COMPARED } from '@/features/watchlists/compared';
 import { applies, latestFacts, type CompanyFacts } from '@/features/watchlists/facts';
 import { formatMetric, formatDate } from '@/lib/format';
 import { requireUser } from '@/server/auth/session';
+import { limitViews } from '@/server/lib/rate-limit';
 import { listWatchlists, type WatchlistView } from '@/server/portfolio/watchlists';
 
 export const metadata: Metadata = { title: 'Watchlists' };
@@ -79,6 +80,7 @@ export default async function WatchlistsPage() {
 }
 
 async function Lists({ userId }: { userId: string }) {
+  await limitViews(userId);
   const lists = await listWatchlists(userId);
   const instruments = lists.flatMap((l) => l.items.map((i) => i.instrument));
   const [facts, history] = await Promise.all([latestFacts(instruments), companyHistory(instruments.filter((i) => i.coverage).map((i) => i.id))]);
