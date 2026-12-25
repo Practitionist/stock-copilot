@@ -14,6 +14,8 @@ import type { AiDeps } from '../types.ts';
 import { changeInWords, changeLines, changesOf, furthest, labelOf, pairOf, type Told } from '../validation/changes.ts';
 import type { Fact } from '../validation/factsheet.ts';
 import { placeInWords, rankingLines } from '../validation/ranking.ts';
+import type { CompanySpot } from '../validation/comparison.ts';
+import { notesIn, saysTheSame } from '../validation/missing.ts';
 import { sayFacts } from '../validation/settle.ts';
 import type { CopilotSession } from './session.ts';
 
@@ -97,30 +99,33 @@ export function readyFor({ input, ledger }: Pick<CopilotSession, 'input' | 'ledg
 const newestFacts = (facts: readonly Fact[], id: string, key: string) => facts.filter((f) => f.company?.id === id && f.metricKeys?.[0] === key && !f.derived && f.periodEnd).sort((a, b) => b.periodEnd!.localeCompare(a.periodEnd!));
 
 /** Puts in what the model left out or said in words we had to refuse. What it said well stays. `passes`: whether a text passes the check. */
-export function complete(answer: Answer, ready: Ready, passes: (t: Told, title?: string) => boolean): Answer {
+export function withCore(answer: Answer, ready: Ready, passes: (t: Told, title?: string) => boolean, companiesIn: (text: string) => CompanySpot[]): Answer {
   const good = answer.sections.map((s) => ({ ...s, blocks: s.blocks.filter((b) => passes(b, s.title)) })), own = new Set(ready.sections.map((s) => s.title));
   // What rests on nothing but figures of one of our blocks says it a second time.
   const isNew = (h: Told) => !ready.sections.some((r) => r.blocks.some((b) => h.citationIds.every((id) => b.citationIds.includes(id))));
   // A block of ours is there already when one of the same section rests on the same figures.
   const sections = ready.sections.map((r) => { const have = good.filter((s) => s.title === r.title).flatMap((s) => s.blocks), told = (b: Told) => have.find((h) => b.citationIds.every((id) => h.citationIds.includes(id))); const used = r.blocks.map((b) => told(b) ?? b); return { title: r.title, blocks: [...used, ...have.filter((h) => !used.includes(h) && isNew(h))] }; });
   const lead = ready.headline && !passes({ text: answer.headline, citationIds: answer.headlineCitationIds }) ? ready.headline : null;
-  // What we lack is said by our own notes, by bank and year.
-  return { ...answer, gaps: [], ...(lead ? { headline: lead.text, headlineCitationIds: lead.citationIds } : {}), sections: [...sections, ...good.filter((s) => !own.has(s.title)).map((s) => ({ ...s, blocks: s.blocks.filter(isNew) })).filter((s) => s.blocks.length)] };
+  // A sentence that goes may have said that something else is missing. Whether that is true is seen when the notes are cleaned.
+  const gone = [...(lead ? [answer.headline] : []), ...answer.sections.flatMap((s) => s.blocks.filter((b) => !passes(b, s.title)).map((b) => b.text))], gaps = [...answer.gaps];
+  for (const n of gone.flatMap((text) => notesIn(text, companiesIn))) if (!gaps.some((g) => saysTheSame(n, g, companiesIn))) gaps.push(n);
+  return { ...answer, gaps, ...(lead ? { headline: lead.text, headlineCitationIds: lead.citationIds } : {}), sections: [...sections, ...good.filter((s) => !own.has(s.title)).map((s) => ({ ...s, blocks: s.blocks.filter(isNew) })).filter((s) => s.blocks.length)] };
 }
 /** Every company's change in our words, in order, for an answer without a model. */
 export const changesTold = (key: string, { companies, change }: Many, facts: readonly Fact[]): Told[] => { const all = change ? changesFor(key, change, facts) : []; return all.length < 3 ? [] : (METRIC_BY_KEY.get(key)?.higherIsBetter === false ? all : [...all].reverse()).map((c) => changeInWords(c, all, nameIn(companies), change!.newest)); };
 /** Which figure we lack for whom, by measure and year, from what was looked up. So nobody is left out in silence, and nothing we hold is called missing. */
-export function lackingNotes({ input, ledger }: Pick<CopilotSession, 'input' | 'ledger'>): string[] {
-  const { many } = input;
+export function lackingNotes({ input, ledger }: { input: { question: string; many?: Many }; ledger: EvidenceLedger }): string[] {
+  const { many, question } = input;
   if (!many) return [];
-  const { change, companies, keys } = many, facts = [...ledger.facts.values()].filter((f) => f.metricKeys?.length === 1 && !f.derived && f.value !== null && f.periodEnd);
+  const { change, companies, keys } = many, facts = [...ledger.facts.values()].filter((f) => f.metricKeys?.length === 1 && !f.derived && f.value !== null && f.periodEnd && f.periodType === 'ANNUAL');
   const has = (id: string, k: string, y: number) => facts.some((f) => f.company?.id === id && f.metricKeys![0] === k && yearOf({ periodEnd: f.periodEnd! }) === y);
-  const latest = (k: string) => [...Map.groupBy(facts.filter((f) => f.metricKeys![0] === k), (f) => yearOf({ periodEnd: f.periodEnd! }))].sort((a, b) => b[1].length - a[1].length || b[0] - a[0])[0]?.[0];
+  const latest = (k: string) => sharedYear(facts.filter((f) => f.metricKeys![0] === k).map((f) => yearOf({ periodEnd: f.periodEnd! })));
   return [
     ...(change?.instead ? [`We do not hold figures for ${change.instead} for enough of these companies, so the change is counted from ${change.from}.`] : []),
     ...keys.flatMap((k) => {
-      const years = change?.keys.includes(k) ? [change.from, change.to] : [latest(k)].filter((y) => y !== undefined);
+      const years = change?.keys.includes(k) ? [change.from, change.to] : [latest(k)].filter((y) => y !== null);
       const out = companies.flatMap((c) => { const none = years.filter((y) => !has(c.id, k, y)); return none.length ? [`${shortName(c)} (${none.join(' and ')})`] : []; });
+      if (!facts.some((f) => f.metricKeys![0] === k)) return companies.some((c) => topicMetrics(question, c.entityType).asked.includes(k)) ? [`${METRIC_BY_KEY.get(k)!.label}: we do not have a figure of any of these companies.`] : [];
       return out.length && out.length < companies.length ? [`${METRIC_BY_KEY.get(k)!.label}: we do not have the figure of ${out.join(', ')}, so ${out.length === 1 ? 'it is' : 'they are'} left out of the order.`] : [];
     }),
   ];

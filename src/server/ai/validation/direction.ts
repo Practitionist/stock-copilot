@@ -41,6 +41,13 @@ function hitsIn(text: string): Hit[] {
 export const saysMovement = (word: string): boolean => MOVES.test(word);
 const MOVES = new RegExp(`^(?:${UP_WORDS}|${DOWN_WORDS})$`, 'i');
 
+/** The sentence says that a measure moved, and all we cite of that measure is that we have no figure. */
+export function movedWithoutFigure(sentence: string, facts: readonly Fact[]): string | null {
+  if (!hitsIn(sentence).length) return null;
+  const lost = findTerms(sentence).find((t) => { const mine = facts.filter((f) => f.metricKeys?.length === 1 && t.keys.has(f.metricKeys[0])); return mine.length > 0 && mine.every((f) => f.value === null); });
+  return lost ? `says "${lost.text}" moved, but the cited source has no figure of it` : null;
+}
+
 /** Parts that can each say something of their own. "ROCE and margin rose" stays one part: its first half says nothing yet. */
 const BREAK = /[;,:](?=\s|$)|\s[-–—]\s|—|\b(?:and|while|whereas|but|although|though|even\s+as|yet|as)\b/gi;
 function partsOf(sentence: string, terms: readonly Term[]): { start: number; end: number }[] {

@@ -9,7 +9,7 @@ import { PreferencesForm, ProfileForm } from '@/features/settings/profile-forms'
 import { PasswordForm, TwoFactorSettings } from '@/features/settings/security-forms';
 import { Sessions } from '@/features/settings/sessions';
 import { getAccount } from '@/server/auth/account';
-import { requireUser } from '@/server/auth/session';
+import { requireUser, waitsForTwoFactor } from '@/server/auth/session';
 
 export const metadata: Metadata = { title: 'Settings' };
 
@@ -24,11 +24,11 @@ export default async function SettingsPage() {
 }
 
 async function Settings({ userId }: { userId: string }) {
-  const account = await getAccount(userId);
+  const [account, waiting] = await Promise.all([getAccount(userId), waitsForTwoFactor()]);
   const hasPassword = account.signInMethods.includes('password');
   return (
     <>
-      {account.user.role !== 'investor' && !account.user.twoFactorEnabled ? (
+      {waiting ? (
         <div className="mb-6 border-l-2 border-warn pl-3">
           <p className="font-semibold">Your admin access is waiting for two-factor sign-in</p>
           <p className="text-sm">You have been given a staff role. It does nothing until you turn on a second sign-in step.</p>

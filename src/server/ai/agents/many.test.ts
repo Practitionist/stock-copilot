@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
-import { CopilotSession } from './session.ts';
+import { CopilotSession, type CopilotInput } from './session.ts';
+import { factsOnly, runCopilot } from './copilot.ts';
+import { EvidenceLedger } from '../evidence/ledger.ts';
+import { fakeDeps } from '../testing/fixtures.ts';
+import { mockRuntime } from '../testing/mock-model.ts';
 import { checkText } from '../validation/answer.ts';
-import { changeHeadline, lackingNotes, complete, gatherMany, loadMany, needsNoTools, readyFor } from './many.ts';
+import { changeHeadline, lackingNotes, withCore, gatherMany, loadMany, needsNoTools, readyFor } from './many.ts';
 import type { AiDeps } from '../types.ts';
 
 const bank = (id: string): InstrumentRef => ({ id: `NSE:${id}`, symbol: id, exchange: 'NSE', name: `${id.charAt(0)}${id.slice(1).toLowerCase()} Bank Limited`, country: 'IN', sector: null, currency: 'INR', entityType: 'BANK', coverage: true } as unknown as InstrumentRef);
@@ -42,6 +46,7 @@ describe('what a comparison of many is given', () => {
   });
 });
 
+const none = () => [];
 describe('the core of the answer, written by code', () => {
   const bare = { asksForAdvice: false, gaps: [], followUps: [] };
   it('has a block for every measure, and every sentence passes the check', async () => {
@@ -59,11 +64,47 @@ describe('the core of the answer, written by code', () => {
   it('fills in what the model left out or got wrong, and keeps what it said well', async () => {
     const { session } = await start(OWNER), ready = readyFor(session), good = ready.sections[0].blocks[0], passes = (t: { text: string; citationIds: string[] }) => !checkText({ where: '', ...t, requireCitation: true }, session.ledger).length;
     const own = { text: good.text.replace('Delta Bank had the lowest', 'The lowest') , citationIds: good.citationIds };
-    const answer = complete({ ...bare, headline: 'You cannot see them on the page.', headlineCitationIds: ['f1'], sections: [{ title: 'What the numbers show', blocks: [good, { text: 'Omega Bank had the lowest net NPA of the five banks.', citationIds: ['f1'] }, own] }, { title: 'Why', blocks: [{ text: 'The page hides it.', citationIds: ['f1'] }] }] }, ready, passes);
+    const answer = withCore({ ...bare, headline: 'You cannot see them on the page.', headlineCitationIds: ['f1'], sections: [{ title: 'What the numbers show', blocks: [good, { text: 'Omega Bank had the lowest net NPA of the five banks.', citationIds: ['f1'] }, own] }, { title: 'Why', blocks: [{ text: 'The page hides it.', citationIds: ['f1'] }] }] }, ready, passes, none);
     assert.equal(answer.headline, ready.headline!.text);
     assert.deepEqual(answer.sections, ready.sections);
     // The same said again in pieces adds nothing. Another year does.
-    const again = complete({ ...bare, headline: ready.headline!.text, headlineCitationIds: ready.headline!.citationIds, sections: [{ title: 'What changed', blocks: [...ready.sections[1].blocks, { text: 'Alpha Bank’s gross NPA was 1.14% in the year to 31 March 2026.', citationIds: [ready.sections[1].blocks[0].citationIds[0]] }] }] }, ready, passes);
+    const again = withCore({ ...bare, headline: ready.headline!.text, headlineCitationIds: ready.headline!.citationIds, sections: [{ title: 'What changed', blocks: [...ready.sections[1].blocks, { text: 'Alpha Bank’s gross NPA was 1.14% in the year to 31 March 2026.', citationIds: [ready.sections[1].blocks[0].citationIds[0]] }] }] }, ready, passes, none);
     assert.deepEqual(again.sections, ready.sections);
+  });
+});
+
+describe('a comparison of many through the whole loop', () => {
+  const market = { ...fakeDeps().market, getInstrument: async (id: string) => companies.find((c) => c.id === id) ?? null, getMetrics: deps.market.getMetrics } as AiDeps['market'];
+  const run = async (question: string, reply: object | null) => {
+    const mock = mockRuntime(reply ? [{ json: { asksForAdvice: false, followUps: [], ...reply } }] : [{ error: new Error('down') } as never]), d = fakeDeps({ runtime: mock.runtime, market });
+    const many = await loadMany({ companies, focus: companies[0] }, question, d);
+    const input: CopilotInput = { allowEmbedding: false, runId: 'r', userId: 'u', question, depth: 'quick', instruments: companies, named: companies, many, includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined };
+    return { input, d, mock, r: await runCopilot(input, d) };
+  };
+  const about = (gaps: string[], who: string) => gaps.filter((g) => g.includes(who));
+  const Q = 'Which of these private banks improved its net NPA the most since 2022, and what about Omega Bank?';
+  it('says once what is missing, and gives a figure we hold instead of a note', async () => {
+    const { r, mock } = await run(Q, { headline: 'Net NPA for Omega Bank for 2022 is not in the sources.', headlineCitationIds: ['f1'], sections: [{ title: 'What changed', blocks: [{ text: 'Net NPA for Omega Bank for 2022 is not available.', citationIds: ['f1'] }] }], gaps: ['Net NPA for Omega Bank for 2022 is not in the sources.', 'Net NPA for Alpha Bank for 2025 is not in the sources.'] });
+    assert.equal(mock.primary.calls(), 1, 'no repair');
+    assert.deepEqual(about(r.answer.gaps, 'Omega'), ['Net bad loans: we do not have the figure of Omega Bank (2022), so it is left out of the order.']);
+    assert.deepEqual(about(r.answer.gaps, 'Alpha'), []);
+    const text = JSON.stringify(r.answer.sections);
+    assert.equal(text.split('0.43%').length - 1, 1, text);
+    assert.match(r.answer.headline, /^Beta Bank’s net NPA fell the most/);
+  });
+  it('keeps a true note about something else', async () => {
+    const { r } = await run('Net NPA of the private banks, and the quarterly net NPA of Alpha Bank', { headline: 'x', headlineCitationIds: ['f1'], sections: [], gaps: ['Quarterly net NPA for Alpha Bank is not in the sources.'] });
+    assert.ok(r.answer.gaps.some((g) => /quarterly net NPA/i.test(g)), r.answer.gaps.join(' | '));
+    assert.equal(r.answer.sections[0].title, 'What the numbers show');
+  });
+  it('falls back to the same figures and the same single note without a model', async () => {
+    const { input, d } = await run(Q, { headline: 'x', headlineCitationIds: [], sections: [], gaps: [] }), plain = await factsOnly(input, d, { code: 'off', text: 'No AI just now.' });
+    assert.equal(about(plain.answer.gaps, 'Omega').length, 1);
+    assert.equal(plain.answer.sections[0].title, 'How far each moved since 2022');
+    assert.ok(plain.answer.sections.flatMap((s) => s.blocks).every((b) => b.citationIds.length));
+  });
+  it('says that nobody has it when nobody does', async () => {
+    const none = { ...market, getMetrics: async () => [] } as AiDeps['market'], many = await loadMany({ companies, focus: null }, 'CASA ratio of all private banks', { market: none });
+    assert.deepEqual(lackingNotes({ input: { question: 'CASA ratio of all private banks', many }, ledger: new EvidenceLedger() }), ['CASA ratio: we do not have a figure of any of these companies.']);
   });
 });

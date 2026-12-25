@@ -92,7 +92,7 @@ export class CopilotSession {
   brief(): string {
     const { instruments, question } = this.input;
     const about = instruments.length ? `Companies the user selected:\n${instruments.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n\n` : '';
-    const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\nThe question is about the last one only, unless it says "both" or "dono" or points to an earlier one. Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';
+    const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n${this.input.instruments.length || this.input.named?.length ? 'The question names a company itself: answer about that one, and bring in one of these only when it points back ("it", "uska", "both", "dono").' : 'The question is about the last one only, unless it says "both" or "dono" or points to an earlier one.'} Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';
     const own = this.input.ownDocuments?.length ? `The reader's own documents: ${this.input.ownDocuments.map((t) => `"${safeLabel(t, 80)}"`).join(', ')}. The question is about what one of them says, so call searchFilings, and cite its passage in the answer.\n\n` : '';
     return `${about}${recent}${own}Question:\n${question}`;
   }

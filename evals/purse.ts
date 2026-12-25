@@ -56,3 +56,11 @@ export function chargeEveryCall(purse: Purse, provider: Provider = gateway, pric
   };
   return () => { slot.AI_SDK_DEFAULT_PROVIDER = before; };
 }
+
+/** For a run without --live: nothing that names a model, also not the embedding of a search, gets past this. */
+export function refuseEveryCall(): () => void {
+  const slot = globalThis as { AI_SDK_DEFAULT_PROVIDER?: unknown }, before = slot.AI_SDK_DEFAULT_PROVIDER;
+  const refuse = (id: string): never => { throw new Error(`An offline run asked for ${id}. Only --live may call a model.`); };
+  slot.AI_SDK_DEFAULT_PROVIDER = { specificationVersion: 'v4', languageModel: refuse, embeddingModel: refuse, imageModel: refuse };
+  return () => { slot.AI_SDK_DEFAULT_PROVIDER = before; };
+}

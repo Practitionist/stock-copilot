@@ -1,7 +1,7 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { changeProblem } from './changes.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
-import { directionProblem, saysMovement } from './direction.ts';
+import { directionProblem, movedWithoutFigure, saysMovement } from './direction.ts';
 import type { Fact } from './factsheet.ts';
 import { rankingProblem } from './ranking.ts';
 import { sentencesOf } from './sentences.ts';
@@ -172,7 +172,7 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     const allowed = !src.passages.length ? (oneVerb ? 1 : 0) : Math.max(Math.floor(content.length * MISSING_SHARE), anchored && !strict ? 1 : 0);
     if (missing.length > allowed) add('unsupported_claim', `uses words the cited ${src.passages.length ? 'sources do' : 'figures do'} not support: ${missing.slice(0, 5).join(', ')}`);
     // Also beside a passage: whatever the words of a filing are, our figure moved the way it moved.
-    const direction = compared === null ? directionProblem(own, src, before) : null;
+    const direction = compared === null ? directionProblem(own, src, before) ?? (src.passages.length ? null : movedWithoutFigure(own, src.facts)) : null;
     before = findTerms(own);
     if (direction) add('unsupported_claim', direction);
   }
