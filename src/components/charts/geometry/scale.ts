@@ -72,13 +72,13 @@ export function axisUnit(values: Values, unit: UnitKind, currency: CurrencyCode 
     const found = scales.find(([at]) => top >= at);
     divisor = found?.[0] ?? 1;
     caption = found ? `${symbol} ${found[1]}` : symbol;
-  } else if (unit === 'percent') suffix = '%';
+  } else if (unit === 'percent' || unit === 'finePercent') suffix = '%';
   else if (unit === 'ratio') suffix = '×';
   else if (unit === 'days') caption = 'days';
   const scaled = top / divisor;
   const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
   const tick = (v: number) => `${formatNumber(v / divisor, digits, currency)}${suffix}`;
-  return { divisor, caption, suffix, tick, label: unit === 'percent' ? (v) => formatPercent(v, { digits: Math.min(digits, 1) }) : unit === 'currency' ? (v) => formatPercent(v / divisor, { digits }).slice(0, -1) : tick };
+  return { divisor, caption, suffix, tick, label: unit === 'percent' || unit === 'finePercent' ? (v) => formatPercent(v, { digits: unit === 'finePercent' ? 2 : Math.min(digits, 1) }) : unit === 'currency' ? (v) => formatPercent(v / divisor, { digits }).slice(0, -1) : tick };
 }
 
 /** Labels that fit when each needs `need` px and the plot is `width` px: keep every nth, counting back from the newest. */

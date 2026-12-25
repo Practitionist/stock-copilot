@@ -1,7 +1,9 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
+import { changeProblem } from './changes.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
 import { directionProblem, saysMovement } from './direction.ts';
 import type { Fact } from './factsheet.ts';
+import { rankingProblem } from './ranking.ts';
 import { sentencesOf } from './sentences.ts';
 import { readStates } from './state.ts';
 import { clausesOf } from './missing.ts';
@@ -129,7 +131,9 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     const missingThing = src.companiesIn ? missingProblem(own, src.facts, src.allFacts, src.companiesIn) : null;
     if (missingThing === '') continue;
     if (missingThing) { add('unsupported_claim', missingThing); continue; }
-    const compared = src.companiesIn ? comparisonProblem(own, src.facts, src.companiesIn) : null;
+    // With a passage beside it the words are that document's, as before.
+    const placed = src.companiesIn && !src.passages.length ? changeProblem(own, src.facts, src.allFacts, src.companiesIn) ?? rankingProblem(own, src.facts, src.allFacts, src.companiesIn) : null;
+    const compared = placed ?? (src.companiesIn ? comparisonProblem(own, src.facts, src.companiesIn) : null);
     if (compared) add('unsupported_claim', compared);
     const state = readStates(own, { ...src, passageSentences });
     for (const p of state.problems) add('unsupported_claim', p);
@@ -159,7 +163,7 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
       if (AHEAD.test(own)) add('unsupported_claim', 'looks ahead, which needs a cited passage');
       if (VERDICT.test(own)) add('unsupported_claim', 'gives a verdict, which needs a cited passage');
       if (SILENCE.test(own)) add('unsupported_claim', 'says that the company kept something back, which needs a cited passage. Write that it is not in the sources we have');
-      if (ABSOLUTE.test(own)) add('unsupported_claim', 'makes a sweeping claim, which needs a cited passage');
+      if (ABSOLUTE.test(own) && placed === null) add('unsupported_claim', 'makes a sweeping claim, which needs a cited passage');
     }
     // A comparison that was read whole has no words left to check.
     // Which way a measure moved is compared with the figures below, so the word itself is no claim of its own.

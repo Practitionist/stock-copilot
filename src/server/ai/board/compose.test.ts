@@ -81,4 +81,15 @@ describe('a board without a model', () => {
   it('reads a span from words', () => {
     assert.deepEqual([spanIn('over five years'), spanIn('the last 8 quarters'), spanIn('this year')], [{ count: 5, periodType: 'ANNUAL' }, { count: 8, periodType: 'QUARTER' }, null]);
   });
+  it('draws how far each of many moved, once, beside what is there', () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...BANK, id: `NSE:MANY${i}`, short: `Many ${i}` })), known = new Map(many.map((c) => [c.id, c])), held = new Map(many.map((c) => [c.id, new Set(['net_npa', 'gross_npa', 'nim'])]));
+    const ask = (question: string, board: Board | null, change: Parameters<typeof composeBoard>[0]['change']) => { const r = applyOperations(board ?? newBoard(''), composeBoard({ question, companies: board ? [] : many, board, known, held, focus: many[0].id, change }), known); assert.ok(r.ok, JSON.stringify(r)); return r.board; };
+    const charts = (b: Board) => b.blocks.flatMap((x) => (x.type === 'chart' ? [`${x.kind}:${x.metricKeys.join('+')}:${x.since ?? ''}-${x.until ?? ''}`] : []));
+    const first = ask('Gross non-performing assets, net non-performing assets and net interest margins of all private banks', null, null);
+    assert.deepEqual(charts(first), ['gross_npa', 'net_npa', 'nim'].flatMap((k) => [`rank:${k}:-`, `line:${k}:-`]));
+    const moved = { keys: ['net_npa'], from: 2022, to: 2026, newest: true }, next = ask('Which improved its net NPA the most since 2022?', first, moved);
+    assert.deepEqual(charts(next).slice(6), ['rank:net_npa:2022-']);
+    assert.equal(ask('Which improved its net NPA the most since 2022?', next, moved).blocks.length, next.blocks.length);
+    assert.deepEqual(charts(ask('Which cut net NPA most between 2022 and 2025?', null, { ...moved, to: 2025, newest: false })), ['rank:net_npa:2022-2025', 'rank:net_npa:-', 'line:net_npa:-']);
+  });
 });

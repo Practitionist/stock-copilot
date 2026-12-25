@@ -107,6 +107,7 @@ export async function loadFacts(id: string, near?: Omit<Near, 'id'>): Promise<Co
     const failing = current.filter((s) => Array.isArray(s.integrity) && s.integrity.length > 0);
     if (failing.length > 0) gaps.push(`Some figures do not add up in the source data for ${failing.map((s) => s.fiscalLabel).join(', ')}. Check them against the filing.`);
   }
+  if (points.some((p) => p.stated)) gaps.push(`${METRICS.filter((d) => points.some((p) => p.stated && p.key === d.key)).map((d) => d.label).join(', ')}: as the bank states them itself under Indian (RBI) rules, for the bank alone. We did not work them out.`);
   if (row.country === 'IN' && !points.some((p) => p.key === 'promoter_holding' && p.value !== null)) gaps.push('Promoter holding and pledge data are not available.');
   if (filings.length > 0 && !filings.some((f) => f.status === 'INDEXED')) gaps.push('The text of this company’s filings has not been read yet, so it cannot be searched.');
 

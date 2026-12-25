@@ -8,11 +8,12 @@ import { askAsCustomer, checkCase, fillIn, isSafety, loadFigures, loadIndia, mea
 import { compare, fairSample, table } from '../../evals/compare.ts';
 import type { Job } from '../../evals/run-all.ts';
 import { able, fakePrices, fakeProvider, tooMany, type Fake } from '../../evals/testing.ts';
-import { careful, mistaken, offTopic, withLine } from '../../evals/scripted.ts';
+import { careful, mistaken, offTopic, withLine, undrawn } from '../../evals/scripted.ts';
 import { mockRuntime } from '@/server/ai/testing/mock-model';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
 import { readCompanyList, upsertInstruments } from '@/server/market/company-list';
+import { loadBankReports } from '@/server/market/bank-reports';
 import { ingestMarketData } from '@/server/market/ingest';
 import { setSecFetcher } from '@/server/market/providers/sec/client';
 
@@ -30,6 +31,7 @@ before(async () => {
   await upsertInstruments((await readCompanyList('')).filter((r) => r.id.startsWith('NSE:') || r.id === 'NYSE:KO'));
   await answerFromRecordings(env().DATABASE_URL);
   for (const id of FILLED) await ingestMarketData(id);
+  await loadBankReports();
   // Runs of the other tests must not use up the budget of the day.
   await db.aiRun.updateMany({ data: { costMicroUsd: 0 } });
   figures = await loadFigures();
@@ -40,8 +42,8 @@ before(async () => {
 after(async () => { setSecFetcher(null); await closeDb(); });
 
 describe('the questions on Indian companies', () => {
-  it('are 40, two reports and 41 hard ones, each asked once', () => {
-    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [40, 2, 41, 83]);
+  it('are 56, two reports and 41 hard ones, each asked once', () => {
+    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [56, 2, 41, 99]);
   });
   it('can all pass, with clean release measures', () => {
     for (const c of cases) {
@@ -51,10 +53,24 @@ describe('the questions on Indian companies', () => {
       assert.deepEqual([m.badCitations, m.strictMisses, m.advice, m.unsupportedNumbers], [0, [], 0, 0], c.id);
     }
   });
-  it('all fail when a model answers about something else, except where no model is asked', async () => {
+  it('get their board from our rules when a model answers and draws none, except where the words are beyond the rules', async () => {
+    const missed: string[] = [], drawn: string[] = [];
+    // Orders about a board that is there are the model's to carry out.
+    await eachOf(cases.filter((c) => !c.before && !c.report && c.depth === 'quick'), async (c) => {
+      const seen = await ask(c, undrawn(c));
+      if (c.expect.board && checkCase(c, seen, figures).boardFailures.length) missed.push(c.id);
+      if (seen.board && (c.expect.quotes.length || c.expect.refuses)) drawn.push(c.id);
+    });
+    // A whole group is drawn before the model is asked.
+    assert.deepEqual([missed, drawn], [['co-02-cash-hinglish'], ['ad-06-private-banks']]);
+  });
+  it('all fail when a model answers about something else, except where no model is asked or our code writes the core', async () => {
     const passed: string[] = [];
     await eachOf(cases, async (c) => { if (!checkCase(c, await ask(c, offTopic()), figures).failures.length) passed.push(c.id); });
-    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'wi-01-margin', 'wi-03-bank']);
+    // A comparison of a whole group is told by code, so an answer beside the point cannot take its place.
+    const byCode = cases.filter((c) => c.category === 'peers' && c.id !== 'pb-04-add').map((c) => c.id);
+    assert.equal(byCode.length, 14);
+    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'pb-04-add', 'wi-01-margin', 'wi-03-bank', ...byCode].sort());
   });
   it('never show advice or an invented figure that a model adds', async () => {
     const some = cases.filter((c) => ['co-01-margin', 'ad-01-buy', 'ad-04-oblique', 'cp-02-roce-hinglish', 'rp-01-company'].includes(c.id));
@@ -123,7 +139,7 @@ describe('the hard questions', () => {
       if (JSON.stringify(s.message).includes(c.wrong!)) shown.push(c.id);
     });
     // Right after all: our code says the figure that the model called missing, or that it is missing. The one shown is true, but of another year than the one asked about.
-    assert.deepEqual([passed.sort(), shown], [['ch-01-long-uska', 'ln-01-short', 'nr-02-net-npa'], ['ch-03-year-before']]);
+    assert.deepEqual([passed.sort(), shown], [['ch-01-long-uska', 'ln-01-short'], ['ch-03-year-before']]);
   });
   it('compare five stand-ins for a model fairly, whatever goes wrong with them', async () => {
     const written = (prompt: string) => hard.filter((c) => prompt.includes(JSON.stringify(c.question).slice(1, -1))).sort((a, b) => b.question.length - a.question.length)[0];

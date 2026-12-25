@@ -1,4 +1,5 @@
 import 'server-only';
+import { WITHOUT_ACCOUNTS } from './held';
 import { reportEditsSchema, type ReadReport, type ReportEdits, type ReportFiguresView } from '@/contracts';
 import { displayName } from '@/lib/company-name';
 import type { Prisma } from '@/generated/prisma/client';
@@ -35,7 +36,7 @@ async function viewFrom(userId: string, f: Loaded): Promise<ReportFiguresView> {
   const died = r?.status === 'READING' && Date.now() - r.startedAt.getTime() > LEASE_MS;
   const shown = r && (r.status === 'REVIEW' || r.status === 'CONFIRMED') && r.read ? viewOf(r.read as unknown as ReadReport, editsOf(r.edits), i ? await otherReports(userId, i.id, f.id) : []) : null;
   return {
-    filingId: f.id, title: f.title, company: i && { id: i.id, name: displayName(i.name), covered: i.coverage }, status: !r ? 'NONE' : died ? 'FAILED' : r.status, error: died ? STOPPED : r?.error ?? null, revision: r?.revision ?? 0, inUse: r?.confirmedRevision ?? null,
+    filingId: f.id, title: f.title, company: i && { id: i.id, name: displayName(i.name), covered: i.coverage && !(await db.instrument.count({ where: { AND: [{ id: i.id }, WITHOUT_ACCOUNTS] } })) }, status: !r ? 'NONE' : died ? 'FAILED' : r.status, error: died ? STOPPED : r?.error ?? null, revision: r?.revision ?? 0, inUse: r?.confirmedRevision ?? null,
     ...(shown ?? { entityType: 'GENERAL', notes: [], accounts: [], tables: [], printed: {}, spare: [], edits: NO_EDITS }),
   };
 }

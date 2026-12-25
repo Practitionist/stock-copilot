@@ -63,10 +63,21 @@ A few Indian companies also trade in the US and file a yearly report there (form
 - **Yearly only.** There are no quarterly figures in this source.
 - **Nothing per share, and no share count.** One US unit can stand for several Indian shares (three for HDFC Bank).
 - **One currency per company.** Rupees are used when the report gives them; the dollar translation beside them is ignored. Infosys gives only dollars. So every amount carries its own currency (`MetricPoint.currency`, `StatementLines.currency`). Always format with that one, never with the share's. The screener compares an amount only with accounts in the same currency, wherever the share trades: a dollar amount finds Infosys, a rupee amount names it as left out. Thesis limits on amounts are in the currency the company reports in.
-- **HDFC Bank:** bad loans are loans 90 days past due, the amount behind the report's own 1.3 percent. Net interest margin, net bad loans and capital adequacy stay empty, because their inputs are not in the structured data. HDFC Ltd merged in on 1 July 2023, and the page warns about comparing across it.
+- **HDFC Bank:** its lender ratios, ROA and ROE come from its Indian annual reports instead (below). The amounts are from the US report. HDFC Ltd merged in on 1 July 2023, and the page warns about comparing across it.
 - **A licensed Indian vendor comes first in the router.** Before switching one on, retire these rows, or the two sources would sit side by side.
 
 **Why March 2026 is missing.** All four companies filed their March 2026 reports between May and July 2026, and the SEC marks them as having structured data. But on 24 December 2026 `companyfacts` held at most one fact from each (the share count on the cover). TSMC and Toyota, which filed in April and June 2026, had the same gap. SAP, which filed in February 2026, did not. So the gap is on the SEC's side, and we do not know its cause. The company page names the missing year. The next ingest picks the figures up if the SEC adds them. The other route is to read the XBRL file attached to each report on `www.sec.gov`. That needs a declared `SEC_USER_AGENT` and is not built.
+
+### Private sector banks, from their own annual reports
+`providers/bank-reports/figures.json` holds ratios that seven banks print: gross and net NPA, net interest margin, provision coverage, capital adequacy, CASA, ROA and ROE, mostly for the years to March 2021 to March 2026. `loadBankReports()` loads it in every seed and marks the 20 listed private sector banks of the RBI's list (`PRIVATE_SECTOR_BANKS` in `small-list.ts`), which is the peer list the copilot uses.
+
+- **One basis.** Indian rules, the bank alone. NPA ratios are the ones in the notes to the accounts, over advances. The net interest margin is the one in the notes, over average interest-earning assets, because banks quote headline margins on different bases (HDFC Bank's 3.34% is over all assets). The headline is kept in `also` and said beside the figure.
+- **One series, one source.** `recomputeMetrics` drops everything it worked out for a measure that the bank states. HDFC Bank's gross NPA is therefore 1.33% for March 2025, not the 1.31% that follows from its US report.
+- **Marked as stated:** `formulaVersion` is `stated@1` and `MetricPoint.stated` holds the printed label and how it is measured. The newer report wins where two give a year.
+- **Checked twice** when it was made, 25 December 2026: every figure was found in the text of the page and compared with a picture of it, and years found in two reports agreed. To add a year, do the same.
+- **ICICI Bank** forbids automated reading of PDF files on its site (`robots.txt`), so its figures come from the results announcements it publishes as web pages. They do not say how each ratio is measured.
+- **Page numbers** are those of the PDF file, so that the link opens the right page.
+- Missing on purpose: banks whose sites refuse automated visits (Federal, Karnataka, Karur Vysya, South Indian, YES) and any figure we could not confirm.
 
 ### Recorded data
 `npm run db:seed -- --recorded` loads twelve companies from `tests/fixtures/sec` without a network: the four above, Apple, Microsoft, NVIDIA, Alphabet, Amazon, Costco, Coca-Cola and JPMorgan Chase. The figures are real but frozen. It takes about 10 seconds, can be repeated, and refuses to write to a production database.
@@ -85,7 +96,7 @@ A few Indian companies also trade in the US and file a yearly report there (form
 
 ## The company list
 
-`src/server/market/small-list.ts` holds 42 companies typed by hand: the twelve with recorded figures and thirty large Indian names. That is enough to run and test the app.
+`src/server/market/small-list.ts` holds 58 companies typed by hand: the twelve with recorded figures, thirty large Indian names and the other listed private sector banks. That is enough to run and test the app.
 
 A full list is private. Set `INSTRUMENT_LIST_SOURCE` to a file path or an https address, and `npm run db:seed` and the weekly `refreshInstruments` job add its rows to ours. If the list is set but cannot be read, the job fails instead of loading less. On Vercel use an address, because a file outside the repository is not deployed.
 

@@ -61,14 +61,18 @@ describe('ask', () => {
     assert.deepEqual([...which.answer.followUps].sort(), ['Zedgroup Motors ka profit kitna hai?', 'Zedgroup Steel ka profit kitna hai?']);
     for (const typed of ['Ｚｅｄｇｒｏｕｐ ka profit kitna hai?', 'Zed\u200Bgroup ka profit kitna hai?']) assert.deepEqual([...answerOf((await ask(p.id, question({ question: typed, instrumentIds: [] }), { deps: real })).message).answer.followUps].sort(), ['Zedgroup Motors ka profit kitna hai?', 'Zedgroup Steel ka profit kitna hai?'], typed);
     // After a talk about another company, a question about this one alone is still answered plainly. One that points back is not.
-    const talk = await ask(p.id, question(), { deps: withModel(getRoce, goodAnswer) });
-    const next = (text: string, runtime?: ReturnType<typeof mockRuntime>) => ask(p.id, question({ question: text, instrumentIds: [], conversationId: talk.conversationId }), { deps: { ...real, ...(runtime ? { runtime: runtime.runtime } : {}) } });
+    const talk = await ask(p.id, question({ question: 'Why did ROCE fall? No charts please.' }), { deps: withModel(getRoce, goodAnswer) }), drawn = await ask(p.id, question(), { deps: withModel(getRoce, goodAnswer) });
+    const next = (text: string, runtime?: ReturnType<typeof mockRuntime>, { conversationId } = talk) => ask(p.id, question({ question: text, instrumentIds: [], conversationId }), { deps: { ...real, ...(runtime ? { runtime: runtime.runtime } : {}) } });
     for (const text of ['What was the profit of Zedgroup Motors?', 'Zedgroup Motors ka profit kitna hai?']) assert.match(answerOf((await next(text)).message).answer.gaps[0], /did not ask the AI/, text);
     for (const text of ['Compare it with Zedgroup Motors', 'How do they differ from Zedgroup Motors?', 'Zedgroup Motors se compare karo', 'uska ROCE Zedgroup Motors se zyada hai kya?', 'And Zedgroup Motors against that company?']) {
       const mock = mockRuntime([getRoce, goodAnswer] as never), m = answerOf((await next(text, mock)).message);
       assert.ok(mock.primary.calls() > 0, text);
       assert.deepEqual(m.uncovered?.map((u) => u.id), ['NSE:ZEDONE'], 'and it still says whose accounts are missing');
     }
+    // With a board of another company it is the same. An order about the board still goes to the model.
+    assert.ok(answerOf(drawn.message).board);
+    assert.match(answerOf((await next('What was the profit of Zedgroup Motors?', undefined, drawn)).message).answer.gaps[0], /did not ask the AI/);
+    for (const text of ['Zedgroup Motors ko isme daal do', 'Zedgroup Motors on the board']) { const mock = mockRuntime([getRoce, goodAnswer] as never); await next(text, mock, drawn); assert.ok(mock.primary.calls() > 0, text); }
     const tip = answerOf((await ask(p.id, question({ question: 'Zedgroup kharid lu kya?', instrumentIds: [] }), { deps: real })).message);
     assert.deepEqual([tip.answer.gaps[0], tip.answer.followUps], ['We don’t tell you whether to buy, sell or hold.', []]);
     // A full report is not planned either, and nobody's allowance is touched.

@@ -49,7 +49,7 @@ const TERMS: [string, string[]][] = [
   // Forensic
   ['beneish(?:\\s+m[- ]?score)?|m[- ]score', ['beneish_m']], ['piotroski(?:\\s+f[- ]?score)?|f[- ]score', ['piotroski_f']], ['altman(?:\\s+z\\S?(?:[- ]?score)?)?|z[- ]score', ['altman_z']], ['accruals?(?:\\s+ratio)?', ['accruals_ratio']],
   // Lenders
-  ['gross\\s+(?:npas?|bad\\s+loans?|non[- ]performing\\s+(?:assets?|loans?))(?:\\s+ratio)?|gnpas?', ['gross_npa']], ['net\\s+(?:npas?|bad\\s+loans?|non[- ]performing\\s+(?:assets?|loans?))(?:\\s+ratio)?|nnpas?', ['net_npa']], ['npas?|bad\\s+loans?|non[- ]performing\\s+(?:assets?|loans?)', ['gross_npa', 'net_npa', 'provision_coverage']],
+  ['gross\\s+(?:npas?|bad\\s+loans?|non[- ]?performing\\s+(?:assets?|loans?|advances?))(?:\\s+ratio)?|gnpas?', ['gross_npa']], ['net\\s+(?:npas?|bad\\s+loans?|non[- ]?performing\\s+(?:assets?|loans?|advances?))(?:\\s+ratio)?|nnpas?', ['net_npa']], ['npas?|bad\\s+loans?|non[- ]?performing\\s+(?:assets?|loans?|advances?)', ['gross_npa', 'net_npa', 'provision_coverage']],
   ['provision\\s+cover(?:age)?(?:\\s+ratio)?|pcr', ['provision_coverage']], ['capital\\s+adequacy(?:\\s+ratio)?|crar', ['capital_adequacy']], ['casa(?:\\s+ratio)?|low[- ]cost\\s+(?:deposits?|accounts?)', ['casa']], ['cost\\s+of\\s+(?:funds?|deposits)', ['cost_of_funds']], ['credit\\s+costs?', ['credit_cost']],
   // Ownership
   ['promoters?[’\']?s?\\s+(?:holdings?|stakes?|ownership|shareholding)|promoters?\\s+(?:hold|own|held|owned)', ['promoter_holding']], ['(?:promoters?[’\']?s?\\s+)?(?:share\\s+)?pledg(?:e[ds]?|ing)', ['promoter_pledge']],

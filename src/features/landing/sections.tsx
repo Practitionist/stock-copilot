@@ -107,7 +107,7 @@ export function Coverage({ covered }: { covered: readonly Covered[] }) {
         <Names title={`United States (${us.length})`} companies={us} />
         <div><h3 className="text-lg">Your own reports</h3><p className="mt-1.5 text-ink-soft">Add the annual report of any other Indian company. Its figures are for your eyes only.</p></div>
       </div>
-      <p className="mt-4 text-sm text-ink-soft">The Indian figures come from the yearly reports these companies also file in the US, so they can differ a little from their Indian accounts.</p>
+      <p className="mt-4 text-sm text-ink-soft">The Indian figures come from the yearly reports these companies also file in the US, so they can differ a little from their Indian accounts. For seven private sector banks, HDFC Bank among them, we also hold bad loans, margins and other ratios from the banks’ own reports.</p>
     </Section>
   );
 }

@@ -1,6 +1,11 @@
 import type { InstrumentRef } from '../../../contracts/index.ts';
 import { METRIC_BY_KEY, METRICS } from '../../../contracts/metrics.ts';
 
+/** Loans that are not being paid back, in full. "Gross" and "net" before it make it one measure or the other. */
+export const NOT_PAID = '(?:npas?|(?:bad|kharab|doob(?:t[aei]|e|a)(?:\\s+hu[aei])?|phans[ei](?:\\s+hu[aei])?)\\s+(?:loans?|debts?|karz[ae]?)|stressed\\s+(?:assets?|loans?|advances?)|non[\\s-]*performing\\s+(?:assets?|loans?|advances?|exposures?))';
+/** "Net and gross NPAs" names both. */
+const NET = 'net(?:\\s*(?:,|/|&|and|aur|or|vs\\.?)\\s*(?:the\\s+)?gross)?\\s+';
+
 /** Words people use for each metric. Shared with the screener parser. */
 export const METRIC_WORDS: Record<string, RegExp> = {
   revenue: /\b(?:revenue|sales|turnover|top\s?line)\b/i, net_income: /\b(?:net\s+(?:profit|income)|profits?|earnings|bottom\s?line|pat|munafa)\b/i,
@@ -12,7 +17,7 @@ export const METRIC_WORDS: Record<string, RegExp> = {
   debt_to_equity: /\bdebts?\b|\bborrow\w*\b|\bleverage\b|\bkarz[ae]?\b/i, interest_cover: /\binterest\s+cover\w*\b/i, current_ratio: /\bcurrent\s+ratio\b|\bliquidity\b/i,
   market_cap: /\bmarket\s?(?:cap\w*|value)\b/i, pe: /\bp\s?\/?\s?e\b|\bvaluation\b|\bexpensive\b|\bvalued\b/i, pb: /\bp\s?\/?\s?b\b|\bprice\s+to\s+book\b/i, implied_fcf_growth: /\b(?:priced\s+in|in\s+the\s+price|reverse\s+dcf)\b/i,
   beneish_m: /\bbeneish\b|\bmanipulat\w*\b|\baccounting\b|\bfraud\b|\bforensic\b/i, piotroski_f: /\bpiotroski\b|\bf-?score\b/i, altman_z: /\baltman\b|\bbankrupt\w*\b|\bdistress\b/i,
-  nim: /\bnims?\b|\bnet\s+interest\s+margins?\b/i, gross_npa: /\b(?:gross\s+)?npas?\b|\bbad\s+(?:loans?|debts?)\b|\basset\s+quality\b/i, net_npa: /\bnet\s+npas?\b/i, provision_coverage: /\bprovision\w*\b|\bpcr\b/i,
+  nim: /\bnims?\b|\b(?:interest|byaa?j)\s+margins?\b/i, gross_npa: new RegExp(`\\bgnpas?\\b|(?<!\\bnet\\s+)\\b${NOT_PAID}\\b|\\basset\\s+quality\\b|\\bgross\\s*(?:,|/|&|and|aur|or|vs\\.?)\\s*(?:the\\s+)?net\\s+${NOT_PAID}\\b`, 'i'), net_npa: new RegExp(`\\bnnpas?\\b|\\b${NET}${NOT_PAID}\\b`, 'i'), provision_coverage: /\bprovision\w*\b|\bpcr\b/i,
   capital_adequacy: /\bcapital\s+adequacy\b|\bcar\b|\bcrar\b/i, casa: /\bcasa\b/i, cost_of_funds: /\bcost\s+of\s+funds\b/i, credit_cost: /\bcredit\s+costs?\b/i,
   promoter_holding: /\bpromoters?\b/i, promoter_pledge: /\bpledg\w*\b/i,
 };
@@ -54,6 +59,9 @@ export function topicMetrics(question: string, entityType: InstrumentRef['entity
   const keys = [...new Set([...asked, ...specific.flatMap((k) => RELATED[k] ?? [])])].filter((k) => applies(k, entityType)).slice(0, 8);
   return { asked: specific.filter((k) => applies(k, entityType)), keys };
 }
+
+/** In the order they were asked for. */
+export const inAskedOrder = (question: string, keys: readonly string[]): string[] => { const at = (k: string) => { const i = question.search(METRIC_WORDS[k] ?? /$/); return i < 0 ? Infinity : i; }; return keys.map((k) => ({ k, i: at(k) })).sort((a, b) => a.i - b.i).map((x) => x.k); };
 
 const list = (words: string) => new Set(words.split(' '));
 /** Never part of a company name in a question. */

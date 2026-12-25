@@ -50,7 +50,7 @@ function findBlock(words: string, board: Board): BoardBlock | null | undefined {
 }
 
 /** Words a measure is made of. Any other word, such as a company's name, makes it more than a plain order. */
-const MEASURE_WORDS = new Set([...METRICS.flatMap((d) => d.label.toLowerCase().split(/[^a-z]+/)), ...'a an of the its their margins returns return on capital assets debts borrowing borrowings leverage sales turnover profits earnings income flow flows npa npas loan ratios growth rate e b pat'.split(' ')]);
+const MEASURE_WORDS = new Set([...METRICS.flatMap((d) => d.label.toLowerCase().split(/[^a-z]+/)), ...'a an of the its their margins returns return on capital assets debts borrowing borrowings leverage sales turnover profits earnings income flow flows npa npas gnpa gnpas nnpa nnpas non performing nonperforming stressed loan advances ratios growth rate e b pat'.split(' ')]);
 const KINDS_OF_COMPANY = ['GENERAL', 'BANK'] as const;
 /** Measures a short phrase names, with nothing else in it. */
 function metricsNamed(phrase: string): string[] {

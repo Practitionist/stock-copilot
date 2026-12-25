@@ -296,3 +296,26 @@ for (const scheme of ['light', 'dark'] as const) {
     await context.close();
   });
 }
+
+test('compares a bank with all private sector bank peers: in order, over the years and in one table', async ({ page }) => {
+  await newBoard(page, 'Can you compare the gross NPA and the net NPA, and also the net interest margins. Compare HDFC Bank with all the other private sector bank peers.');
+  await expect(page.getByText(/We do not have figures yet for Federal Bank/).first()).toBeVisible();
+  await look(page, 'Board');
+  await expect(page.getByRole('heading', { level: 2, name: 'HDFC Bank and 6 other banks: gross NPA, net NPA and NIM' })).toBeVisible();
+  const npa = block(page, 'Gross NPA (bad loans): latest year');
+  // Lowest first, each with its figure, and the bank that was asked about is said to be the one.
+  await expect(npa.getByRole('listitem')).toHaveCount(7);
+  await expect(npa.getByRole('listitem').first()).toHaveText(/^HDFC Bank \(the one you asked about\)1\.15%$/);
+  await expect(npa.getByRole('listitem').last()).toHaveText(/^IndusInd Bank3\.43%$/);
+  await expect(npa).toContainText('Lower is better');
+  await expect(block(page, 'Net interest margin (NIM): latest year')).toContainText('Higher is better');
+  const trend = block(page, 'Gross NPA (bad loans): over the years').getByRole('slider');
+  await trend.focus();
+  await page.keyboard.press('Home');
+  await expect(trend).toHaveAttribute('aria-valuetext', /2021: HDFC Bank 1\.32%.*ICICI Bank Not available/);
+  const table = block(page, 'All 7 side by side').getByRole('table');
+  await expect(table.getByRole('row', { name: /^HDFC Bank/ })).toContainText('3.50%');
+  await expect(block(page, 'Net NPA (after provisions): latest year').getByRole('link', { name: /Annual report 2025-26, Kotak Mahindra Bank, page 48/ })).toHaveAttribute('href', /kotak\.bank\.in.+#page=48$/);
+  await accessible(page, 'many banks');
+  for (const scheme of ['dark', 'light'] as const) { await page.emulateMedia({ colorScheme: scheme }); await still(page); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0); }
+});

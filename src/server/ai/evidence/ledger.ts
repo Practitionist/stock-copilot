@@ -1,4 +1,4 @@
-import type { Citation, FigureRef, InstrumentRef, MetricPoint, Passage, Provenance } from '../../../contracts/index.ts';
+import type { Citation, FigureRef, InstrumentRef, MetricPoint, Passage, Provenance, StatedNote } from '../../../contracts/index.ts';
 import { METRIC_BY_KEY, type MetricUnit } from '../../../contracts/metrics.ts';
 import type { EvidenceIndex, EvidencePassage } from '../validation/answer.ts';
 import { quotationsIn } from '../validation/answer.ts';
@@ -14,10 +14,10 @@ const PASSAGE_CHARS = 1600;
 
 export const companyOf = (i: InstrumentRef): NonNullable<Fact['company']> => ({ id: i.id, name: safeLabel(i.name, 60), country: i.country });
 
-export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; basis?: readonly FigureRef[]; about?: Pick<Fact, 'metricKeys' | 'derived' | 'periodType' | 'company'>; /** Why it cannot be compared with earlier years. */ caution?: string | null; /** The yearly figures it is, or was worked out from. */ uses?: readonly LedgerUse[] }
+export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; basis?: readonly FigureRef[]; about?: Pick<Fact, 'metricKeys' | 'derived' | 'periodType' | 'company'>; /** Why it cannot be compared with earlier years. */ caution?: string | null; stated?: StatedNote; /** The yearly figures it is, or was worked out from. */ uses?: readonly LedgerUse[] }
 /** A yearly figure behind a fact, with whose it is. */
 type LedgerUse = Used & { measure: string; company: string }
-interface StoredFact extends Fact { formulaVersion: string | null; provenance: Provenance; reason: string | null; periodEnd: string | null; basis: readonly FigureRef[]; caution: string | null; uses: readonly LedgerUse[] }
+interface StoredFact extends Fact { formulaVersion: string | null; provenance: Provenance; reason: string | null; periodEnd: string | null; basis: readonly FigureRef[]; caution: string | null; uses: readonly LedgerUse[]; /** Set when the company printed the figure itself. */ stated: StatedNote | null }
 interface StoredPassage extends EvidencePassage { passage: Passage; provenance: Provenance }
 
 /**
@@ -28,6 +28,8 @@ export class EvidenceLedger implements EvidenceIndex {
   readonly facts = new Map<string, StoredFact>();
   readonly passages = new Map<string, StoredPassage>();
   readonly names = new Set<string>();
+  /** Changes between two years that our code worked out. */
+  readonly changes = new Set<string>();
   /** Every company the run has seen, so that naming the wrong one can be noticed. */
   readonly companies = new Map<string, NonNullable<Fact['company']>>();
   /** The one company the question is about, when there is exactly one. */
@@ -56,7 +58,7 @@ export class EvidenceLedger implements EvidenceIndex {
     const id = `f${this.facts.size + 1}`;
     const fact: StoredFact = {
       id, label: input.label, value: input.value !== null && Number.isFinite(input.value) ? input.value : null, unit: input.unit, currency: input.currency,
-      source: input.provenance.source, asOf: input.provenance.asOf, formulaVersion: input.formulaVersion, provenance: input.provenance, reason: input.reason ?? null, periodEnd: input.periodEnd ?? null, basis: input.basis ?? [], caution: input.caution ?? null, uses: input.uses ?? [], ...input.about,
+      source: input.provenance.source, asOf: input.provenance.asOf, formulaVersion: input.formulaVersion, provenance: input.provenance, reason: input.reason ?? null, periodEnd: input.periodEnd ?? null, basis: input.basis ?? [], caution: input.caution ?? null, uses: input.uses ?? [], stated: input.stated ?? null, ...input.about,
     };
     this.facts.set(id, fact);
     this.seen.set(`f:${input.dedupe}`, id);
@@ -76,7 +78,7 @@ export class EvidenceLedger implements EvidenceIndex {
       value: point.status === 'OK' && currency !== null ? point.value : null, unit: UNIT[definition.unit], currency: currency ?? undefined,
       about: { metricKeys: [point.key], periodType: point.periodType, company: companyOf(instrument) },
       ...(point.value === null ? {} : { basis: [{ instrumentId: instrument.id, metricKey: point.key, periodType: point.periodType, periodEnd: point.periodEnd.slice(0, 10), value: point.value }] }),
-      periodEnd: point.periodEnd, formulaVersion: point.formulaVersion, caution: point.caution ?? null, uses: used && currency !== null ? [{ ...used, measure: `${instrument.id}|${point.key}|${point.periodType}`, company: company.name }] : [], reason: point.reason ?? (currency === null ? 'The currency of this amount is not known' : point.status === 'OK' ? null : 'Not reported'),
+      periodEnd: point.periodEnd, formulaVersion: point.formulaVersion, caution: point.caution ?? null, uses: used && currency !== null ? [{ ...used, measure: `${instrument.id}|${point.key}|${point.periodType}`, company: company.name }] : [], stated: point.stated, reason: point.reason ?? (currency === null ? 'The currency of this amount is not known' : point.status === 'OK' ? null : 'Not reported'),
       provenance: point.provenance ?? { source: 'computed', sourceUrl: null, asOf: point.periodEnd, licence: 'PUBLIC' },
     });
   }
@@ -142,7 +144,7 @@ export class EvidenceLedger implements EvidenceIndex {
     return {
       facts: [...this.facts.values()].map((f) => ({ id: f.id, label: f.label, value: f.value, unit: f.unit, asOf: f.asOf, source: f.source, formulaVersion: f.formulaVersion, metricKeys: f.metricKeys, derived: f.derived, periodEnd: f.periodEnd, periodType: f.periodType, company: f.company })),
       passages: [...this.passages.values()].map((p) => ({ id: p.id, chunkId: p.passage.chunkId, filingId: p.passage.filing.id, instrumentId: p.passage.instrumentId })),
-      injectionsRemoved: this.injectionsRemoved,
+      injectionsRemoved: this.injectionsRemoved, ...(this.changes.size ? { changes: [...this.changes] } : {}),
     };
   }
 }
@@ -150,6 +152,7 @@ export interface AuditEvidence {
   facts: ({ id: string; label: string; value: number | null; unit: string; asOf: string; source: string; formulaVersion: string | null } & Pick<Fact, 'metricKeys' | 'derived' | 'periodEnd' | 'periodType' | 'company'>)[];
   passages: { id: string; chunkId: string; filingId: string; instrumentId: string | null }[];
   injectionsRemoved: number;
+  /** Pairs of facts whose change our code worked out. */ changes?: string[];
 }
 
 const LICENCES = ['PUBLIC', 'COMMERCIAL', 'UNLICENSED', 'USER', 'TEST'] as const;

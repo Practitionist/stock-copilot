@@ -20,7 +20,7 @@ import type { StatementLineKey, StatementLines } from './services.ts';
  *     can arrive twice after a reconnect, so ignore a version already loaded.
  */
 export const BOARD_LIMITS = {
-  companies: 5, blocks: 16, title: 80, tiles: 10, chartMetrics: 4, chartSeries: 6, compareMetrics: 12, passages: 4, noteChars: 1200, noteCitations: 12,
+  companies: 10, blocks: 16, title: 80, tiles: 10, chartMetrics: 4, /** Of several measures. One measure may have a line for every company. */ chartSeries: 6, compareMetrics: 12, passages: 4, noteChars: 1200, noteCitations: 12,
   minPeriods: 2, maxYears: 20, maxQuarters: 20, operations: 20, screenRows: 25,
   /** Boards one person can keep, on any plan. */
   perPerson: 200,
@@ -43,12 +43,18 @@ export const headingField = { /** Replaces the heading we would write. */ title:
 const several = { ...headingField, companyIds: z.array(companyId).min(1).max(L.companies).optional() };
 const single = { ...headingField, companyId };
 
+/** The year a financial year ends in. */
+const chartYear = z.number().int().min(1990).max(2100);
 /** Blocks that are a request and nothing else, so anyone may send them as they are. */
 export const requestBlocks = [
   /** Latest full-year figure of each measure for each company, with its history for a small line. */
   z.strictObject({ type: z.literal('tiles'), ...several, metricKeys: metricKeys(L.tiles) }),
-  /** One line or set of bars for each measure and company. `combo` is one company and two measures: bars, then a line. */
-  z.strictObject({ type: z.literal('chart'), ...several, kind: z.enum(['line', 'bars', 'combo']), metricKeys: metricKeys(L.chartMetrics) }),
+  /**
+   * One line or set of bars for each measure and company. `combo` is one company and two measures: bars, then a line.
+   * `rank` is one measure in the newest full year all of them have, the companies in order. With `since` it is how far each
+   * moved from that year to the newest one, or to `until`. `focus` is the company it is about.
+   */
+  z.strictObject({ type: z.literal('chart'), ...several, kind: z.enum(['line', 'bars', 'combo', 'rank']), metricKeys: metricKeys(L.chartMetrics), focus: companyId.optional(), since: chartYear.optional(), until: chartYear.optional() }),
   /** A table. `latest` puts companies side by side with bars; `span` shows every period of the board. */
   z.strictObject({ type: z.literal('compare'), ...several, over: z.enum(['latest', 'span']), metricKeys: metricKeys(L.compareMetrics) }),
   z.strictObject({ type: z.literal('statements'), ...single, statement: z.enum(['income', 'balance', 'cash']) }),
@@ -129,8 +135,9 @@ export interface BoardSeries {
   /** The real last day of the period behind each value. Companies whose years end in different months share a column. */
   ends: (string | null)[];
   source: Provenance | null;
+  /** Percentage points from the first value to the last, on a `rank` chart of changes. */ change?: number;
 }
-export interface ChartData { kind: 'line' | 'bars' | 'combo'; unit: MetricUnit; /** Unit of the line in a combo. */ lineUnit: MetricUnit | null; currency: 'INR' | 'USD' | null; periods: BoardPeriod[]; series: BoardSeries[] }
+export interface ChartData { kind: 'line' | 'bars' | 'combo' | 'rank'; /** The company it is about, when that company is on it. */ focus: string | null; /** Of the measure of a `rank` chart, whose series come best first. */ higherIsBetter: boolean | null; unit: MetricUnit; /** Unit of the line in a combo. */ lineUnit: MetricUnit | null; currency: 'INR' | 'USD' | null; periods: BoardPeriod[]; series: BoardSeries[] }
 export interface TilesData { tiles: { companyId: string; /** Label, unit, latest full year and history, newest first. */ series: MetricSeries; reason: string | null }[] }
 export interface CompareCell { companyId: string; point: MetricPoint | null; reason: string | null; /** Bar length, 0 to 100, against the largest in the row. Null when the row cannot share one scale. */ share: number | null }
 export type CompareData =
