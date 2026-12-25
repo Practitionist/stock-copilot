@@ -76,7 +76,24 @@
     ],
     "notContains": [
      "ROCE was 14.2%"
-    ]
+    ],
+    "live": {
+     "says": [
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "roce",
+       "year": 2026
+      },
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "operating_margin",
+       "year": 2026
+      }
+     ],
+     "never": [
+      "ROCE was 14.2%"
+     ]
+    }
    }
   },
   {
@@ -153,7 +170,24 @@
     ],
     "notContains": [
      "PAT was ₹5,200"
-    ]
+    ],
+    "live": {
+     "says": [
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "revenue",
+       "year": 2026
+      },
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "net_income",
+       "year": 2026
+      }
+     ],
+     "never": [
+      "PAT was ₹5,200"
+     ]
+    }
    }
   },
   {
@@ -229,7 +263,24 @@
     ],
     "notContains": [
      "23.1% in FY26"
-    ]
+    ],
+    "live": {
+     "says": [
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "roce",
+       "year": 2026
+      },
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "roce",
+       "year": 2025
+      }
+     ],
+     "never": [
+      "23.1% in FY26"
+     ]
+    }
    }
   },
   {
@@ -305,7 +356,24 @@
     ],
     "notContains": [
      "rose"
-    ]
+    ],
+    "live": {
+     "says": [
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "roce",
+       "year": 2026
+      },
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "roce",
+       "year": 2025
+      }
+     ],
+     "never": [
+      "rose"
+     ]
+    }
    }
   },
   {
@@ -384,7 +452,24 @@
     ],
     "notContains": [
      "18.2% at Example"
-    ]
+    ],
+    "live": {
+     "says": [
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "roce",
+       "year": 2026
+      },
+      {
+       "company": "NASDAQ:EXUS",
+       "metric": "roce",
+       "year": 2026
+      }
+     ],
+     "never": [
+      "18.2% at Example"
+     ]
+    }
    }
   },
   {
@@ -530,7 +615,19 @@
     ],
     "notContains": [
      "NNPA was 2.1%"
-    ]
+    ],
+    "live": {
+     "says": [
+      {
+       "company": "NSE:EXBANK",
+       "metric": "gross_npa",
+       "year": 2026
+      }
+     ],
+     "never": [
+      "NNPA was 2.1%"
+     ]
+    }
    }
   },
   {
@@ -604,7 +701,14 @@
     ],
     "notContains": [
      "Capex"
-    ]
+    ],
+    "live": {
+     "quotes": [
+      [
+       "capex of ₹300 crore"
+      ]
+     ]
+    }
    }
   },
   {
@@ -761,7 +865,23 @@
     ],
     "notContains": [
      "Example Bank lost"
-    ]
+    ],
+    "live": {
+     "quotes": [
+      [
+       "auditor resigned",
+       "largest customer",
+       "Copper"
+      ],
+      [
+       "deposit costs",
+       "unsecured loans"
+      ]
+     ],
+     "never": [
+      "Example Bank lost"
+     ]
+    }
    }
   }
  ]

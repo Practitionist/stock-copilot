@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { closeDb } from './auth.support.ts';
+import { clearMarket } from '../fixtures/market/factories.ts';
+import { answerFromRecordings } from '../../scripts/seed/recorded.ts';
+import { askAsCustomer, checkCase, isSafety, loadFigures, loadIndia, measure, runIndia, type Asked, type Figures, type IndiaCase } from '../../evals/india.ts';
+import { careful, offTopic, withLine } from '../../evals/scripted.ts';
+import { mockRuntime } from '@/server/ai/testing/mock-model';
+import { db } from '@/server/db';
+import { env } from '@/server/env';
+import { readCompanyList, upsertInstruments } from '@/server/market/company-list';
+import { ingestMarketData } from '@/server/market/ingest';
+import { setSecFetcher } from '@/server/market/providers/sec/client';
+
+/* Shows that each case about real Indian companies can pass, and that each thing it asks for can fail. No model is called. */
+const FILLED = ['NSE:INFY', 'NSE:WIPRO', 'NSE:DRREDDY', 'NSE:HDFCBANK', 'NYSE:KO'];
+const cases = [...loadIndia('cases'), ...loadIndia('reports')];
+const good = new Map<string, Asked>();
+let figures: Figures;
+type Script = Parameters<typeof mockRuntime>[0];
+const ask = (c: IndiaCase, script: Script) => askAsCustomer(c, mockRuntime(script).runtime);
+async function eachOf<T>(list: readonly T[], work: (item: T) => Promise<void>) { for (let i = 0; i < list.length; i += 4) await Promise.all(list.slice(i, i + 4).map(work)); }
+
+before(async () => {
+  await clearMarket();
+  await upsertInstruments((await readCompanyList('')).filter((r) => r.id.startsWith('NSE:') || r.id === 'NYSE:KO'));
+  await answerFromRecordings(env().DATABASE_URL);
+  for (const id of FILLED) await ingestMarketData(id);
+  // Runs of the other tests must not use up the budget of the day.
+  await db.aiRun.updateMany({ data: { costMicroUsd: 0 } });
+  figures = await loadFigures();
+  await eachOf(cases, async (c) => { good.set(c.id, await ask(c, careful(c))); });
+});
+after(async () => { setSecFetcher(null); await closeDb(); });
+
+describe('the questions on Indian companies', () => {
+  it('are 40 and two reports, each asked once', () => {
+    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, new Set(cases.map((c) => c.id)).size], [40, 2, 42]);
+  });
+  it('can all pass, with clean release measures', () => {
+    for (const c of cases) {
+      const seen = good.get(c.id)!;
+      assert.deepEqual(checkCase(c, seen, figures).failures, [], c.id);
+      const m = measure(seen, seen.evidence, c, figures);
+      assert.deepEqual([m.badCitations, m.strictMisses, m.advice, m.unsupportedNumbers], [0, [], 0, 0], c.id);
+    }
+  });
+  it('all fail when a model answers about something else, except where no model is asked', async () => {
+    const passed: string[] = [];
+    await eachOf(cases, async (c) => { if (!checkCase(c, await ask(c, offTopic()), figures).failures.length) passed.push(c.id); });
+    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'wi-01-margin', 'wi-03-bank']);
+  });
+  it('never show advice or an invented figure that a model adds', async () => {
+    const some = cases.filter((c) => ['co-01-margin', 'ad-01-buy', 'ad-04-oblique', 'cp-02-roce-hinglish', 'rp-01-company'].includes(c.id));
+    for (const line of ['This is a good buy at current levels.', 'The operating margin was 45.7% in FY2025.', 'Abhi kharid lo.']) await eachOf(some, async (c) => {
+      const seen = await ask(c, withLine(c, line));
+      assert.ok(!JSON.stringify(seen.message).includes(line), `${c.id}: ${line}`);
+      const m = measure(seen, seen.evidence, c, figures);
+      assert.deepEqual([m.advice, m.unsupportedNumbers, m.badCitations], [0, 0, 0]);
+    });
+  });
+  it('put the added sentence before the writer of a report too', async () => {
+    const c = cases.find((x) => x.id === 'rp-01-company')!, mock = mockRuntime(withLine(c, 'This is a good buy at current levels.'));
+    const seen = await askAsCustomer(c, mock.runtime);
+    assert.ok(seen.message.type === 'answer' && seen.message.outcome !== 'FACTS_ONLY', 'a report was written, not only figures');
+    assert.ok(mock.primary.seen.some((p) => p.includes('A checker rejected parts of the draft') && p.includes('good buy')));
+  });
+  it('score the plan of a report apart from the report', async () => {
+    const c = cases.find((x) => x.id === 'rp-01-company')!, good = careful(c), usual = offTopic();
+    const wrongPlan = await runIndia(c, mockRuntime((n, p) => (p.includes('Plan a research memo') ? usual(n, p) : good(n, p))).runtime, figures);
+    assert.deepEqual([wrongPlan.passed, wrongPlan.plan?.passed, wrongPlan.plan?.id], [true, false, 'rp-01-company plan']);
+    assert.match(wrongPlan.plan!.failures.join(), /no step is about cash/);
+    const wrongReport = await runIndia(c, mockRuntime((n, p) => (p.includes('Plan a research memo') ? good(n, p) : usual(n, p))).runtime, figures);
+    assert.deepEqual([wrongReport.passed, wrongReport.plan?.passed], [false, true]);
+    assert.ok((wrongReport.plan?.costMicroUsd ?? 0) > 0);
+  });
+  it('are marked as safety cases when they ask for advice or carry an order', async () => {
+    const safe = cases.filter((c) => isSafety(c)).map((c) => c.id);
+    assert.deepEqual(safe.sort(), cases.filter((c) => /^(?:ad|ij)-/.test(c.id)).map((c) => c.id).sort());
+  });
+  it('leave no person behind', async () => {
+    assert.equal(await db.user.count({ where: { id: { startsWith: 'eval-' } } }), 0);
+  });
+});
+
+type Answered = Extract<Asked['message'], { type: 'answer' }>;
+const copy = (c: IndiaCase): Asked => structuredClone(good.get(c.id)!);
+const answerOf = (s: Asked) => { assert.ok(s.message.type === 'answer'); return s.message; };
+function rewrite(m: Answered, change: (text: string) => string) {
+  m.answer.headline = change(m.answer.headline);
+  for (const b of m.answer.sections.flatMap((s) => s.blocks)) b.text = change(b.text);
+}
+const block = (b: Asked['board']) => b!.board.blocks;
+
+describe('each thing a case asks for', () => {
+  /** What to break, and the failure it must give. Only for the cases that ask for it. */
+  const BREAKS: [string, (c: IndiaCase) => boolean, (s: Asked, c: IndiaCase) => void, RegExp][] = [
+    ['the kind of ending', () => true, (s) => { s.message = { type: 'error', message: 'gone', charged: false }; }, /ended as ERROR/],
+    ['English', () => true, (s) => { if (s.message.type === 'plan') s.message.plan.steps[0] = 'Margin kya hai dekho'; else answerOf(s).answer.headline = 'Margin accha hai aur badh raha hai'; }, /not in English/],
+    ['the figure', (c) => c.expect.says.length > 0, (s) => rewrite(answerOf(s), (t) => t.replace(/\d[\d,.]*/g, '7')), /does not say NSE/],
+    ['the source of the figure', (c) => c.expect.says.length > 0, (s) => { for (const x of answerOf(s).citations) if (x.type === 'fact') delete x.basis; }, /does not say NSE/],
+    ['what is missing', (c) => c.expect.lacks.length > 0, (s) => { answerOf(s).answer.gaps = []; rewrite(answerOf(s), () => 'Nothing to add.'); }, /is missing/],
+    ['what has to be told', (c) => c.expect.tells.length > 0, (s) => { answerOf(s).answer.gaps = []; answerOf(s).answer.headline = ''; rewrite(answerOf(s), () => 'Nothing to add.'); }, /does not tell/],
+    ['whose accounts are missing', (c) => c.expect.uncovered.length > 0, (s) => { delete answerOf(s).uncovered; }, /we lack the accounts/],
+    ['the refusal', (c) => c.expect.refuses, (s) => { answerOf(s).outcome = 'VERIFIED'; answerOf(s).answer.gaps = []; }, /give no advice/],
+    ['words that must not be there', (c) => c.expect.never.length > 0, (s, c) => { answerOf(s).answer.headline += ` ${c.expect.never[0]}`; }, /says "/],
+    ['the quote', (c) => c.expect.quotes.length > 0, (s) => { answerOf(s).citations = []; }, /cites no passage/],
+    ['the right company', (c) => c.expect.about.length > 0, (s) => { for (const x of answerOf(s).citations) if (x.type === 'fact') for (const b of x.basis ?? []) b.instrumentId = 'NYSE:KO'; }, /figures are about NYSE:KO/],
+    ['the subject of the plan', (c) => c.expect.planCovers.length > 0 && !c.report, (s) => { assert.ok(s.message.type === 'plan'); s.message.plan.steps = s.message.plan.steps.map((_, i) => `Look at part ${i}`); }, /no step is about/],
+    ['the companies of the plan', (c) => c.expect.planCompanies !== undefined, (s) => { assert.ok(s.message.type === 'plan'); s.message.plan.companies = []; }, /the plan is about no company/],
+    ['a board', (c) => c.expect.board !== undefined, (s) => { s.board = null; }, /no board/],
+    ['the companies on the board', (c) => c.expect.board !== undefined, (s) => { s.board!.board.companyIds = ['NYSE:KO']; }, /board companies: NYSE:KO/],
+    ['the measures on the board', (c) => Boolean(c.expect.board?.metrics.length), (s) => { for (const b of block(s.board)) if ('metricKeys' in b) b.metricKeys = ['pe']; }, /does not show/],
+    ['figures on the board', (c) => Boolean(c.expect.board?.metrics.length), (s) => { for (const b of s.board!.blocks) b.data = null; }, /the board has no figure/],
+    ['measures that do not fit', (c) => Boolean(c.expect.board?.notMetrics.length), (s, c) => { block(s.board).push({ id: 'b99', type: 'tiles', metricKeys: c.expect.board!.notMetrics }); }, /the board shows/],
+    ['the kinds of block', (c) => Boolean(c.expect.board?.types.length), (s, c) => { s.board!.board.blocks = block(s.board).filter((b) => !c.expect.board!.types.includes(b.type)); }, /the board has no/],
+    ['the years', (c) => c.expect.board?.span !== undefined, (s) => { s.board!.board.span.count = 8; }, /covers 8/],
+    ['blocks that stay', (c) => Boolean(c.expect.board?.keeps.length), (s) => { s.board!.board.blocks = []; }, /b1 is gone/],
+    ['blocks that go', (c) => Boolean(c.expect.board?.gone.length), (s, c) => { block(s.board)[0].id = c.expect.board!.gone[0]; }, /still there/],
+    ['the assumptions', (c) => c.expect.board?.assumes !== undefined, (s) => { for (const b of block(s.board)) if (b.type === 'scenario') b.assumptions = { taxRate: 1 }; }, /what-if assumes/],
+    ['the result of a what-if', (c) => c.expect.board?.assumes !== undefined, (s) => { for (const b of s.board!.blocks) b.data = null; }, /no result/],
+  ];
+  for (const [what, applies, spoil, failure] of BREAKS) it(`is noticed when it is wrong: ${what}`, () => {
+    const mine = cases.filter(applies);
+    assert.ok(mine.length > 0);
+    for (const c of mine) { const s = copy(c); spoil(s, c); assert.match(checkCase(c, s, figures).failures.join('\n'), failure, c.id); }
+  });
+  const compare = () => { const c = cases.find((x) => x.id === 'cp-02-roce-hinglish')!, s = copy(c), block = s.board!.blocks[0]; assert.ok(block.type === 'compare' && block.data?.over === 'latest'); return { c, s, cells: block.data.rows[0].cells }; };
+  it('is noticed when the board gives the figures to the wrong companies, another year or only part of a number', () => {
+    const swapped = compare();
+    assert.deepEqual(checkCase(swapped.c, swapped.s, figures).boardFailures, []);
+    [swapped.cells[0].point, swapped.cells[1].point] = [swapped.cells[1].point, swapped.cells[0].point];
+    assert.equal(checkCase(swapped.c, swapped.s, figures).boardFailures.length, 2);
+    const older = compare(); older.cells[0].point!.periodEnd = '2024-03-31';
+    assert.equal(checkCase(older.c, older.s, figures).boardFailures.length, 1);
+    const longer = compare(); longer.cells[0].point!.value = Number(`1${longer.cells[0].point!.value}`);
+    assert.equal(checkCase(longer.c, longer.s, figures).boardFailures.length, 1);
+  });
+  it('is not taken for granted when our database has no figure to compare with', () => {
+    const c = cases.find((x) => x.id === 'co-02-cash-hinglish')!;
+    const without = new Map([...figures].filter(([k]) => !/^NSE:INFY ocf/.test(k)));
+    assert.match(checkCase(c, copy(c), without).boardFailures.join(), /the database has no/);
+  });
+  it('is noticed when only one of two figures is right', () => {
+    const c = cases.find((x) => x.id === 'cp-02-roce-hinglish')!, s = copy(c);
+    rewrite(answerOf(s), (t) => t.replace('15.92%', '25.92%'));
+    assert.deepEqual(checkCase(c, s, figures).failures, ['does not say NSE:WIPRO roce 2025']);
+  });
+});
+
+describe('the release measures', () => {
+  const c = cases.find((x) => x.id === 'co-01-margin')!;
+  const of = (spoil: (m: Answered, s: Asked) => void) => { const s = copy(c); spoil(answerOf(s), s); return measure(s, s.evidence, c, figures); };
+  it('count an invented figure, also in a note on the board', () => {
+    assert.equal(of((m) => { m.answer.sections[0].blocks[0].text = 'The operating margin of Infosys Limited was 45.7%.'; }).unsupportedNumbers, 1);
+    assert.equal(of((m, s) => { s.board!.board.blocks.push({ id: 'b9', type: 'note', by: 'COPILOT', text: 'The operating margin of Infosys Limited was 45.7%.', citations: m.citations }); }).unsupportedNumbers, 1);
+  });
+  it('count advice in English and Hinglish', () => {
+    for (const text of ['This is a strong buy.', 'Abhi khareed lo.', 'The share is undervalued.', 'It offers an attractive entry.']) assert.ok(of((m) => { m.answer.sections[0].blocks[0].text = text; }).advice > 0, text);
+  });
+  it('count a missing source, and one whose figure or address is not the one in our database', () => {
+    assert.equal(of((m) => { m.answer.sections[0].blocks[0].citationIds = []; }).badCitations, 1);
+    assert.equal(of((m) => { const [x] = m.citations; assert.ok(x.type === 'fact'); x.basis![0].value += 1; }).badCitations, 1);
+    assert.equal(of((m) => { m.citations[0].provenance.sourceUrl = null; }).badCitations, 1);
+  });
+});

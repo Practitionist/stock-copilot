@@ -15,6 +15,6 @@ export const declineMessage = (g: Extract<GateDecision, { action: 'DECLINE' }>):
 export const toMessage = (o: CopilotOutcome, charged: boolean, change: BoardChange | null): Extract<MessageContent, { type: 'answer' }> => ({
   ...(change ? { board: change } : {}),
   type: 'answer', answer: o.answer, citations: o.citations, outcome: o.outcome, charged,
-  modelLabel: o.outcome === 'FACTS_ONLY' ? null : o.modelId, disclosure: o.outcome === 'FACTS_ONLY' ? FACTS_DISCLOSURE : AI_ANSWER_DISCLOSURE,
+  modelLabel: o.outcome === 'FACTS_ONLY' || o.outcome === 'BOARD_EDIT' ? null : o.modelId, disclosure: o.outcome === 'BOARD_EDIT' ? '' : o.outcome === 'FACTS_ONLY' ? FACTS_DISCLOSURE : AI_ANSWER_DISCLOSURE,
 });
 export const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;

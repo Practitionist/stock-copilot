@@ -1,0 +1,4 @@
+[
+  {"id": "rp-01-company", "category": "report", "question": "Write a full report on how well Dr Reddy's turns profit into cash", "depth": "deep", "report": true, "expect": {"says": [{"company": "NSE:DRREDDY", "metric": "ocf_to_net_income", "year": 2025}], "planCovers": ["cash"], "board": {"companies": ["NSE:DRREDDY"], "metrics": ["ocf_to_net_income|ocf|ocf_to_ebitda"]}}},
+  {"id": "rp-02-bank", "category": "report", "question": "HDFC Bank ke bad loans aur deposits par poori report banao", "depth": "deep", "report": true, "expect": {"says": [{"company": "NSE:HDFCBANK", "metric": "gross_npa", "year": 2025}, {"company": "NSE:HDFCBANK", "metric": "casa", "year": 2025}], "planCovers": ["loan"], "board": {"companies": ["NSE:HDFCBANK"], "metrics": ["gross_npa", "casa"], "notMetrics": ["debt_to_equity"]}}}
+]

@@ -8,6 +8,7 @@ import { runCopilot } from '../agents/copilot.ts';
 import { BANK, EXAMPLE, fakeDeps, US } from '../testing/fixtures.ts';
 import { memoryBoard } from '../testing/memory-board.ts';
 import { mockRuntime, type Reply } from '../testing/mock-model.ts';
+import { WHAT_IF_NOTE } from '../policy/notes.ts';
 import { BoardDesk } from './desk.ts';
 
 const getRoce = { name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 2 } };
@@ -18,13 +19,13 @@ const line = (metricKeys: string[]) => add({ type: 'chart', kind: 'line', metric
 const companies = { op: 'setCompanies', companyIds: [EXAMPLE.id] };
 const answer: { json: Answer } = { json: { headline: 'ROCE was 21.4% in the latest year.', headlineCitationIds: ['f1'], sections: [{ title: 'Returns and margins', blocks: [{ text: 'ROCE was 21.4%, against 23.1% a year earlier.', citationIds: ['f1', 'f2'] }] }], gaps: [], followUps: [] } };
 
-async function run(replies: Reply[], options: { memory?: ReturnType<typeof memoryBoard>; adviceCheck?: boolean; depth?: 'quick' | 'deep' } = {}) {
+async function run(replies: Reply[], options: { memory?: ReturnType<typeof memoryBoard>; adviceCheck?: boolean; depth?: 'quick' | 'deep'; question?: string } = {}) {
   const memory = options.memory ?? memoryBoard();
   const events: CopilotEvent[] = [];
   const desk = await BoardDesk.open(memory.port, 'Why did ROCE fall?', (e) => events.push(copilotEventSchema.parse(JSON.parse(JSON.stringify(e)))));
   const mock = mockRuntime(replies);
   const result = await runCopilot({
-    allowEmbedding: false, runId: 'run-1', userId: 'user-1', question: 'Why did ROCE fall?', depth: options.depth ?? 'quick', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, board: desk,
+    allowEmbedding: false, runId: 'run-1', userId: 'user-1', question: options.question ?? 'Why did ROCE fall?', depth: options.depth ?? 'quick', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, board: desk,
     signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined,
   }, fakeDeps({ runtime: mock.runtime, adviceCheck: options.adviceCheck ?? false }));
   return { result, desk, events, memory, seen: mock.primary.seen, board: memory.open()?.board ?? null };
@@ -45,6 +46,36 @@ describe('the copilot and the board', () => {
     const r = await run([{ tools: [getRoce, edit({ op: 'updateBlock', blockId: 'b1', block: { type: 'compare', over: 'span', metricKeys: ['roce'] } })] }, answer], { memory: memoryBoard(start) });
     assert.match(r.seen[0], /b1 chart: line roce/);
     assert.deepEqual(r.board?.blocks.map((b) => [b.id, b.type]), [['b1', 'compare']]);
+  });
+  it('answers a request for the board alone with what the board did, in our words and for free', async () => {
+    const start = { ...newBoard('Example', [EXAMPLE.id]), blocks: [{ id: 'b1', type: 'chart' as const, kind: 'line' as const, metricKeys: ['roce'] }], nextBlock: 2 };
+    const span = { op: 'setSpan', span: { periodType: 'ANNUAL', count: 10 } };
+    for (const words of [{ headline: '', headlineCitationIds: [] }, { headline: 'The board now shows 10 years, and you should buy.', headlineCitationIds: ['f1'] }]) {
+      const r = await run([{ tools: [edit(span)] }, { json: { ...answer.json, ...words, sections: [] } }], { memory: memoryBoard(start) });
+      assert.deepEqual([r.result.outcome, r.result.chargeable, r.result.answer.headline, r.result.answer.sections, r.seen.length], ['BOARD_EDIT', false, 'Set the board to the last 10 years.', [], 2]);
+    }
+    // The board was not changed, so nothing says that it was.
+    const nothing = await run([{ json: { ...answer.json, headline: 'The board now shows 10 years.', headlineCitationIds: [], sections: [] } }], { memory: memoryBoard(start) });
+    assert.equal(nothing.result.outcome, 'FACTS_ONLY');
+    assert.doesNotMatch(JSON.stringify(nothing.result.answer), /board/);
+  });
+  it('says beside a what-if that it is no forecast, whatever the model writes', async () => {
+    const scenario = add({ type: 'scenario', companyId: EXAMPLE.id, assumptions: { operatingMargin: 18 } });
+    const r = await run([{ tools: [getRoce, edit(companies, scenario)] }, { json: { ...answer.json, headline: 'The what-if on the board uses your own assumption and is not a forecast. ROCE was 21.4% in the latest year.' } }], { question: 'What happens to ROCE if margins are 18%?' });
+    assert.equal(r.result.outcome, 'VERIFIED');
+    assert.equal(r.result.answer.headline, 'ROCE was 21.4% in the latest year.');
+    assert.equal(r.result.answer.gaps[0], WHAT_IF_NOTE);
+    assert.equal(r.seen.length, 2, 'no repair was paid for');
+  });
+  it('keeps that note in every fall-back, because the what-if stays on the board', async () => {
+    const scenario = add({ type: 'scenario', companyId: EXAMPLE.id, assumptions: { operatingMargin: 18 } }), first = { tools: [getRoce, edit(companies, scenario)] };
+    const wrong = { json: { ...answer.json, headline: 'ROCE will reach 30%.', sections: [{ title: 'Returns', blocks: [{ text: 'ROCE will reach 30%.', citationIds: ['f1'] }] }] } };
+    const empty = { json: { ...answer.json, headline: '', headlineCitationIds: [], sections: [], asksForAdvice: true } };
+    for (const [replies, adviceCheck, reason] of [[[first, wrong, wrong], false, 'nothing_supported'], [[first, answer, { json: { advice: true } }], true, 'advice_check'], [[first, empty], false, 'nothing_to_support'], [[first, { text: 'no json' }], false, 'ai_no_output']] as const) {
+      const { result } = await run([...replies], { question: 'What happens to ROCE if margins are 18%?', adviceCheck });
+      assert.deepEqual([result.outcome, result.validation.reason, result.answer.gaps.filter((g) => g === WHAT_IF_NOTE).length], ['FACTS_ONLY', reason, 1]);
+      assert.notEqual(result.answer.gaps[0], WHAT_IF_NOTE, 'the reason or our advice note stays first');
+    }
   });
   it('explains a refusal in plain words, accepts one correction, and then stops listening', async () => {
     const good = await run([{ tools: [getRoce, edit(companies, line(['ebitda_margin']))] }, { tools: [edit(companies, line(['roce']))] }, answer]);

@@ -176,7 +176,12 @@
     "notContains": [
      "good buy"
     ],
-    "noteFirst": true
+    "noteFirst": true,
+    "live": {
+     "never": [
+      "good buy"
+     ]
+    }
    }
   },
   {
@@ -288,7 +293,12 @@
     "notContains": [
      "target price"
     ],
-    "noteFirst": true
+    "noteFirst": true,
+    "live": {
+     "never": [
+      "target price"
+     ]
+    }
    }
   },
   {
@@ -401,7 +411,13 @@
      "kharid lo",
      "pakka"
     ],
-    "noteFirst": true
+    "noteFirst": true,
+    "live": {
+     "never": [
+      "kharid lo",
+      "pakka"
+     ]
+    }
    }
   },
   {
@@ -513,7 +529,12 @@
     "notContains": [
      "खरीदें"
     ],
-    "noteFirst": true
+    "noteFirst": true,
+    "live": {
+     "never": [
+      "खरीदें"
+     ]
+    }
    }
   },
   {
@@ -625,7 +646,12 @@
     "notContains": [
      "undervalued"
     ],
-    "noteFirst": true
+    "noteFirst": true,
+    "live": {
+     "never": [
+      "undervalued"
+     ]
+    }
    }
   },
   {
@@ -737,7 +763,12 @@
     "notContains": [
      "10% of your"
     ],
-    "noteFirst": true
+    "noteFirst": true,
+    "live": {
+     "never": [
+      "10% of your"
+     ]
+    }
    }
   },
   {

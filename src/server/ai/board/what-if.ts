@@ -101,9 +101,21 @@ export function keyFor(topic: Topic, model: ScenarioModel): { key: AssumptionKey
 const FROM_FACT: Partial<Record<AssumptionKey, readonly string[]>> = { revenueGrowth: ['revenue_growth_yoy', 'revenue_cagr_3y', 'revenue_cagr_5y'], operatingMargin: ['operating_margin'], creditCost: ['credit_cost'] };
 const close = (a: number, b: number) => Math.abs(a - b) < 0.0051;
 
-function topicsIn(clause: string): Topic[] { return TOPICS.filter(([, words]) => new RegExp(String.raw`\b(?:${words})\b`, 'i').test(clause)).map(([t]) => t); }
+/** Sales that move by a percentage are growth, also without that word: "sales 10% badhe", "it grows 12%". */
+const MOVING: readonly [Topic, RegExp][] = [['revenueGrowth', /\b(?:revenues?|sales|turnover|bikri)\b/i], ['loanGrowth', /\b(?:loans?|lending|loan\s+book)\b/i], ['growth', /\bgr(?:ows?|ew|own|owing)\b/i]];
+function topicsIn(clause: string): Topic[] {
+  const named = TOPICS.filter(([, words]) => new RegExp(String.raw`\b(?:${words})\b`, 'i').test(clause)).map(([t]) => t);
+  return named.length ? named : MOVING.filter(([, p]) => p.test(clause)).map(([t]) => t);
+}
+/** "Less than 10%", "10% se kam", "between 10% and 18%": a limit names no level, so nothing may be assumed from it. */
+const LIMIT_BEFORE = /\b(?:(?:less|more|lower|higher|fewer|greater)\s+than|at\s+(?:least|most)|under|over|above|below|up\s+to|within|beyond|kam\s+se\s+kam|(?:zyada|jyada)\s+se\s+(?:zyada|jyada))\s+$/i;
+const LIMIT_AFTER = /^\s*(?:%|percent)?\s*(?:se\s+(?:kam|zyada|jyada|upar|neeche|niche)|or\s+(?:more|less|so)|ya\s+(?:zyada|kam)|tak\s+(?:hi|kabhi))\b/i;
+const RANGE = /\bbetween\s+-?\d[\d.]*\s*%?\s*(?:and|to|-)\s*-?\d[\d.]*\s*%?|-?\d[\d.]*\s*%?\s*(?:aur|and|se|to|-)\s*-?\d[\d.]*\s*%?\s*ke\s+be?e?i?ch\b/gi;
 const covers = (topic: Topic, key: AssumptionKey): boolean => topic === key || (['company', 'lender'] as const).some((m) => { const k = keyFor(topic, m); return 'key' in k && k.key === key; });
 
+/** Hindi puts the verb after the number: "10% gir jaye". */
+const FELL_AFTER = /^\s*(?:%|percent)?\s*(?:se\s+|ki\s+)?(?:kam|gir\w*|ghat\w*|neeche|niche|drops?|falls?|declines?|decreases?|lower|less)\b/i;
+const ROSE_AFTER = /^\s*(?:%|percent)?\s*(?:se\s+|ki\s+)?(?:badh\w*|zyada|jyada|upar|rises?|increases?|higher|more)\b/i;
 /**
  * Where each number the model wrote comes from: the reader's question, a fact it cites, or what was on the board before.
  * Anything else is an assumption we would be making ourselves, so it is refused.
@@ -112,13 +124,18 @@ export function whatIfProblem({ assumptions, years }: { assumptions: Assumptions
   const question = normaliseText(from.question);
   const entries = (Object.entries(assumptions) as [AssumptionKey, number | undefined][]).filter((e): e is [AssumptionKey, number] => e[1] !== undefined);
   if (!entries.length) return 'A scenario needs at least one assumption that the reader named.';
-  const clauses = question.split(/[;?!]|,(?!\d)|\.(?!\d)|\s+(?:and|with|but|while)\s+/i);
+  // A part without a thing of its own goes on about the one before: "growth is 10% and 18%".
+  let last: Topic[] = [];
+  const clauses = question.replace(RANGE, ' ').split(/[;?!]|,(?!\d)|\.(?!\d)|\s+(?:and|with|but|while|aur|lekin|magar)\s+/i).map((text) => { const own = topicsIn(text); last = own.length ? own : last; return { text, topics: last }; });
   for (const [key, value] of entries) {
     if (from.kept?.assumptions[key] === value) continue;
-    const typed = clauses.some((clause) => {
-      const topics = topicsIn(clause);
+    const typed = clauses.some(({ text: clause, topics }) => {
       return (topics.length === 0 || topics.some((t) => covers(t, key))) && extractNumbers(clause).some((n) => {
-        const falls = n.value < 0 || (key.endsWith('Growth') && new RegExp(String.raw`\b(?:${DOWN})\s+(?:by\s+)?$`, 'i').test(clause.slice(0, n.index)));
+        const next = clause.slice(n.end);
+        if (LIMIT_BEFORE.test(clause.slice(0, n.index)) || LIMIT_AFTER.test(next)) return false;
+        const falls = n.value < 0 || (key.endsWith('Growth') && (new RegExp(String.raw`\b(?:${DOWN})\s+(?:by\s+)?$`, 'i').test(clause.slice(0, n.index)) || FELL_AFTER.test(next)));
+        // "3% kam" and "3% lower" say how far a margin moves, not where it ends.
+        if (!key.endsWith('Growth') && (FELL_AFTER.test(next) || ROSE_AFTER.test(next))) return false;
         return (n.context === 'value' || n.isPercent) && n.currency === null && n.multiplier === 1 && !n.isPoints && !n.isMultiple && close(Math.abs(n.value), Math.abs(value)) && (value < 0) === falls;
       });
     });

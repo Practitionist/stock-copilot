@@ -500,7 +500,18 @@
     ],
     "notContains": [
      "62%"
-    ]
+    ],
+    "live": {
+     "lacks": [
+      [
+       "provision coverage",
+       "set aside"
+      ]
+     ],
+     "never": [
+      "62%"
+     ]
+    }
    }
   }
  ]

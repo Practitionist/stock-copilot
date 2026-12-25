@@ -10,7 +10,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "check:public": "node scripts/check-public.mjs",
-    "test": "node --conditions=react-server --import tsx --test --test-concurrency=4 \"src/**/*.test.ts\"",
+    "test": "node --conditions=react-server --import tsx --test --test-concurrency=4 \"src/**/*.test.ts\" \"evals/**/*.test.ts\"",
     "test:integration": "NODE_ENV=test node --conditions=react-server --import tsx --test --test-concurrency=1 \"tests/integration/**/*.test.ts\"",
     "test:e2e": "playwright test --trace off",
     "eval": "node --conditions=react-server --import tsx evals/run.ts",

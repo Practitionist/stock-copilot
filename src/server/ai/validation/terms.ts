@@ -42,7 +42,7 @@ const TERMS: [string, string[]][] = [
   ['cash\\s+conversion', CASH_RATIOS], ['cash\\s+(?:balance|and\\s+(?:cash\\s+)?equivalents|in\\s+hand|on\\s+hand|pile|reserves?)|cash\\s+and\\s+bank\\s+balances?', ['x:cash_balance']], ['cash(?:\\s*flows?)?', ['ocf', 'fcf', ...CASH_RATIOS, 'x:cash_balance']],
   ['(?:trade\\s+)?receivables?(?:\\s+days)?|debtors?(?:\\s+days)?|collection\\s+period', ['receivable_days', 'x:receivables']], ['inventor(?:y|ies)(?:\\s+days)?|stock\\s+days', ['inventory_days', 'x:inventory']], ['payables?(?:\\s+days)?|creditors?', ['x:payables']],
   // Balance sheet
-  ['debt[- ]?(?:to|\\/)[- ]?equity(?:\\s+ratio)?|d\\s?\\/\\s?e(?:\\s+ratio)?|gearing|leverage', ['debt_to_equity']], ['(?:net\\s+)?debts?|borrowings?', ['debt_to_equity', 'x:debt']], ['interest\\s+cover(?:age)?(?:\\s+ratio)?', ['interest_cover']], ['current\\s+ratio', ['current_ratio']],
+  ['debt[- ]?(?:to|\\/)[- ]?equity(?:\\s+ratio)?|d\\s?\\/\\s?e(?:\\s+ratio)?|gearing|leverage', ['debt_to_equity']], ['(?:net\\s+)?debts?|borrowings?', ['debt_to_equity', 'x:debt']], ['interest\\s+cover(?:age)?(?:\\s+ratio)?', ['interest_cover']], ['current\\s+ratio', ['current_ratio']], ['equity\\s+to\\s+assets|equity[- ]to[- ]assets\\s+ratio', ['x:equity_to_assets']],
   // Valuation
   ['market\\s?cap(?:itali[sz]ation)?|market\\s+value|m-?cap', ['market_cap']], ['p\\s?\\/\\s?e(?:\\s+(?:ratio|multiple))?|price[- ]to[- ]earnings|pe\\s+(?:ratio|multiple)|times\\s+(?:trailing\\s+)?earnings', ['pe']], ['p\\s?\\/\\s?b(?:\\s+(?:ratio|multiple))?|price[- ]to[- ]book|times\\s+book', ['pb']],
   ['implied\\s+growth|growth\\s+already\\s+in\\s+the\\s+price', ['implied_fcf_growth']], ['share\\s+price|stock\\s+price', ['x:price']],

@@ -13,30 +13,35 @@ const WHY = {
   NBFC: 'Debt ratios are not a useful measure for a lender. Borrowing money and lending it on is its business, so its debt is large beside its own money by design, and a high debt to equity does not show trouble. These figures say more: what it owes, and how much of what it owns is paid for with shareholders’ money, which takes the first loss.',
 } as const;
 
-/** What a lender owes, in place of the debt ratios it has no use for. Equity to assets comes from the finance engine. */
-export async function lenderDebt(instrument: InstrumentRef, periods: number, { deps, ledger }: { deps: AiDeps; ledger: EvidenceLedger }): Promise<{ sections: Answer['sections']; gaps: string[] }> {
+type Known = ReturnType<EvidenceLedger['addFact']>;
+/** What a lender owes, from its balance sheet, each year a fact of its own. Deposits are labelled as deposits, never as debt. Equity to assets comes from the finance engine. */
+export async function fundingOf(instrument: InstrumentRef, periods: number, { deps, ledger }: { deps: Pick<AiDeps, 'market' | 'finance'>; ledger: EvidenceLedger }): Promise<{ what: string; facts: Known[] }[]> {
   const lines = await deps.market.getStatementLines(instrument.id, { periodType: 'ANNUAL', limit: periods });
   const name = safeLabel(instrument.name, 60);
-  const add = (l: StatementLines, what: string, input: Pick<FactInput, 'value' | 'unit' | 'formulaVersion'>) => {
+  const add = (l: StatementLines, what: string, key: string, input: Pick<FactInput, 'value' | 'unit' | 'formulaVersion'>): Known[] => {
     const currency = l.currency === 'INR' || l.currency === 'USD' ? l.currency : undefined;
-    // An amount we cannot label with its currency is worse than none.
-    if (input.value === null || (input.unit === 'currency' && !currency)) return [];
-    const fact = ledger.addFact({
-      ...input, dedupe: `${instrument.id}:${what}:${l.periodEnd}`, label: `${name}: ${what}, ${periodLabel(l.periodType, l.periodEnd)}`, currency: input.unit === 'currency' ? currency : undefined,
-      provenance: l.provenance, periodEnd: l.periodEnd, about: { periodType: l.periodType, company: { id: instrument.id, name, country: instrument.country }, derived: input.formulaVersion !== null },
-    });
-    return [{ text: `${fact.label}: ${displayValue(fact.value, fact.unit, fact.currency)}`, citationIds: [fact.id] }];
+    // An amount we cannot label with its currency is worse than none. That we looked and have nothing is kept as well.
+    const known = input.value !== null && (input.unit !== 'currency' || currency !== undefined);
+    return [ledger.addFact({
+      ...input, value: known ? input.value : null, reason: known ? null : 'Not in the accounts we have', dedupe: `${instrument.id}:${what}:${l.periodEnd}`, label: `${name}: ${what}, ${periodLabel(l.periodType, l.periodEnd)}`, currency: input.unit === 'currency' ? currency : undefined,
+      provenance: l.provenance, periodEnd: l.periodEnd, about: { metricKeys: [key], periodType: l.periodType, company: { id: instrument.id, name, country: instrument.country } }, // a level of its year, also where it is worked out
+    })];
   };
-  const amount = (what: string, key: 'borrowings' | 'deposits') => ({ what, blocks: lines.flatMap((l) => add(l, what, { value: l.values[key], unit: 'currency', formulaVersion: null })) });
-  const rows = [
-    amount('Borrowings', 'borrowings'),
-    ...(instrument.entityType === 'BANK' ? [amount('Deposits', 'deposits')] : []),
-    { what: 'Equity to assets', blocks: lines.flatMap((l) => {
+  const amount = (what: string, key: 'borrowings' | 'deposits', name: string) => ({ what, facts: lines.flatMap((l) => add(l, what, name, { value: l.values[key], unit: 'currency', formulaVersion: null })) });
+  return [
+    amount('Borrowings', 'borrowings', 'x:debt'),
+    ...(instrument.entityType === 'BANK' ? [amount('Deposits', 'deposits', 'x:deposits')] : []),
+    { what: 'Equity to assets', facts: lines.flatMap((l) => {
       const { shareholdersEquity: part, totalAssets: whole } = l.values;
       const share = part === null || whole === null ? null : deps.finance.calculate('percentage_share', { part, whole });
-      return add(l, 'Equity to assets', { value: share?.value ?? null, unit: 'percent', formulaVersion: share?.formulaVersion ?? null });
+      return add(l, 'Equity to assets', 'x:equity_to_assets', { value: share?.value ?? null, unit: 'percent', formulaVersion: share?.formulaVersion ?? null });
     }) },
   ];
+}
+/** The same for an answer without a model, in place of the debt ratios a lender has no use for. */
+export async function lenderDebt(instrument: InstrumentRef, periods: number, ctx: { deps: AiDeps; ledger: EvidenceLedger }): Promise<{ sections: Answer['sections']; gaps: string[] }> {
+  const name = safeLabel(instrument.name, 60);
+  const rows = (await fundingOf(instrument, periods, ctx)).map(({ what, facts }) => ({ what, blocks: facts.filter((f) => f.value !== null).map((f) => ({ text: `${f.label}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) }));
   const blocks = rows.flatMap((r) => r.blocks), missing = rows.filter((r) => r.blocks.length === 0).map((r) => r.what);
   return {
     sections: [{ title: `Why debt ratios do not fit ${name}`, blocks: [{ text: WHY[instrument.entityType === 'BANK' ? 'BANK' : 'NBFC'], citationIds: [] }] }, ...(blocks.length ? [{ title: `What it owes: ${name}`, blocks }] : [])],

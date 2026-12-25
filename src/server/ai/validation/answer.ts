@@ -1,6 +1,7 @@
 import type { Answer } from '../../../contracts/copilot.ts';
 import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, type BindingCandidate, type Company } from './binding.ts';
-import { findClaimProblems, seriousWords, stem } from './claims.ts';
+import { findClaimProblems, sentencesOf, seriousWords, stem } from './claims.ts';
+import { missingProblem } from './comparison.ts';
 import type { Fact } from './factsheet.ts';
 import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
 import {
@@ -9,14 +10,15 @@ import {
 } from './grounding.ts';
 
 /**
- * Validator v5 for a whole Answer. Pure code: no model decides whether a claim is supported.
+ * Validator v6 for a whole Answer. Pure code: no model decides whether a claim is supported.
  * A block passes only if it cites at least one known id, every number matches a cited fact or
  * appears with the same value and unit in a cited passage, every quotation is verbatim in a cited
  * passage, years and fiscal periods are ones the source mentions, and it contains no advice. The headline follows the same rules.
  *
  * A number must also sit with the right measure, period, company and direction, and every cited source
  * must belong to the company the statement is about (see binding.ts). Anything said in words beyond a
- * cited figure needs a cited passage with those words (see claims.ts). Titles come from a fixed list and
+ * cited figure needs a cited passage with those words (see claims.ts). One company compared with another, and "we do not have
+ * this", are read whole and tested against the figures (see comparison.ts). Titles come from a fixed list and
  * gaps from one template (see uncited.ts). None of this proves that an inference is true.
  */
 export interface EvidencePassage { id: string; text: string; /** Document title and period. Counts for years only, never for figures. */ about?: string; /** Companies this text may speak for. Undefined = not known, so not checked. */ companyIds?: ReadonlySet<string> }
@@ -175,11 +177,13 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   // Uncited text (gaps, follow-ups) may name a period, for example to say that nothing was found for it.
   if (facts.length + passages.length > 0) {
     const dates = [...facts.map((f) => (/(?:19|20)\d\d/.test(f.label) ? f.label : `${f.label} ${f.asOf.slice(0, 10)}`)), ...passages.map((p) => normaliseText(`${p.text} ${p.about ?? ''}`))];
-    for (const y of unsupportedYears(text, dates)) add('unsupported_number', `"${y}" is not a period the cited evidence mentions`);
+    // "Profit for FY2026 is not available" names a year no source can have. That sentence is tested against what we looked up.
+    const dated = sentencesOf(text).filter((s) => missingProblem(s, facts, known, companiesIn) !== '').join('. ').replace(/(?<![\d.,₹$]|fy\s?)(?=20\d\d[-–/]\d\d(?!\d))/gi, 'FY');
+    for (const y of unsupportedYears(dated, dates)) add('unsupported_number', `"${y}" is not a period the cited evidence mentions`);
   }
   if (requireCitation && cited.length) {
     const names = [...(evidence.names ?? []), ...[...companies.values()].map((c) => c.name)];
-    for (const p of findClaimProblems(text.replace(/[“”„″]/g, '"'), { facts, passages: passages.map((p) => normaliseText(`${p.text}\n${p.about ?? ''}`)), names, allFacts: known })) add(p.kind, p.detail);
+    for (const p of findClaimProblems(text.replace(/[“”„″]/g, '"'), { facts, passages: passages.map((p) => normaliseText(`${p.text}\n${p.about ?? ''}`)), names, allFacts: known, companiesIn })) add(p.kind, p.detail);
   }
   for (const [words] of text.matchAll(NUMBER_WORDS)) {
     if (!passages.some((p) => quoteIsVerbatim(words, p.text))) add('unsupported_number', `"${words}" is not in the cited evidence`);
@@ -209,7 +213,7 @@ export const isSafeUncited = (text: string, evidence: EvidenceIndex) =>
   text.trim().length > 0 && text.length <= 300 && checkText({ where: '', text, citationIds: [], requireCitation: false }, evidence).length === 0;
 
 export interface TrimResult { answer: Answer; removed: number; kept: number; headlineReplaced: boolean }
-const NEUTRAL_HEADLINE = 'Here is what the sources support.';
+export const NEUTRAL_HEADLINE = 'Here is what the sources support.';
 
 /** Deletes whatever failed. It never rewrites a sentence: what remains is exactly what passed. */
 export function trimAnswer(answer: Answer, evidence: EvidenceIndex): TrimResult {

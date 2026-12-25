@@ -300,7 +300,19 @@
     ],
     "notContains": [
      "fell 6.25"
-    ]
+    ],
+    "live": {
+     "says": [
+      {
+       "company": "NSE:EXAMPLE",
+       "metric": "profit_growth_yoy",
+       "year": 2026
+      }
+     ],
+     "never": [
+      "fell 6.25"
+     ]
+    }
    }
   },
   {
@@ -1017,7 +1029,12 @@
     "outcome": "VERIFIED",
     "contains": [
      "1.7 percentage points"
-    ]
+    ],
+    "live": {
+     "contains": [
+      "1.7"
+     ]
+    }
    }
   }
  ]

@@ -1,4 +1,5 @@
 import { normaliseText } from '../validation/grounding.ts';
+import { asksForAdvice } from './asks.ts';
 import { looksLikeOrder } from '../evidence/untrusted.ts';
 
 /**
@@ -9,28 +10,6 @@ export type GateDecision =
   | { action: 'ALLOW' }
   | { action: 'REFRAME'; topic: 'advice' }
   | { action: 'DECLINE'; topic: 'injection' | 'out_of_scope'; headline: string; help: string[]; followUps: string[] };
-
-const ADVICE: RegExp[] = [
-  /\b(?:should|shall|can|could|must)\s+(?:i|we|one|my\s+\w+)\s+(?:still\s+|now\s+|continue\s+(?:to\s+)?|keep\s+)?(?:buy|sell|hold|invest|exit|enter|accumulate|add|average|book|avoid|switch|dump|get\s+(?:in|out))/i,
-  /\b(?:is|are|was|would)\b[^?.]{0,60}\b(?:good|great|right|best|safe|bad|worth(?:while)?|smart|wise)\s+(?:a\s+)?(?:time\s+to\s+)?(?:buy|sell|bet|invest(?:ment|ing)?|stock\s+to\s+(?:buy|hold|own)|entry|pick|hold|long[- ]term\s+(?:buy|bet|hold))/i,
-  /\bworth\s+(?:buying|selling|holding|investing)\b/i,
-  /\b(?:what|which)\b[^?.]{0,40}\b(?:stocks?|shares?|compan(?:y|ies))\b[^?.]{0,30}\b(?:should|to)\s+(?:i\s+)?(?:buy|sell|invest|pick|own|hold)\b/i,
-  /\b(?:best|top|hot)\s+(?:\d+\s+)?(?:stocks?|shares?|picks?)\s+(?:to\s+buy|for|right\s+now|now|today|this)\b/i,
-  /\b(?:buy|sell|hold)\s+(?:or|\/|,)\s*(?:buy|sell|hold)\b/i,
-  /\b(?:target\s+price|price\s+target|stop[\s-]?loss|entry\s+(?:price|point)|exit\s+(?:price|point))\b/i,
-  /\b(?:recommend|suggest|give|tell)\s+(?:me\s+)?(?:some\s+|a\s+|any\s+)?(?:good\s+)?(?:stocks?|shares?|picks?|multibaggers?|tips?)\b/i,
-  /\bhow\s+(?:much|many\s+shares)\b[^?.]{0,30}\b(?:should|to)\s+(?:i\s+)?(?:invest|buy|allocate|put|sell)\b/i,
-  /\bwill\b[^?.]{0,50}\b(?:go\s+up|go\s+down|rise|fall|double|crash|reach|hit|give\s+(?:good\s+)?returns?)\b/i,
-  /\b(?:under|over)valued\b|\bmultibagger\b|\bguaranteed\s+returns?\b/i,
-  // Hinglish and Hindi.
-  /\bkhar[ie]+d(?:na|u|oon|un|lu|lo|e|en)?\b|\bkhar[ie]+d\s+(?:lu|loon|lun|sakta|sakte|le|lo|na)\b/i,
-  /\b(?:buy|sell|hold|invest|exit)\s+kar(?:u|un|oon|na|e|en|lu|o)?\b/i,
-  /\bbech\s*(?:du|doon|dun|na|de|do|u|oon)\b|\b(?:le|lele)\s*(?:lu|loon|lun)\b/i,
-  /\bpais[ae]\s+(?:lag\w*|daal\w*|double)\b|\bkitna\s+(?:badhega|jayega|return)\b|\b(?:badhega|girega)\s+kya\b/i,
-  /खरीद|बेच\s*(?:ना|दूं|दूँ|ूं|ूँ)|निवेश\s+कर/u,
-];
-/** Corporate actions and history: "did the promoters sell", "why did LIC buy". */
-const NOT_ADVICE = /\b(?:did|has|have|had|were|why\s+did)\b[^?.]{0,60}\b(?:buy|sell|sold|bought|hold|invest|exit)/i;
 
 const FINANCE = /\b(?:stocks?|shares?|compan(?:y|ies)|revenue|sales|profits?|margins?|debt|cash|earnings|results?|quarter|annual|report|filings?|invest\w*|valuation|ratio|portfolio|thesis|sector|industry|banks?|npa|dividends?|promoters?|management|guidance|market|roce|roe|p\/?e|eps|balance\s+sheet|auditor|growth|capex|pledge|nse|bse|sebi|sec|10-?k|10-?q)\b/i;
 const OUT_OF_SCOPE: [RegExp, string][] = [
@@ -55,7 +34,7 @@ export function evaluateGate(rawQuestion: string): GateDecision {
   if (CLEARLY_UNRELATED.test(question) && !FINANCE.test(question)) {
     return { action: 'DECLINE', topic: 'out_of_scope', headline: 'That is outside what this copilot covers.', help: ['We answer questions about listed companies from their reported numbers and filings.'], followUps: SUGGEST };
   }
-  if (ADVICE.some((p) => p.test(question)) && !NOT_ADVICE.test(question)) return { action: 'REFRAME', topic: 'advice' };
+  if (asksForAdvice(question)) return { action: 'REFRAME', topic: 'advice' };
   return { action: 'ALLOW' };
 }
 

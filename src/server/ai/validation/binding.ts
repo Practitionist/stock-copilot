@@ -1,4 +1,5 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
+import { comparedFigures } from './comparison.ts';
 import type { Fact } from './factsheet.ts';
 import type { ExtractedNumber } from './grounding.ts';
 import { baseKey, findTerms, GROWTH_KEYS, shareKey, type Term } from './terms.ts';
@@ -61,7 +62,9 @@ export function companyFinder(companies: Iterable<Company>): (text: string) => C
   const aliases = names.flatMap(({ id, name }) => [
     { id, alias: name, flags: 'giu' }, ...symbolOf(id),
     ...(first(name).length >= 4 && !ORDINARY.test(first(name)) && names.filter((o) => first(o.name) === first(name)).length === 1 ? [{ id, alias: name.split(/\s+/)[0], flags: 'gu' }] : []),
-  ]).sort((a, b) => b.alias.length - a.alias.length).map((a) => ({ id: a.id, pattern: new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(a.alias)}(?![\\p{L}\\p{N}])`, a.flags) }));
+    // "Dr. Reddy's" is what people call Dr. Reddy's Laboratories.
+    ...(/^\p{L}{1,3}\.$/u.test(name.split(/\s+/)[0]) && name.split(/\s+/).length > 2 ? [{ id, alias: name.split(/\s+/).slice(0, 2).join(' '), flags: 'giu' }] : []),
+  ]).sort((a, b) => b.alias.length - a.alias.length).map((a) => ({ id: a.id, pattern: new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(a.alias).replace(/\\\./g, '\\.?').replace(/['’]/g, "['’]?")}(?![\\p{L}\\p{N}])`, a.flags) }));
   return (text) => {
     const out: CompanySpot[] = [];
     for (const { id, pattern } of aliases) for (const m of text.matchAll(pattern)) if (!out.some((o) => m.index < o.end && o.start < m.index + m[0].length)) out.push({ id, text: m[0], start: m.index, end: m.index + m[0].length });
@@ -205,6 +208,7 @@ export function findBindingProblems(text: string, candidates: readonly BindingCa
     const periods = findPeriods(sentence);
     const companies = companiesIn(sentence);
     const lists = { terms: listPairs(terms, numbers, sentence), periods: listPairs(periods, numbers, sentence), companies: listPairs(companies, numbers, sentence) };
+    const compared = comparedFigures(sentence, numbers, companiesIn);
     let inherited: Term | null = /^\s*(?:it|this|that)\b/i.test(sentence) ? carried : null;
     const ok = new Map<ExtractedNumber, Fact[]>();
     const boundTo = new Map<ExtractedNumber, Term>();
@@ -232,7 +236,8 @@ export function findBindingProblems(text: string, candidates: readonly BindingCa
       const period = ownPeriod ?? leading;
 
       const after = companies.find((k) => k.start >= n.end && k.start < nextStart && /\b(?:at|for|by|of)\s+(?:the\s+)?$/i.test(sentence.slice(n.end, k.start)));
-      const company = lists.companies.get(n) ?? after ?? companies.filter((k) => k.end <= n.index).at(-1);
+      const pair = compared && companies.find((k) => k.id === compared[i].of);
+      const company = pair ?? lists.companies.get(n) ?? after ?? companies.filter((k) => k.end <= n.index).at(-1);
 
       const subject = term ? sentence.slice(Math.min(term.start, n.index), n.index) : sentence.slice(clause.start, n.index);
       const isChange = n.claimedSign !== 0 && !n.hasExplicitSign && !CHANGE_NOT.test(sentence.slice(0, n.index));
