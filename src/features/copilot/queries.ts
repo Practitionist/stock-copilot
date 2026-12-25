@@ -5,6 +5,7 @@ import { aiService, getConversation, listConversations } from '@/server/ai';
 import { billingService } from '@/server/billing';
 import { db } from '@/server/db';
 import { incomingFolder, uploadMode } from '@/server/filings/upload-mode';
+import { listActiveLenses } from '@/server/lenses';
 import { hasConsent } from '@/server/privacy';
 import { ownFigures, withOwn } from '@/server/reports/private-figures';
 import type { AskScreenProps } from './ask-screen';
@@ -18,10 +19,10 @@ export async function instrumentsById(ids: readonly string[], viewerId: string |
 }
 
 /** Everything the question box needs that does not depend on the conversation. */
-export async function askContext(userId: string): Promise<Pick<AskScreenProps, 'allowance' | 'ai' | 'aiConsent' | 'hasPortfolio' | 'uploadedFor' | 'ownFigures' | 'uploads' | 'plainWords'>> {
-  const [allowance, aiConsent, holdings, uploads, reports, preference] = await Promise.all([billingService.getAllowance(userId), hasConsent(userId, 'AI_PROCESSING'), db.holding.count({ where: { portfolio: { userId } }, take: 1 }), db.filing.findMany({ where: { ownerUserId: userId, status: 'INDEXED', instrumentId: { not: null } }, select: { instrumentId: true }, distinct: ['instrumentId'] }), db.filing.findMany({ where: { ownerUserId: userId, instrumentId: { not: null }, figures: { some: {} } }, select: { instrumentId: true }, distinct: ['instrumentId'] }), db.userPreference.findUnique({ where: { userId }, select: { explainLevel: true } })]);
+export async function askContext(userId: string): Promise<Pick<AskScreenProps, 'allowance' | 'ai' | 'aiConsent' | 'hasPortfolio' | 'uploadedFor' | 'ownFigures' | 'uploads' | 'plainWords' | 'guides'>> {
+  const [allowance, aiConsent, holdings, uploads, reports, preference, guides] = await Promise.all([billingService.getAllowance(userId), hasConsent(userId, 'AI_PROCESSING'), db.holding.count({ where: { portfolio: { userId } }, take: 1 }), db.filing.findMany({ where: { ownerUserId: userId, status: 'INDEXED', instrumentId: { not: null } }, select: { instrumentId: true }, distinct: ['instrumentId'] }), db.filing.findMany({ where: { ownerUserId: userId, instrumentId: { not: null }, figures: { some: {} } }, select: { instrumentId: true }, distinct: ['instrumentId'] }), db.userPreference.findUnique({ where: { userId }, select: { explainLevel: true } }), listActiveLenses()]);
   const { mode, available, maxBytes } = uploadMode();
-  return { uploads: available ? { mode, available, maxBytes, pathPrefix: incomingFolder(userId) } : null, allowance, ai: aiService.status(), aiConsent, hasPortfolio: holdings > 0, uploadedFor: uploads.flatMap((u) => u.instrumentId ?? []), ownFigures: reports.flatMap((r) => r.instrumentId ?? []), plainWords: preference?.explainLevel !== 'DETAILED' };
+  return { guides, uploads: available ? { mode, available, maxBytes, pathPrefix: incomingFolder(userId) } : null, allowance, ai: aiService.status(), aiConsent, hasPortfolio: holdings > 0, uploadedFor: uploads.flatMap((u) => u.instrumentId ?? []), ownFigures: reports.flatMap((r) => r.instrumentId ?? []), plainWords: preference?.explainLevel !== 'DETAILED' };
 }
 
 /** As long as a run may take before it counts as lost, with a little room. */

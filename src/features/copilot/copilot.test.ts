@@ -8,7 +8,7 @@ import { alignQuotes, arrangeFacts, splitFacts } from './facts-table.ts';
 import { FACTS_REFRAME_NOTE } from '../../server/ai/policy/notes.ts';
 import { createEventParser, readEvents } from './stream.ts';
 import { inSentence, lastTwoYears, suggestQuestions } from './suggestions.ts';
-import { reduceAsk, STOPPED_NOTE, type AskState } from './ask-state.ts';
+import { reduceAsk, retiredGuide, STOPPED_NOTE, type AskState } from './ask-state.ts';
 
 const sse = (o: object) => `data: ${JSON.stringify(o)}\n\n`;
 const started = { type: 'started', runId: 'r1', conversationId: 'c1' };
@@ -112,6 +112,16 @@ test('a failure keeps the question so it can be sent again, and late events chan
   const failed = reduceAsk(asked, { type: 'event', key: 'k', event: { type: 'error', code: 'UNAVAILABLE', message: 'm' } });
   assert.equal(failed.failed?.input.question, 'Q?');
   assert.equal(reduceAsk(failed, { type: 'event', key: 'k', event: { type: 'done', runId: 'r', message } }), failed);
+});
+
+test('a question shows its guide, and asking it again after a failure shows it once', () => {
+  const ask = (lensSlug?: string, guide?: string) => ({ type: 'ask', input: { ...input, instrumentIds: [] as string[], ...(lensSlug ? { lensSlug } : {}) }, key: lensSlug ?? 'k2', conversationId: 'c', guide }) as const;
+  const asked = reduceAsk(idle, ask('cash', 'Cash first'));
+  assert.deepEqual(asked.items[0].content, { type: 'question', text: 'Q?', depth: 'quick', guide: 'Cash first' });
+  const failed = reduceAsk(asked, { type: 'event', key: 'cash', event: { type: 'error', code: 'CONFLICT', message: 'm' } });
+  assert.equal(retiredGuide(failed.failed), 'cash');
+  assert.equal(retiredGuide({ input: failed.failed!.input, problem: { code: 'UNAVAILABLE', message: 'm' } }), undefined);
+  assert.deepEqual(reduceAsk(failed, ask()).items.map((i) => i.content), [{ type: 'question', text: 'Q?', depth: 'quick' }]);
 });
 
 test('facts are laid out by measure and period, and nothing is lost', () => {

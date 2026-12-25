@@ -6,8 +6,8 @@ import { AccountMenu } from './account-menu';
 import { NavLink } from './nav-link';
 import { SkipLink } from './skip-link';
 
-const BUSINESS = [['/admin', 'Overview'], ['/admin/lenses', 'Lenses'], ['/admin/customers', 'Customers'], ['/admin/plans', 'Plans'], ['/admin/corrections', 'Corrections'], ['/admin/audit', 'Change log']] as const;
-const STAFF = [['/admin/system', 'System'], ['/admin/runs', 'AI runs'], ['/admin/jobs', 'Jobs'], ['/admin/audit', 'Change log']] as const;
+const BUSINESS = [['/admin', 'Overview'], ['/admin/lenses', 'Guides'], ['/admin/test-questions', 'Test questions'], ['/admin/customers', 'Customers'], ['/admin/plans', 'Plans'], ['/admin/corrections', 'Corrections'], ['/admin/audit', 'Change log']] as const;
+const STAFF = [['/admin/system', 'System'], ['/admin/runs', 'AI runs'], ['/admin/test-results', 'Test results'], ['/admin/jobs', 'Jobs'], ['/admin/audit', 'Change log']] as const;
 
 /** Admin frame. Hiding links is not access control: every page and route checks the role itself. */
 export function AdminShell({ user, children }: { user: SessionUser; children: ReactNode }) {

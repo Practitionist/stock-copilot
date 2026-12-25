@@ -28,7 +28,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       <Section title="Summary">
         <Pairs values={[
           ['Status', words(run.status)], ['Failed', run.failed ? 'Yes. Search the logs for the request id.' : 'No'], ['Request id', run.requestId ?? 'Not recorded'], ['Company', run.instrumentId ?? 'None'],
-          ['Model', run.modelId ?? 'None'], ['Prompts', Array.isArray(run.promptRefs) ? run.promptRefs.map((p) => { const r = p as { id?: string; version?: string }; return `${r.id} ${r.version}`; }).join(', ') : ''],
+          ['Model', run.modelId ?? 'None'], ['Prompts', Array.isArray(run.promptRefs) ? run.promptRefs.map((p) => { const r = p as { id?: string; version?: string }; return `${r.id?.replace(/^lens:/, 'guide:')} ${r.version}`; }).join(', ') : ''],
           ['Started', formatDateTime(run.createdAt)], ['Took', run.latencyMs === null ? 'Not finished' : `${formatNumber(run.latencyMs / 1000, 1)} seconds`],
           ['Tokens in / out', `${formatNumber(run.inputTokens, 0)} / ${formatNumber(run.outputTokens, 0)}`], ['Cost', formatMicroUsd(run.costMicroUsd)],
         ]} />

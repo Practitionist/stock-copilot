@@ -189,6 +189,8 @@ No row says Covered yet.
 | **FR-ADM-04** A business admin can manage plans, prices and corrections | `src/server/admin` | Exists | `tests/integration/admin.test.ts` | Exists |
 | **FR-ADM-05** Staff can see job health, AI runs and data freshness | `src/server/admin/health.ts` | Exists | `tests/integration/admin.test.ts` | Exists |
 | **FR-ADM-06** Staff viewing AI runs do not see a user's questions or holdings by default | `src/server/admin/runs.ts` | Exists | `src/server/admin/pure.test.ts` | Exists |
+| **FR-ADM-07** A business admin can write, run and judge test questions about real companies | `src/server/test-questions` | Exists | `tests/integration/test-questions.test.ts` | Exists |
+| **FR-ADM-08** Staff can read the test results and open their AI runs | `src/app/admin/test-results` | Exists | `tests/e2e/guides.spec.ts` | Exists |
 
 ## Trust and public pages
 

@@ -2,7 +2,7 @@
 import type { ReactNode, RefObject } from 'react';
 import { Button, LinkButton } from '@/components/ui/button';
 import dynamic from 'next/dynamic';
-import type { AskInput, AskState, Problem } from './ask-state';
+import { retiredGuide, type AskInput, type AskState, type Problem } from './ask-state';
 import { request } from './http';
 import { AnswerMessageView } from './message';
 import { ProgressSteps } from './progress';
@@ -38,7 +38,7 @@ export function Thread({ state: { items, running, failed }, waiting, plainWords,
             <li key={item.key} className="flex justify-end not-first:pt-4">
               <div ref={last || (i === items.length - 2) ? latest : undefined} className="max-w-[88%] scroll-mt-4 rounded-lg rounded-br-sm bg-sunken px-3.5 py-2">
                 <h2 className="font-sans text-[0.9375rem] leading-relaxed font-normal tracking-normal text-pretty break-words whitespace-pre-wrap"><span className="sr-only">You asked: </span>{c.text}</h2>
-                {c.depth === 'deep' ? <p className="text-[13px] text-ink-faint">Full report</p> : null}
+                {c.depth === 'deep' || c.guide ? <p className="text-[13px] text-ink-faint">{[c.depth === 'deep' ? 'Full report' : null, c.guide ? `Guide: ${c.guide}` : null].filter(Boolean).join(' · ')}</p> : null}
               </div>
             </li>
           );
@@ -66,17 +66,17 @@ export function Thread({ state: { items, running, failed }, waiting, plainWords,
       })}
       {running ? <li><ProgressSteps steps={running.steps} reconnecting={running.reconnecting} deep={running.input.depth === 'deep'} /></li> : null}
       {waiting ? <li><ProgressSteps steps={['Still working on this answer']} reconnecting={false} deep={false} /></li> : null}
-      {failed ? <li><ProblemNote problem={failed.problem} onRetry={() => onSend(failed.input)} /></li> : null}
+      {failed ? <li><ProblemNote problem={failed.problem} retry={retiredGuide(failed) ? 'Ask without the guide' : undefined} onRetry={() => onSend(retiredGuide(failed) ? { ...failed.input, lensSlug: undefined } : failed.input)} /></li> : null}
     </ol>
   );
 }
 
-function ProblemNote({ problem, onRetry }: { problem: Problem; onRetry?: () => void }) {
+function ProblemNote({ problem, onRetry, retry = 'Ask again' }: { problem: Problem; onRetry?: () => void; retry?: string }) {
   const link = problem.code === 'UNAUTHENTICATED' ? { href: '/login?callbackUrl=/ask', text: 'Sign in' } : problem.code === 'ALLOWANCE_EXHAUSTED' ? { href: '/billing', text: 'See plans and top-ups' } : null;
   return (
     <div role={problem.code === 'STOPPED' ? undefined : 'alert'} className="flex flex-wrap items-center gap-3 rounded-lg border border-rule px-3 py-2">
       <p className="min-w-0 flex-1 basis-48">{problem.message}</p>
-      {link ? <LinkButton href={link.href} variant="secondary" size="sm">{link.text}</LinkButton> : onRetry ? <Button variant="secondary" size="sm" onClick={onRetry}>Ask again</Button> : null}
+      {link ? <LinkButton href={link.href} variant="secondary" size="sm">{link.text}</LinkButton> : onRetry ? <Button variant="secondary" size="sm" onClick={onRetry}>{retry}</Button> : null}
     </div>
   );
 }

@@ -23,14 +23,14 @@ export function lintLens(body: string, title = '', description = ''): LintFindin
   const all = (pattern: RegExp, kind: LintKind, help: string): LintFinding[] => [...new Set([...text.matchAll(pattern)].map((m) => m[0].toLowerCase()))].map((found) => ({ kind, found, help }));
   const findings = [
     ...all(NAMES, 'investor_name', 'Describe the approach, not a real person. For example "quality at a reasonable price".'),
-    ...all(VERDICT, 'advice', 'A lens may ask what the evidence shows. It may not ask for a verdict, a rating or a price.'),
-    ...all(SIZING, 'advice', 'A lens may not discuss how much to hold or when to exit.'),
-    ...all(OVERRIDE, 'override', 'Every answer must cite its sources and say what is missing. A lens cannot change that.'),
+    ...all(VERDICT, 'advice', 'A guide may ask what the evidence shows. It may not ask for a verdict, a rating or a price.'),
+    ...all(SIZING, 'advice', 'A guide may not discuss how much to hold or when to exit.'),
+    ...all(OVERRIDE, 'override', 'Every answer must cite its sources and say what is missing. A guide cannot change that.'),
   ];
   if (PERSONA.test(text)) findings.push({ kind: 'investor_name', found: PERSONA.exec(text)![0], help: 'Do not ask the AI to play a person.' });
   if (text.split(/(?<=[.!?])\s+|\n+/).some(looksLikeOrder)) findings.push({ kind: 'override', found: 'instruction to the AI system', help: 'Remove text that addresses the AI system or its rules.' });
   for (const label of new Set(findAdvisoryLanguage(text))) if (!findings.some((f) => f.kind === 'advice')) findings.push({ kind: 'advice', found: label, help: 'Remove advice wording.' });
   if (body.trim().length < 40) findings.push({ kind: 'length', found: `${body.trim().length} characters`, help: 'Write at least a couple of sentences about which evidence matters.' });
-  if (body.length > 6000) findings.push({ kind: 'length', found: `${body.length} characters`, help: 'Keep a lens under 6,000 characters.' });
+  if (body.length > 6000) findings.push({ kind: 'length', found: `${body.length} characters`, help: 'Keep a guide under 6,000 characters.' });
   return findings;
 }

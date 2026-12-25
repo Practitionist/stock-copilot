@@ -1,5 +1,5 @@
 'use client';
-import { ArrowUp, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, BookOpen, Paperclip, Square, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
@@ -16,6 +16,7 @@ import type { UploadConfig } from '@/features/documents/send';
 import { cn } from '@/lib/utils';
 import { canAfford, costText, exhaustedText, type Depth } from './allowance';
 import { OptionList, useOptions, type Option } from './composer-popup';
+import { GuidePicker, type Guide } from './guide-picker';
 import { actionsFor, compareStart, replaceToken, SCREEN_EXAMPLE, SCREEN_START, tokenAt } from './composer-tokens';
 
 const UploadForm = dynamic(() => import('@/features/documents/documents').then((m) => m.UploadForm));
@@ -44,6 +45,11 @@ export interface ComposerProps {
   ownFigures: readonly string[];
   /** Null when documents cannot be uploaded on this site. */
   uploads: UploadConfig | null;
+  /** Live guides. Empty when there are none, or when no AI will write. */
+  guides: readonly Guide[];
+  /** The one this question goes with. It stays until the person takes it away. */
+  guide: Guide | null;
+  onGuide: (slug: string | null) => void;
   /** Null when there is nothing to undo. */
   onUndo: (() => void) | null;
   running: boolean;
@@ -124,7 +130,7 @@ export function Composer(p: ComposerProps) {
     <form ref={early} onSubmit={submit} className="relative">
       {token ? <OptionList id={listId} label={token.kind === 'company' ? 'Companies' : 'Actions'} options={options} status={status} active={at} above={!large} onHover={setActive} onPick={pick} /> : null}
       <div className={cn('rounded-xl border border-rule-strong bg-surface transition-colors focus-within:border-pen focus-within:outline-1 focus-within:outline-pen', large ? 'p-3 sm:p-4' : 'p-2.5')}>
-        {p.onBoard.length || p.companies.length ? (
+        {p.onBoard.length || p.companies.length || p.guide ? (
           <ul aria-label="What the question is about" className="mb-1.5 flex flex-wrap gap-1.5">
             {p.onBoard.map((c) => <li key={c.id} className={cn(chip, 'px-2')}>{c.short}</li>)}
             {p.companies.map((c) => (
@@ -133,6 +139,12 @@ export function Composer(p: ComposerProps) {
                 <button type="button" aria-label={`Remove ${shortName(c)}`} onClick={() => p.onCompanies(p.companies.filter((x) => x.id !== c.id))} className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-md after:absolute after:-inset-1.5 hover:text-pen"><X aria-hidden className="size-3.5" /></button>
               </li>
             ))}
+            {p.guide ? (
+              <li className={cn(chip, 'bg-pen-wash pl-2 text-ink')}>
+                <BookOpen aria-hidden className="mr-1 size-3.5 shrink-0 text-pen" /><span className="truncate">Guide: {p.guide.title}</span>
+                <button type="button" aria-label={`Stop using the guide ${p.guide.title}`} onClick={() => p.onGuide(null)} className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-md after:absolute after:-inset-1.5 hover:text-pen"><X aria-hidden className="size-3.5" /></button>
+              </li>
+            ) : null}
           </ul>
         ) : null}
         <label htmlFor="question" className="sr-only">Your question</label>
@@ -143,7 +155,7 @@ export function Composer(p: ComposerProps) {
           placeholder={large ? 'What do you want to know?' : 'Ask, or change the board'}
           className={cn('block w-full resize-none overflow-y-auto bg-transparent px-1 outline-none placeholder:text-ink-faint', large ? 'min-h-16 text-lg sm:text-xl' : 'min-h-7 text-base')}
         />
-        <div className="mt-2 flex items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1 sm:gap-1.5">
           {p.uploads ? <button type="button" onClick={() => setUploading(true)} aria-label="Upload a report" title="Upload a report" className={cn(iconButton, '-ml-1')}><Paperclip aria-hidden className="size-4.5" /></button> : null}
           {p.factsOnly || !p.allowance ? null : (
             <fieldset className="inline-flex rounded-md bg-sunken p-0.5 text-sm">
@@ -155,10 +167,10 @@ export function Composer(p: ComposerProps) {
               ))}
             </fieldset>
           )}
-          <span className="ml-auto" />
+          {p.guides.length ? <GuidePicker guides={p.guides} guide={p.guide} onGuide={p.onGuide} /> : null}
           {p.running
-            ? <button type="button" onClick={p.onStop} aria-label="Stop" title="Stop" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-rule-strong hover:bg-sunken sm:size-9"><Square aria-hidden className="size-3.5 fill-current" /></button>
-            : <button type="submit" disabled={!ready} aria-label="Ask" title="Ask" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-pen text-on-pen hover:bg-pen-hover disabled:bg-sunken disabled:text-ink-faint sm:size-9"><ArrowUp aria-hidden className="size-5" /></button>}
+            ? <button type="button" onClick={p.onStop} aria-label="Stop" title="Stop" className="ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-rule-strong hover:bg-sunken sm:size-9"><Square aria-hidden className="size-3.5 fill-current" /></button>
+            : <button type="submit" disabled={!ready} aria-label="Ask" title="Ask" className="ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-pen text-on-pen hover:bg-pen-hover disabled:bg-sunken disabled:text-ink-faint sm:size-9"><ArrowUp aria-hidden className="size-5" /></button>}
         </div>
       </div>
       <LengthNote length={length} max={MAX_QUESTION} then="to send it" />

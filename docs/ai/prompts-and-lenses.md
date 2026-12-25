@@ -1,6 +1,6 @@
 # Prompts and lenses
 
-There are two kinds of instruction, with different owners.
+There are two kinds of instruction, with different owners. On screen a lens is called a **guide**. How people use them is in [working-together.md](../product/working-together.md).
 
 | | System prompts | Lenses |
 | --- | --- | --- |
@@ -32,7 +32,9 @@ A lens is the house view on how to read a business. For example, it may say to l
 
 Every step writes an audit row. States are drawn in [state-machines.md](../diagrams/state-machines.md#lens-release).
 
-If AI is not configured, a lens cannot be tested, so it cannot go live. That is deliberate.
+If AI is not configured, only the static checks run, and the report says so. A customer's question uses the live version. Without AI nothing is written, so no guide is offered. If a lens is taken offline while a question is being written, the question is kept and can be sent without it.
+
+The automatic test uses made-up companies. To see answers about real ones, use a test question.
 
 ### Writing a good lens
 

@@ -229,6 +229,8 @@ For the business admin and the staff engineer.
 | FR-ADM-04 | A business admin can manage plans, prices and corrections. | Must | R1 | A price change creates or deactivates rows; past payments are untouched. |
 | FR-ADM-05 | Staff can see job health, AI runs and data freshness. | Must | R1 | A failed job is visible with its error. Anything not wired up says "Not configured". |
 | FR-ADM-06 | Staff viewing AI runs do not see a user's questions or holdings by default. | Should | R1 | The list shows ids, status, cost and validation, not content. |
+| FR-ADM-07 | A business admin can write, run and judge test questions about real companies. | Must | R1 | A run makes no conversation, board or charge. A new answer clears the verdict and shows the one before. |
+| FR-ADM-08 | Staff can read the test results and open their AI runs. | Must | R1 | Read only. No customer's question is shown. |
 
 ## Trust and public pages
 

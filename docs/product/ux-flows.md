@@ -43,5 +43,5 @@ Design direction: a modern workspace. White, soft panels with quiet borders, one
 | Public | `/`, `/companies`, `/companies/[exchange]/[symbol]`, `/pricing`, `/methodology`, `/corrections`, `/legal/{terms,privacy,disclaimer,data-sources,grievance}` |
 | Sign-in | `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/two-factor` |
 | Investor | `/welcome`, `/ask`, `/ask/[conversationId]`, `/boards`, `/theses`, `/theses/new`, `/theses/[id]`, `/screener`, `/compare`, `/watchlists`, `/portfolio`, `/inbox`, `/documents`, `/billing`, `/settings`, `/settings/privacy` |
-| Business admin | `/admin`, `/admin/lenses`, `/admin/lenses/[id]`, `/admin/customers`, `/admin/plans`, `/admin/corrections` |
-| Staff | `/admin/system`, `/admin/runs`, `/admin/runs/[id]`, `/admin/jobs` |
+| Business admin | `/admin`, `/admin/lenses`, `/admin/lenses/[id]`, `/admin/test-questions`, `/admin/test-questions/[id]`, `/admin/customers`, `/admin/plans`, `/admin/corrections` |
+| Staff | `/admin/system`, `/admin/runs`, `/admin/runs/[id]`, `/admin/test-results`, `/admin/jobs` |

@@ -30,7 +30,7 @@ export type Answer = z.infer<typeof answerSchema>;
 
 /** Stored in Message.content. */
 export const messageContentSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('question'), text: z.string(), depth: z.enum(['quick', 'deep']) }),
+  z.object({ type: z.literal('question'), text: z.string(), depth: z.enum(['quick', 'deep']), /** Title of the lens it was asked with. */ guide: z.string().optional() }),
   z.object({
     type: z.literal('answer'), answer: answerSchema, citations: z.array(citationSchema),
     /** BOARD_EDIT: a plain command such as "add Wipro", carried out by code. The headline says what changed. */

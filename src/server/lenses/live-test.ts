@@ -25,7 +25,7 @@ export async function runLiveLensTest(input: { actorId: string; lens: { slug: st
   const steps = new StepRecorder({ id: run.id, userId: input.actorId });
   const close = (data: Prisma.AiRunUpdateManyMutationInput) => db.aiRun.updateMany({ where: { id: run.id, userId: input.actorId }, data: { ...data, costMicroUsd: steps.costMicroUsd, finishedAt: new Date() } });
   const budget = await checkBudget(null, run.id, QUESTIONS.length * RESERVE_MICRO_USD.quick);
-  if (!budget.ok) { await close({ status: 'FAILED', error: budget.code }); return { skipped: 'Today’s limit for AI work has been reached. Test again tomorrow.' }; }
+  if (!budget.ok) { await close({ status: 'FAILED', error: budget.code }); return { skipped: 'Today’s limit for AI work has been reached. Check it again tomorrow.' }; }
   const cases = await Promise.all(QUESTIONS.map(async ({ question, instrument }) => {
     const r = await runCopilot({
       allowEmbedding: false, runId: run.id, userId: 'lens-test', question, depth: 'quick', instruments: [instrument], includePortfolio: false, reframe: /should i/i.test(question), history: [], lens: input.lens,

@@ -89,10 +89,11 @@ export async function countTables(d: Db, s: Subject): Promise<Map<UserTable, num
   return new Map((await d.$queryRaw<{ name: UserTable; n: number }[]>`${Prisma.join(parts, ' UNION ALL ')}`).map((r) => [r.name, r.n]));
 }
 
-/** Tables that name a staff author of shared content. That is company work, not the person's own data. */
+/** Tables of shared content that staff write. That is company work, not the person's own data. */
 export const STAFF_AUTHORED: Partial<Record<Prisma.ModelName, string>> = {
-  LensVersion: 'Internal id of the staff member who wrote a shared lens.',
+  LensVersion: 'Internal id of the staff member who wrote a shared guide.',
   ModelPortfolio: 'Internal id of the staff member who wrote a shared model portfolio.',
+  TestQuestion: 'Holds no id of a person: who wrote, ran or judged it is in the staff action log. Its AI run belongs to nobody either, so it stays when an account is erased.',
 };
 
 /** Deletes from the tables with no cascade from the user row. The rest go when the user row does. For use after WITH. */

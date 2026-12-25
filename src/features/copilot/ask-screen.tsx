@@ -11,9 +11,10 @@ import { shortName } from '@/features/company/name';
 import type { UploadConfig } from '@/features/documents/send';
 import { AddReport } from '@/features/documents/add-report';
 import { canAfford, costText, type Depth } from './allowance';
-import type { AskInput, ThreadItem } from './ask-state';
+import { retiredGuide, type AskInput, type ThreadItem } from './ask-state';
 import { Composer } from './composer';
 import { EXAMPLES } from './examples';
+import type { Guide } from './guide-picker';
 import { errorText, request } from './http';
 import { FollowUps } from './message';
 import type { Split } from './split';
@@ -44,6 +45,8 @@ export interface AskScreenProps {
   uploads: UploadConfig | null;
   /** The person asked for terms to be explained the first time. */
   plainWords: boolean;
+  /** Live guides a question can be asked with. */
+  guides: Guide[];
   /** Under the question box of the first screen: recent boards and new filings. */
   children?: ReactNode;
 }
@@ -57,6 +60,9 @@ export function AskScreen(props: AskScreenProps) {
   const [usePortfolio, setUsePortfolio] = useState(false);
   const [allowance, setAllowance] = useState(props.allowance);
   const [aiConsent, setAiConsent] = useState(props.aiConsent);
+  const [guideSlug, setGuide] = useState<string | null>(null);
+  /** Taken offline while this page was open. */
+  const [retired, setRetired] = useState<string[]>([]);
   const [announcement, setAnnouncement] = useState('');
   const [split, setSplit] = useState(props.split);
   const [side, setSide] = useState<Side>(props.side ?? 'chat');
@@ -75,6 +81,11 @@ export function AskScreen(props: AskScreenProps) {
   const { items, running, conversationId } = state;
   const started = items.length > 0 || board !== null;
   const factsOnly = !props.ai.configured || !aiConsent;
+  const gone = retiredGuide(state.failed);
+  if (gone && !retired.includes(gone)) setRetired([...retired, gone]);
+  // A guide steers what the AI writes. Without AI it would change nothing, so none is offered.
+  const guides = factsOnly ? [] : props.guides.filter((g) => !retired.includes(g.slug));
+  const guide = guides.find((g) => g.slug === guideSlug) ?? null;
 
   // Give the conversation its own address without leaving the page, so a reload or a shared tab finds it.
   useEffect(() => {
@@ -86,7 +97,7 @@ export function AskScreen(props: AskScreenProps) {
   useEffect(() => { if (started && !asked.current) input.current?.focus({ preventScroll: true }); asked.current = started; }, [started]);
   const step = running?.steps.at(-1);
   const lastItem = items.at(-1)?.key;
-  // The newest question stays at the top: when a saved conversation opens, when it is asked, and when its answer lands.
+  // The newest question stays at the top: when a saved conversation opens, when it is asked, and when its answer, or the reason there is none, lands.
   const opened = useRef(false);
   useEffect(() => {
     const first = !opened.current;
@@ -95,7 +106,7 @@ export function AskScreen(props: AskScreenProps) {
     const calm = first || matchMedia('(prefers-reduced-motion: reduce)').matches;
     opened.current = true;
     latest.current?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
-  }, [lastItem]);
+  }, [lastItem, state.failed]);
   // An answer is being written in another tab: look again until it is there.
   const waiting = props.conversation?.waiting === true && !running && isOpen(items.at(-1)?.content);
   useEffect(() => {
@@ -107,10 +118,11 @@ export function AskScreen(props: AskScreenProps) {
   const send = useCallback((q: AskInput) => {
     setAnnouncement('Working on your answer.');
     setQuestion('');
-    void ask(q);
-  }, [ask]);
+    void ask(q, props.guides.find((g) => g.slug === q.lensSlug)?.title);
+  }, [ask, props.guides]);
+  const withGuide = guide ? { lensSlug: guide.slug } : {};
   const submit = () => {
-    send({ question: question.trim(), depth: factsOnly ? 'quick' : depth, instrumentIds: companies.map((c) => c.id), includePortfolio: usePortfolio && !factsOnly });
+    send({ question: question.trim(), depth: factsOnly ? 'quick' : depth, instrumentIds: companies.map((c) => c.id), includePortfolio: usePortfolio && !factsOnly, ...withGuide });
     // The board keeps the companies from here on. One report asked for is not a wish for the next question too.
     if (board) setCompanies([]);
     setDepth('quick');
@@ -120,7 +132,7 @@ export function AskScreen(props: AskScreenProps) {
   const pick = (q: string) => {
     if (running || (!factsOnly && allowance !== null && !canAfford(allowance, 'quick'))) return fill(q);
     setSide('chat');
-    send({ question: q, depth: 'quick', instrumentIds: board ? [] : companies.map((c) => c.id), includePortfolio: false });
+    send({ question: q, depth: 'quick', instrumentIds: board ? [] : companies.map((c) => c.id), includePortfolio: false, ...withGuide });
   };
   const show = (to: Side) => { setSide(to); setSeen(control.shown); };
   const showChange = (change: string) => {
@@ -140,6 +152,7 @@ export function AskScreen(props: AskScreenProps) {
     <Composer
       size={started ? 'thread' : 'start'} question={question} onQuestion={setQuestion} companies={companies.filter((c) => !board?.companies.some((b) => b.id === c.id))} onCompanies={setCompanies} onBoard={board?.companies ?? []}
       depth={depth} onDepth={setDepth} usePortfolio={usePortfolio} onUsePortfolio={setUsePortfolio} hasPortfolio={props.hasPortfolio} allowance={allowance} factsOnly={factsOnly} uploads={props.uploads} ownFigures={props.ownFigures}
+      guides={guides} guide={guide} onGuide={setGuide}
       onUndo={board?.canUndo ? () => void control.step('undo').then((done) => { if (done) setAnnouncement('The last change to the board was undone.'); }) : null}
       running={running !== null} onAsk={submit} onStop={() => { stop(); setAnnouncement('Stopped.'); input.current?.focus(); }} inputRef={input}
     />

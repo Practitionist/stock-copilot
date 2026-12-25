@@ -26,6 +26,7 @@ If a page and the code disagree, the code is right and the page needs fixing.
 ### Product
 - [Feature catalogue](product/feature-catalogue.md)
 - [UX flows](product/ux-flows.md)
+- [Working together](product/working-together.md): how the business person, the operator and customers use guides and test questions
 
 ### Requirements
 - [Functional](requirements/functional.md): what it must do, with ids

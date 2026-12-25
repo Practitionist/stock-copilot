@@ -103,30 +103,31 @@ model Message {
 
 // Audit record of every AI run. userId becomes null when an account is erased but the record must be retained.
 model AiRun {
-  id             String      @id @default(cuid())
-  userId         String?     @map("user_id")
+  id             String         @id @default(cuid())
+  userId         String?        @map("user_id")
   kind           RunKind
-  status         RunStatus   @default(QUEUED)
-  instrumentId   String?     @map("instrument_id")
-  conversationId String?     @map("conversation_id")
-  idempotencyKey String?     @unique @map("idempotency_key")
+  status         RunStatus      @default(QUEUED)
+  instrumentId   String?        @map("instrument_id")
+  conversationId String?        @map("conversation_id")
+  idempotencyKey String?        @unique @map("idempotency_key")
   input          Json
-  evidence       Json        @default("{}") // facts and passage ids given to the model
+  evidence       Json           @default("{}") // facts and passage ids given to the model
   output         Json?
   validation     Json?
-  modelId        String?     @map("model_id")
-  promptRefs     Json        @default("[]") @map("prompt_refs") // [{id, version}]
-  inputTokens    Int         @default(0) @map("input_tokens")
-  outputTokens   Int         @default(0) @map("output_tokens")
-  costMicroUsd   Int         @default(0) @map("cost_micro_usd")
-  latencyMs      Int?        @map("latency_ms")
+  modelId        String?        @map("model_id")
+  promptRefs     Json           @default("[]") @map("prompt_refs") // [{id, version}]
+  inputTokens    Int            @default(0) @map("input_tokens")
+  outputTokens   Int            @default(0) @map("output_tokens")
+  costMicroUsd   Int            @default(0) @map("cost_micro_usd")
+  latencyMs      Int?           @map("latency_ms")
   error          String?
-  requestId      String?     @map("request_id")
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  finishedAt     DateTime?   @map("finished_at") @db.Timestamptz(6)
-  user           User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
-  instrument     Instrument? @relation(fields: [instrumentId], references: [id], onDelete: SetNull)
+  requestId      String?        @map("request_id")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt     DateTime?      @map("finished_at") @db.Timestamptz(6)
+  user           User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  instrument     Instrument?    @relation(fields: [instrumentId], references: [id], onDelete: SetNull)
   steps          AiRunStep[]
+  tests          TestQuestion[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([status, createdAt])
@@ -155,14 +156,15 @@ model AiRunStep {
 
 // Investment lenses, editable in admin. System and safety prompts live in code.
 model Lens {
-  id              String        @id @default(cuid())
-  slug            String        @unique
+  id              String         @id @default(cuid())
+  slug            String         @unique
   title           String
   description     String
-  activeVersionId String?       @unique @map("active_version_id")
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  activeVersionId String?        @unique @map("active_version_id")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
   versions        LensVersion[]
+  tests           TestQuestion[]
 
   @@map("lenses")
 }
@@ -188,6 +190,31 @@ model LensVersion {
 
   @@unique([lensId, version])
   @@map("lens_versions")
+}
+
+// A question staff ask to judge the answers, with its latest answer and verdict. Written by staff, never by a customer,
+// so staff may read it. Names nobody: who did what is in the change log.
+model TestQuestion {
+  id              String     @id @default(cuid())
+  question        String
+  mustCover       String     @map("must_cover") // what a good answer must say, in plain words
+  instrumentId    String     @map("instrument_id")
+  lensId          String?    @map("lens_id") // the newest version of this lens is used, live or not
+  answer          Json? // contracts/copilot.ts MessageContent
+  answeredWith    String?    @map("answered_with") // the lens and version that answer was written with
+  answeredAt      DateTime?  @map("answered_at") @db.Timestamptz(6)
+  runId           String?    @map("run_id")
+  runningSince    DateTime?  @map("running_since") @db.Timestamptz(6)
+  verdict         String? // GOOD | NEEDS_WORK, about this answer; null until someone has judged it
+  note            String?
+  previousVerdict String?    @map("previous_verdict") // the last verdict given to an earlier answer
+  previousNote    String?    @map("previous_note")
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  instrument      Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  lens            Lens?      @relation(fields: [lensId], references: [id], onDelete: SetNull)
+  run             AiRun?     @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@map("test_questions")
 }
 
 enum ThesisStatus {

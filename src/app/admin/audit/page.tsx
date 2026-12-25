@@ -16,6 +16,9 @@ function describe(meta: unknown): string {
   return Object.entries(meta).map(([key, v]) => (v && typeof v === 'object' && 'from' in v && 'to' in v ? `${key}: ${show(v.from)} to ${show(v.to)}` : `${key}: ${show(v)}`)).join(', ');
 }
 
+/** On screen a lens is called a guide. */
+const plain = (code: string) => code.replace(/^lens\b/, 'guide');
+
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await requireUser(['business_admin', 'staff_engineer']);
   const page = Math.min(10_000, Math.max(1, Math.trunc(Number((await searchParams).page)) || 1));
@@ -31,7 +34,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             {rows.map((r) => (
               <Tr key={r.id}>
                 <Th scope="row" className="font-normal whitespace-nowrap">{formatDateTime(r.createdAt)}</Th>
-                <Td label="What">{r.action}</Td><Td label="On" className="break-all">{r.target ?? 'Not recorded'}</Td>
+                <Td label="What">{plain(r.action)}</Td><Td label="On" className="break-all">{r.target ? plain(r.target) : 'Not recorded'}</Td>
                 <Td label="Details" className="break-words">{describe(r.meta) || 'None'}</Td><Td label="Reason" className="break-words">{r.reason ?? 'Not given'}</Td>
                 <Td label="Made by" className="break-all">{r.actorId ?? 'The system'}</Td>
               </Tr>
