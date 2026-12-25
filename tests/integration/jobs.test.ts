@@ -38,14 +38,14 @@ describe('cron route', () => {
     setSecret(SECRET);
     const load = async (source: string) => { process.env.INSTRUMENT_LIST_SOURCE = source; resetEnvForTests(); return (await run('refreshInstruments', `Bearer ${SECRET}`)).body; };
     try {
-      assert.deepEqual((await load('')).counts, { total: 42, changed: 42 });
+      assert.deepEqual((await load('')).counts, { total: 58, changed: 58 });
       globalThis.fetch = (async () => Response.json({ rows: [['LISTED', 'Listed Co', 'CIK:0000000001', 'EQ', 'NYSE', 'US']] })) as typeof fetch;
-      assert.deepEqual((await load('https://list.example/x?key=PRIVATEKEY')).counts, { total: 43, changed: 1 });
+      assert.deepEqual((await load('https://list.example/x?key=PRIVATEKEY')).counts, { total: 59, changed: 1 });
       globalThis.fetch = (async () => new Response('', { status: 403 })) as typeof fetch;
       for (const source of ['https://list.example/x?key=PRIVATEKEY', 'http://list.example/PRIVATEKEY', '/nowhere/PRIVATEKEY.json']) assert.equal((await load(source)).status, 'FAILED', source);
       const saved = await db.jobRun.findMany({ where: { name: 'refreshInstruments' } });
       assert.ok(saved.length === 5 && !JSON.stringify(saved).includes('PRIVATEKEY'));
-      assert.equal(await db.instrument.count(), 43);
+      assert.equal(await db.instrument.count(), 59);
     } finally { delete process.env.INSTRUMENT_LIST_SOURCE; await clearMarket(); }
   });
   it('stores official exchange rates once and reports a failed download', async () => {

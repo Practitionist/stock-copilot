@@ -129,7 +129,7 @@ describe('the shape of a request', () => {
     assert.ok(!parse(add({ type: 'note', text: 'Mine', by: 'COPILOT', citations: [] })));
   });
   it('is limited in size', () => {
-    assert.ok(!parse({ op: 'setCompanies', companyIds: Array(6).fill('NSE:A') }));
+    assert.ok(!parse({ op: 'setCompanies', companyIds: Array(11).fill('NSE:A') }));
     assert.ok(!parse(add({ type: 'note', text: 'x'.repeat(1201) } as never)));
     assert.ok(!parse({ op: 'setSpan', span: { periodType: 'ANNUAL', count: 50 } }));
   });

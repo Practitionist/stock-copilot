@@ -5,6 +5,7 @@ import { checkText, HEADLINE, type EvidenceIndex } from './answer.ts';
 import { companyFinder } from './binding.ts';
 import type { Fact } from './factsheet.ts';
 import { extractNumbers, matchesFact, normaliseText } from './grounding.ts';
+import { placeInWords, saysPlace } from './ranking.ts';
 import { sentencesOf } from './sentences.ts';
 import { findTerms } from './terms.ts';
 
@@ -55,7 +56,9 @@ function settleText(block: Said, title: string | undefined, evidence: EvidenceIn
   const sentences = sentencesOf(block.text), good = sentences.filter((s) => passes({ text: `${s}.`, citationIds: block.citationIds }));
   const kept = good.map((s) => `${s}.`).join(' '), has = (f: Fact) => meant(kept, [f]).length > 0;
   const rest = [...new Set(sentences.filter((s) => !good.includes(s)).flatMap((s) => meant(s, cited, evidence)))].filter((f) => !has(f));
-  const ours = sayFacts(rest, limits);
+  // "The lowest of them all" said in words we cannot check is a question of place, so the place we work out is what is said.
+  const places = sentences.some((s) => !good.includes(s) && saysPlace(s)) ? rest.slice(0, 2).map((f) => (f.company ? placeInWords(f, [...evidence.facts.values()], shortName(f.company), small(what(f) ?? '')) : null)) : [];
+  const ours = places.length && places.every((x) => x !== null) ? { text: places.join(' '), citationIds: rest.slice(0, 2).map((f) => f.id) } : sayFacts(rest, limits);
   if (!ours) return null;
   const both = { text: [kept, ours.text].filter(Boolean).join(' '), citationIds: block.citationIds };
   return kept && passes(both) ? both : passes(ours) ? ours : null;

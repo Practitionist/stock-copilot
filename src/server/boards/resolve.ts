@@ -1,7 +1,7 @@
 import 'server-only';
 import { buildFlow, flowInput } from '@/components/charts/geometry/flow';
 import {
-  METRIC_BY_KEY, screenQuerySchema, type BoardBlock, type BoardCompany, type BoardPassage, type Citation, type CompareCell, type MetricPoint, type MetricSeries, type RedFlag, type ResolvedBlock, type ResolvedBoard, type StatementLines,
+  BOARD_LIMITS, METRIC_BY_KEY, screenQuerySchema, type BoardBlock, type BoardCompany, type BoardPassage, type Citation, type CompareCell, type MetricPoint, type MetricSeries, type RedFlag, type ResolvedBlock, type ResolvedBoard, type StatementLines,
 } from '@/contracts';
 import { gapNotes, GENERAL_STATEMENTS, LENDER_STATEMENTS, rowsFor } from '@/features/company/statement-rows';
 import { headingOf } from '@/lib/board/describe';
@@ -25,6 +25,7 @@ import { viewerMarket } from '@/server/reports/viewer-market';
 import { columnsFor, PLAIN_LOOK } from '@/features/screener/look';
 import { boardCompanies } from './companies';
 import { currencyNote, lineUp, type Entry } from './line-up';
+import { statedNotes } from './stated';
 import type { BoardRecord } from './store';
 
 type PassageCitation = Extract<Citation, { type: 'passage' }>;
@@ -73,7 +74,7 @@ export async function resolveBoard(record: BoardRecord, viewerId: string | null,
   const passages = of('quotes').flatMap((b) => b.passages);
   const cited = [...new Set(of('note').flatMap((b) => b.citations.flatMap((c) => (c.type === 'passage' ? [c.filingId] : reportsBehind(c.provenance.source)))))];
   const market = viewerMarket(viewerId, board.companyIds, shared);
-  const yearly = measured.some((b) => b.type === 'tiles' || (b.type === 'compare' && b.over === 'latest'));
+  const yearly = measured.some((b) => b.type === 'tiles' || (b.type === 'chart' && b.kind === 'rank') || (b.type === 'compare' && b.over === 'latest'));
 
   const [companies, history, lines, years, flags, screens, quotes, readable, own] = await Promise.all([
     boardCompanies(board.companyIds, viewerId),
@@ -132,7 +133,7 @@ function entry(s: Sources, company: BoardCompany, key: string): Entry[] {
   const annual = history.filter((p) => p.periodType === 'ANNUAL');
   const end = latestPeriods(annual).get(`${key}|ANNUAL`);
   const series: MetricSeries = { definition, history, latest: annual.find((p) => p.periodEnd === end) ?? null };
-  return [{ company, series, reason: !fits ? `Not a meaningful measure for ${KIND[company.entityType]}.` : company.coverage || history.length ? null : NO_ACCOUNTS }];
+  return [{ company, series, reason: !fits ? `Not a meaningful measure for ${KIND[company.entityType]}.` : history.length || company.coverage ? null : NO_ACCOUNTS }];
 }
 
 function fill(b: BoardBlock, s: Sources): Filled {
@@ -141,10 +142,12 @@ function fill(b: BoardBlock, s: Sources): Filled {
     case 'tiles': {
       const entries = mine.flatMap((c) => b.metricKeys.flatMap((k) => entry(s, c, k)));
       const tiles = entries.map(({ company, series, reason }) => ({ companyId: company.id, series, reason: series.latest?.value != null ? null : reason ?? series.latest?.reason ?? 'We hold no full-year figure for this measure.' }));
-      return tiles.length ? { data: { tiles }, reason: null, cautions: overTime(mine, entries.map((e) => ({ ...e, series: { ...e.series, history: e.series.history.filter((p) => p.periodType === 'ANNUAL') } }))) } : empty('There is nothing to show here.');
+      return tiles.length ? { data: { tiles }, reason: null, notes: statedNotes(entries), cautions: overTime(mine, entries.map((e) => ({ ...e, series: { ...e.series, history: e.series.history.filter((p) => p.periodType === 'ANNUAL') } }))) } : empty('There is nothing to show here.');
     }
     case 'chart': {
       const entries = mine.flatMap((c) => b.metricKeys.flatMap((k) => entry(s, c, k)));
+      const focus = b.focus && mine.some((c) => c.id === b.focus) ? b.focus : null;
+      if (b.kind === 'rank') return ranking(entries, focus, s);
       const { periods, series, notes } = lineUp(entries, s.board.span, s.board.companyIds);
       const drawn = series.filter((x) => x.values.some((v) => v !== null));
       const missing = series.flatMap((x, i) => (drawn.includes(x) ? [] : [`${x.name}: ${entries[i].reason ?? whyEmpty(x.reasons, s.board.span.periodType)}`]));
@@ -152,7 +155,7 @@ function fill(b: BoardBlock, s: Sources): Filled {
       const [first, second] = drawn;
       const combo = b.kind === 'combo' && drawn.length === 2;
       const amounts = drawn.find((x) => x.currency);
-      return { data: { kind: b.kind === 'combo' && !combo ? 'bars' : b.kind, unit: first.unit, lineUnit: combo ? second.unit : null, currency: amounts?.currency ?? null, periods, series: drawn }, reason: null, notes: [...notes, ...missing], cautions: overTime(mine, entries, endsOf(drawn)) };
+      return { data: { kind: b.kind === 'combo' && !combo ? 'bars' : b.kind, focus, higherIsBetter: null, unit: first.unit, lineUnit: combo ? second.unit : null, currency: amounts?.currency ?? null, periods, series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))], cautions: overTime(mine, entries, endsOf(drawn)) };
     }
     case 'compare': return b.over === 'latest' ? latestTable(b, mine, s) : spanTable(b, mine, s);
     case 'statements': {
@@ -212,6 +215,20 @@ function whyEmpty(reasons: readonly (string | null)[], periodType: 'ANNUAL' | 'Q
   return known.length === 1 && !/this period/.test(known[0]) ? known[0] : known.find((r) => !/this period/.test(r)) ?? `We hold no ${periodType === 'ANNUAL' ? 'yearly' : 'quarterly'} figures.`;
 }
 
+/** The newest full year that every company with this measure has. When there is none, the one that most of them have. */
+function ranking(entries: readonly Entry[], focus: string | null, s: Sources): Filled {
+  const { periods, series, notes } = lineUp(entries, { periodType: 'ANNUAL', count: BOARD_LIMITS.maxYears }, s.board.companyIds);
+  const having = periods.map((_, i) => series.filter((x) => x.values[i] !== null).length), at = having.lastIndexOf(Math.max(0, ...having));
+  const missing = series.flatMap((x, i) => (at >= 0 && x.values[at] !== null ? [] : [`${x.name}: ${entries[i].reason ?? `not in the comparison, because we have no figure for ${periods[at]?.short ?? 'this year'}.`}`]));
+  if (at < 0 || !having[at]) return empty(missing.join(' ') || 'There is nothing to show here.');
+  const { definition: d } = entries[0].series, best = d.higherIsBetter === false ? 1 : -1;
+  const order = series.filter((x) => x.values[at] !== null).sort((a, b) => (a.values[at]! - b.values[at]!) * best);
+  // The source of this very year, which may be an older report than the newest one.
+  const from = (x: (typeof order)[number]) => entries.find((e) => e.company.id === x.companyId)!.series.history.find((p) => p.periodType === 'ANNUAL' && p.periodEnd.slice(0, 10) === x.ends[at])?.provenance ?? x.source;
+  const drawn = order.map((x) => ({ ...x, values: [x.values[at]], reasons: [null], ends: [x.ends[at]], source: from(x) }));
+  return { data: { kind: 'rank', focus, higherIsBetter: d.higherIsBetter, unit: d.unit, lineUnit: null, currency: drawn.find((x) => x.currency)?.currency ?? null, periods: [periods[at]], series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))] };
+}
+
 function latestTable(b: Of<'compare'>, mine: BoardCompany[], s: Sources): Filled {
   const rows = b.metricKeys.flatMap((key) => {
     const entries = mine.flatMap((c) => entry(s, c, key));
@@ -233,7 +250,7 @@ function latestTable(b: Of<'compare'>, mine: BoardCompany[], s: Sources): Filled
   const differ = new Set(known.map(([, e]) => formatPeriod(e))).size > 1;
   return {
     data: { over: 'latest', rows }, reason: null,
-    notes: [differ ? `The latest full years ended at different times: ${known.map(([n, e]) => `${n} ${formatPeriod(e)}`).join(', ')}.` : null, rows.some((r) => r.unit === 'currency') ? currencyNote(mine) : null],
+    notes: [differ ? `The latest full years ended at different times: ${known.map(([n, e]) => `${n} ${formatPeriod(e)}`).join(', ')}.` : null, rows.some((r) => r.unit === 'currency') ? currencyNote(mine) : null, ...statedNotes(b.metricKeys.flatMap((k) => mine.flatMap((c) => entry(s, c, k))))],
     cautions: mine.flatMap((c) => inName(mine, c, [...new Set(rows.flatMap((r) => { const p = r.cells.find((x) => x.companyId === c.id)?.point; return p?.caution && isGrowth(p.key) ? [p.caution] : []; }))])),
   };
 }
@@ -241,5 +258,5 @@ function spanTable(b: Of<'compare'>, mine: BoardCompany[], s: Sources): Filled {
   const entries = b.metricKeys.flatMap((k) => mine.flatMap((c) => entry(s, c, k)));
   const { periods, series, notes } = lineUp(entries, s.board.span, s.board.companyIds);
   if (!periods.length) return empty(series.length ? `${mine[0]?.short}: ${entries[0].reason ?? whyEmpty(series[0].reasons, s.board.span.periodType)}` : 'There is nothing to show here.');
-  return { data: { over: 'span', periods, series }, reason: null, notes: [...notes, series.some((x) => x.unit === 'currency') ? currencyNote(mine) : null], cautions: overTime(mine, entries, endsOf(series)) };
+  return { data: { over: 'span', periods, series }, reason: null, notes: [...notes, series.some((x) => x.unit === 'currency') ? currencyNote(mine) : null, ...statedNotes(entries, endsOf(series))], cautions: overTime(mine, entries, endsOf(series)) };
 }

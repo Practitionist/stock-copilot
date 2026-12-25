@@ -60,7 +60,7 @@ async function whatIf(): Promise<WhatIf | null> {
 }
 
 async function covered(): Promise<Covered[]> {
-  const rows = await db.instrument.findMany({ where: { coverage: true }, orderBy: [{ country: 'asc' }, { name: 'asc' }], take: 100 });
+  const rows = await db.instrument.findMany({ where: { coverage: true, statements: { some: {} } }, orderBy: [{ country: 'asc' }, { name: 'asc' }], take: 100 });
   return rows.map((r) => ({ id: r.id, name: shortName(toInstrument(r)), country: r.country === 'IN' ? 'IN' : 'US', href: `/companies/${encodeURIComponent(r.exchange)}/${encodeURIComponent(r.symbol)}` }));
 }
 
@@ -72,7 +72,7 @@ const load = unstable_cache(async (): Promise<LandingData> => {
   // Throwing keeps an empty database out of the cache, so the page recovers as soon as figures are loaded.
   if (known.length === 0) throw new Error('No question on the front page has figures');
   return { demos: known, talk: talking, flow: flow && { ...flow.answer, board: only(flow.answer.board, 'moneyFlow') }, whatIf: scenario, facts: numbers, covered: companies, free: free?.active ? { quick: free.quickPerMonth } : null };
-}, ['landing-v7'], { revalidate: 3600 });
+}, ['landing-v8'], { revalidate: 3600 });
 
 const WAIT_MS = 5000;
 /** Null when the database is missing, down, empty or slow. The page has a version without figures for that. */

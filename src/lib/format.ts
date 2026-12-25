@@ -3,7 +3,8 @@
  * browser, so dates use an explicit timezone and our own month names (ICU versions disagree on "Sep"/"Sept").
  */
 export type CurrencyCode = 'INR' | 'USD';
-export type UnitKind = 'percent' | 'ratio' | 'currency' | 'score' | 'days' | 'count';
+/** `finePercent`: shares so small that the second decimal tells companies apart, such as bad loans of 1.15% and 1.20%. */
+export type UnitKind = 'percent' | 'finePercent' | 'ratio' | 'currency' | 'score' | 'days' | 'count';
 
 export const NOT_AVAILABLE = 'Not available';
 const MINUS = '\u2212';
@@ -71,6 +72,7 @@ export function formatByUnit(value: number | null | undefined, unit: UnitKind, c
   if (value == null || !Number.isFinite(value)) return NOT_AVAILABLE;
   switch (unit) {
     case 'percent': return formatPercent(value);
+    case 'finePercent': return formatPercent(value, { digits: 2 });
     case 'ratio': return formatRatio(value);
     case 'currency': return formatMoney(value, currency, { compact: true });
     case 'days': return `${formatNumber(value, 0)} ${Math.round(value) === 1 ? 'day' : 'days'}`;
@@ -78,6 +80,9 @@ export function formatByUnit(value: number | null | undefined, unit: UnitKind, c
     case 'count': return formatNumber(value, 0, currency);
   }
 }
+
+const FINE: ReadonlySet<string> = new Set(['gross_npa', 'net_npa', 'nim', 'roa', 'credit_cost']);
+export const shownUnit = <U extends UnitKind>(metricKey: string, unit: U): U | 'finePercent' => (unit === 'percent' && FINE.has(metricKey) ? 'finePercent' : unit);
 
 /** Formats a metric in the currency its accounts use, never the share's. An amount without a known currency is not shown. */
 export function formatMetric(point: { value: number | null; currency: string | null }, unit: UnitKind): string {

@@ -47,9 +47,9 @@ export async function coverageCounts(): Promise<Record<'IN' | 'US', { listed: nu
   return { IN: of('IN'), US: of('US') };
 }
 
-/** A few companies with figures, to start from. The chosen market comes first. */
+/** A few companies with accounts, to start from. The chosen market comes first. */
 export async function starterCompanies(market: 'IN' | 'US', take = 6): Promise<InstrumentRef[]> {
-  const rows = await db.instrument.findMany({ where: { coverage: true }, select: REF, orderBy: [{ phase: 'asc' }, { name: 'asc' }], take: 60 });
+  const rows = await db.instrument.findMany({ where: { coverage: true, statements: { some: {} } }, select: REF, orderBy: [{ phase: 'asc' }, { name: 'asc' }], take: 60 });
   const refs = rows.map(toInstrument);
   return [...refs.filter((r) => r.country === market), ...refs.filter((r) => r.country !== market)].slice(0, take);
 }

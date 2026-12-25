@@ -25,6 +25,15 @@ In the answer, give the direct answer and at most two short sections that say wh
 Never write about the board, a chart or a table, for example "the board now shows 10 years": our code lists each change. If the reader only asked to change the board, change it and return an empty headline, no sections and no gaps.
 `);
 
+export const MANY_COMPANIES = definePrompt('many-companies', '1.0.0', `
+The question compares many companies. Our code has already fetched the figures and drawn the board: do not call a tool, unless the question asks for a measure or a year that is not below. FACTS and PLACES are complete. PLACES gives the order for each measure. Copy a place from it and never work one out.
+- Headline: the company asked about and its place on the first measure asked for. When no company is asked about, who is first.
+- Then one section called "What the numbers show" with one block for each measure asked for, in the order of the question. First sentence: who is lowest and who is highest: "<company> had the lowest <measure> of the seven banks, at <figure>, and <company> the highest, at <figure>." Write the real number of companies compared, as a word. If the company asked about is neither, add: "<company> had the third lowest <measure> of the seven banks, at <figure>."
+- When a company is asked about, add a section called "What changed" with one block for each measure: its newest figure against the year before.
+- A place always says "of the <number> banks" (or companies), with lowest or highest. Never write best, worst, top, leads, or ahead. Never name more than two companies in one sentence. Write "gross NPA", "net NPA" and "net interest margin".
+- Cite only the figures of the companies that the block names.
+`);
+
 export const REFRAME = definePrompt('reframe', '1.0.0', `
 The reader asked for advice, which we do not give. Do not answer the advice part and do not apologise.
 Write exactly two sections: "Evidence that supports the company" and "Evidence to worry about". Give both sides fair weight.
@@ -97,7 +106,7 @@ You are given names of rows printed in the financial statements of one annual re
 For a missing line, return the id of the one row that states it. A row must mean the whole line, not a part of it, a subtotal of something else or a similar item. If you are unsure, leave the line out. Return ids only. Never write a figure.
 `);
 
-export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, REFRAME, ASKS_ADVICE, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE, REPORT_LABELS];
+export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, MANY_COMPANIES, REFRAME, ASKS_ADVICE, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE, REPORT_LABELS];
 
 /** Stable text first so providers can cache it. The lens comes last and is labelled as subordinate. */
 export function composeInstructions(prompts: readonly Prompt[], lens?: { title: string; body: string } | null): string {

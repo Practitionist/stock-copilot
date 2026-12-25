@@ -115,17 +115,17 @@ describe('a question without a model', () => {
     const r = await plain(p, 'Compare it with Example Bank', { instrumentIds: ['NSE:EXAMPLE'] });
     assert.deepEqual((await boardOf(p, r.conversationId)).board.companyIds, ['NSE:EXAMPLE', 'NSE:EXBANK']);
   });
-  it('takes five companies and says who is left out, and names those without accounts', async () => {
-    const p = await investor();
-    for (const n of ['Una', 'Dua', 'Tria', 'Quadra']) await db.instrument.upsert({ where: { id: `NSE:${n.toUpperCase()}Z` }, create: { id: `NSE:${n.toUpperCase()}Z`, exchange: 'NSE', symbol: `${n.toUpperCase()}Z`, name: `${n}zed Works Limited`, country: 'IN', currency: 'INR', entityType: 'GENERAL', coverage: false }, update: {} });
-    const base = fakeDeps(), made = (await db.instrument.findMany({ where: { symbol: { in: ['UNAZ', 'DUAZ', 'TRIAZ', 'QUADRAZ'] } } })).map((i) => ({ id: i.id, exchange: i.exchange, symbol: i.symbol, name: i.name, country: 'IN' as const, currency: 'INR' as const, entityType: i.entityType, sector: null, coverage: false }));
+  it('takes ten companies and says who is left out, and names those without accounts', async () => {
+    const p = await investor(), names = ['Una', 'Dua', 'Tria', 'Quadra', 'Penta', 'Hexa', 'Septa', 'Octa', 'Nona'], idOf = (n: string) => `NSE:${n.toUpperCase()}Z`;
+    for (const n of names) await db.instrument.upsert({ where: { id: idOf(n) }, create: { id: idOf(n), exchange: 'NSE', symbol: `${n.toUpperCase()}Z`, name: `${n}zed Works Limited`, country: 'IN', currency: 'INR', entityType: 'GENERAL', coverage: false }, update: {} });
+    const base = fakeDeps(), made = names.map((n) => ({ id: idOf(n), exchange: 'NSE', symbol: `${n.toUpperCase()}Z`, name: `${n}zed Works Limited`, country: 'IN' as const, currency: 'INR' as const, entityType: 'GENERAL' as const, sector: null, coverage: false }));
     const deps = fakeDeps({ market: { ...base.market, searchInstruments: async (q, o) => [...await base.market.searchInstruments(q, o), ...made.filter((i) => i.name.toLowerCase().startsWith(q.toLowerCase()))] } });
     const say = (text: string) => ask(p.id, question({ question: text, instrumentIds: [] }), { configured: false, deps });
-    const r = await say('Compare Example Industries, Example Bank, Unazed Works, Duazed Works, Triazed Works and Quadrazed Works');
+    const r = await say(`Compare Example Industries, Example Bank, ${names.slice(0, -1).map((n) => `${n}zed Works`).join(', ')} and Nonazed Works`);
     const message = r.message as Answered;
-    assert.deepEqual((await boardOf(p, r.conversationId)).board.companyIds, ['NSE:EXAMPLE', 'NSE:EXBANK', 'NSE:UNAZ', 'NSE:DUAZ', 'NSE:TRIAZ']);
-    assert.ok(message.answer.gaps.includes('You named 6 companies. A board holds up to 5, so Quadrazed Works is left out.'), JSON.stringify(message.answer.gaps));
-    assert.deepEqual(message.uncovered?.map((c) => c.name), ['Unazed Works', 'Duazed Works', 'Triazed Works']);
+    assert.deepEqual((await boardOf(p, r.conversationId)).board.companyIds, ['NSE:EXAMPLE', 'NSE:EXBANK', ...names.slice(0, 8).map(idOf)]);
+    assert.ok(message.answer.gaps.includes('You named 11 companies. A board holds up to 10, so Nonazed Works is left out.'), JSON.stringify(message.answer.gaps));
+    assert.deepEqual(message.uncovered?.map((c) => c.name), names.slice(0, 8).map((n) => `${n}zed Works`));
     const one = (await say('What are the margins of Unazed Works?')).message as Answered;
     assert.deepEqual(one.uncovered, [{ id: 'NSE:UNAZ', name: 'Unazed Works' }]);
   });

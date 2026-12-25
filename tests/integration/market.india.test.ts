@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { closeDb } from './auth.support.ts';
 import { clearMarket, makeInstrument, statementItems } from '../fixtures/market/factories.ts';
+import { loadBankReports } from '@/server/market/bank-reports';
+import { PRIVATE_SECTOR_BANKS } from '@/server/market/small-list';
 import { answerFromRecordings, RECORDED_COMPANIES } from '../../scripts/seed/recorded.ts';
 import { screenQuerySchema } from '@/contracts';
 import { db } from '@/server/db';
@@ -72,11 +74,28 @@ describe('Indian companies from their US annual reports', () => {
     const unit = (await marketService.getCompany('NYSE:HDB'))!;
     assert.match(unit.dataGaps.join('\n'), /shown under NSE:HDFCBANK/);
   });
-  it('give HDFC Bank the lender measures the report supports, and no others', async () => {
-    const at = async (key: string) => Number((await annual('NSE:HDFCBANK', key)).value?.toFixed(2));
-    assert.deepEqual([await at('gross_npa'), await at('casa')], [1.31, 34.75]); // the report states 1.3 percent
-    for (const key of ['nim', 'net_npa', 'capital_adequacy']) assert.deepEqual([(await annual('NSE:HDFCBANK', key)).value, (await annual('NSE:HDFCBANK', key)).status], [null, 'INSUFFICIENT_DATA']);
+  it('give HDFC Bank its lender measures from its Indian reports, and never two rulebooks in one series', async () => {
+    const points = await marketService.getMetrics('NSE:HDFCBANK', ['gross_npa', 'net_npa', 'nim', 'casa', 'roe'], { periodType: 'ANNUAL' });
+    // The US report would give 1.31 for bad loans in 2025.
+    const at = (key: string, year: number) => points.find((p) => p.key === key && p.periodEnd.startsWith(String(year)))?.value;
+    assert.deepEqual([at('gross_npa', 2026), at('gross_npa', 2025), at('net_npa', 2026), at('nim', 2026), at('casa', 2025), at('roe', 2026)], [1.15, 1.33, 0.38, 3.5, 34.8, 14.29]);
+    assert.ok(points.every((p) => p.stated && p.formulaVersion === 'stated@1' && p.provenance?.licence === 'PUBLIC' && /^Annual report 20\d\d-\d\d, HDFC Bank, page \d+$/.test(p.provenance.source) && /^https:\/\/www\.hdfc\.bank\.in\/.+\.pdf#page=\d+$/.test(p.provenance.sourceUrl ?? '')));
+    assert.equal((await annual('NSE:HDFCBANK', 'net_income')).stated, undefined);
     assert.ok((await marketService.getMetrics('NSE:HDFCBANK', ['roce'])).every((m) => m.status === 'NOT_APPLICABLE'));
+  });
+  it('load the other private banks, and mark every listed one of them as such', async () => {
+    const few = await db.instrument.count();
+    assert.deepEqual(await loadBankReports(), { tagged: 1, loaded: 1 }, 'only the banks that are there');
+    await upsertInstruments((await readCompanyList('')).filter((r) => PRIVATE_SECTOR_BANKS.includes(r.id)));
+    assert.equal(await db.instrument.count(), few + 19);
+    assert.deepEqual(await loadBankReports(), { tagged: 20, loaded: 7 });
+    const banks = await db.instrument.findMany({ where: { industry: 'Private sector bank' } });
+    assert.deepEqual([banks.length, banks.filter((b) => b.coverage).map((b) => b.symbol).sort()], [20, ['AXISBANK', 'HDFCBANK', 'ICICIBANK', 'IDFCFIRSTB', 'INDUSINDBK', 'KOTAKBANK', 'RBLBANK']]);
+    const [axis] = await marketService.getMetrics('NSE:AXISBANK', ['gross_npa'], { limit: 1 });
+    assert.deepEqual([axis.value, axis.stated?.label], [1.24, 'Gross non-performing advances to Gross Advances']);
+    // The ratios are all we hold of it, so its accounts are said to be missing and its own report can still be added.
+    try { assert.match((await marketService.getCompany('NSE:AXISBANK'))!.dataGaps.join('\n'), /Financial statements: [\s\S]+as the bank states them itself/); }
+    finally { await db.instrument.deleteMany({ where: { id: { in: PRIVATE_SECTOR_BANKS.filter((b) => b !== 'NSE:HDFCBANK') } } }); }
   });
   it('say beside the growth of HDFC Bank that it merged, wherever it is read from', async () => {
     const growth = await keptMarket.getMetrics('NSE:HDFCBANK', ['revenue_growth_yoy', 'net_margin'], { periodType: 'ANNUAL' });

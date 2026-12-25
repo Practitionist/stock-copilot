@@ -20,6 +20,7 @@ import { leadWithNewest, movedToGaps, SAYS_MISSING, settle } from '../validation
 import { findTerms } from '../validation/terms.ts';
 import { tidyDraft } from '../validation/tidy.ts';
 import { addMetrics } from '../tools/market-tools.ts';
+import { marginNotes } from './many.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
@@ -47,7 +48,7 @@ function ownNotes(answer: Answer, { input, ledger }: CopilotSession): string[] {
   const about = (key: string, ids: Iterable<string>) => [...ids].some((id) => ledger.facts.get(id)?.metricKeys?.includes(key));
   const cited = usesOf(answer).flatMap((u) => u.citationIds);
   const deposits = about('x:deposits', ledger.facts.keys()) && (about('x:deposits', cited) || about('x:debt', cited));
-  return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : []), ...ledger.cautionsFor(cited)];
+  return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : []), ...marginNotes(cited, ledger), ...ledger.cautionsFor(cited)];
 }
 /** `asked`: who noticed that advice was asked for. Only the gate's own cases were written as two sides, so only they are called that. */
 function finalise(answer: Answer, session: CopilotSession, asked: AskedBy): Answer {

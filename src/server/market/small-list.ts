@@ -20,4 +20,15 @@ const LARGE_INDIAN: readonly Row[] = [
   ['Power Grid Corporation of India Limited', 'POWERGRID', 'NSE'], ['Tata Steel Limited', 'TATASTEEL', 'NSE'], ['JSW Steel Limited', 'JSWSTEEL', 'NSE'], ['Coal India Limited', 'COALINDIA', 'NSE'], ['Nestle India Limited', 'NESTLEIND', 'NSE'],
   ['Adani Enterprises Limited', 'ADANIENT', 'NSE'], ['Hindustan Aeronautics Limited', 'HAL', 'NSE'], ['Avenue Supermarts Limited', 'DMART', 'NSE'], ['Eternal Limited', 'ETERNAL', 'NSE'], ['Bank of Baroda', 'BANKBARODA', 'NSE'],
 ];
-export const SMALL_LIST: readonly Row[] = [...RECORDED, ...LARGE_INDIAN];
+/** The rest of the private sector banks below. */
+const MORE_PRIVATE_BANKS: readonly Row[] = [
+  ['IndusInd Bank Limited', 'INDUSINDBK', 'NSE'], ['IDFC FIRST Bank Limited', 'IDFCFIRSTB', 'NSE'], ['RBL Bank Limited', 'RBLBANK', 'NSE'], ['Federal Bank Limited', 'FEDERALBNK', 'NSE'], ['YES Bank Limited', 'YESBANK', 'NSE'], ['Bandhan Bank Limited', 'BANDHANBNK', 'NSE'],
+  ['Karur Vysya Bank Limited', 'KARURVYSYA', 'NSE'], ['City Union Bank Limited', 'CUB', 'NSE'], ['South Indian Bank Limited', 'SOUTHBANK', 'NSE'], ['Karnataka Bank Limited', 'KTKBANK', 'NSE'], ['DCB Bank Limited', 'DCBBANK', 'NSE'], ['CSB Bank Limited', 'CSBBANK', 'NSE'],
+  ['Dhanlaxmi Bank Limited', 'DHANBANK', 'NSE'], ['Tamilnad Mercantile Bank Limited', 'TMB', 'NSE'], ['Jammu & Kashmir Bank Limited', 'J&KBANK', 'NSE'], ['IDBI Bank Limited', 'IDBI', 'NSE'],
+];
+export const SMALL_LIST: readonly Row[] = [...RECORDED, ...LARGE_INDIAN, ...MORE_PRIVATE_BANKS];
+/**
+ * Every listed bank under "Private Sector Banks" in the Reserve Bank of India's list of banks, read on 25 December 2026
+ * (rbi.org.in, Banks in India). Nainital Bank is on that list too, but its shares are not traded. Largest first where we hold figures.
+ */
+export const PRIVATE_SECTOR_BANKS: readonly string[] = ['HDFCBANK', 'ICICIBANK', 'AXISBANK', 'KOTAKBANK', ...MORE_PRIVATE_BANKS.map(([, symbol]) => symbol)].map((s) => `NSE:${s}`);

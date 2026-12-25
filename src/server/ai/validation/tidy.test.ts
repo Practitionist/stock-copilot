@@ -34,3 +34,9 @@ describe('tidying a draft', () => {
     assert.deepEqual(tidyDraft(draft('Nothing.', [], []), { drawn: false }).sections, []);
   });
 });
+
+it('writes how many companies there are as a word, and leaves figures and quotes alone', () => {
+  const said = (text: string) => tidyDraft({ headline: text, headlineCitationIds: ['f1'], sections: [], gaps: [], followUps: [] }, { drawn: false }).headline;
+  assert.equal(said('Alpha had the lowest NIM of the 7 private banks, at 3.5%.'), 'Alpha had the lowest NIM of the seven private banks, at 3.5%.');
+  assert.equal(said('It has 7 branches and says "of the 7 banks".'), 'It has 7 branches and says "of the 7 banks".');
+});

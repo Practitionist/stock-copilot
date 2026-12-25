@@ -47,7 +47,7 @@ A model, prompt or lens cannot go live unless all of these pass.
 
 Case data comes from public SEC filings and made-up `TEST` rows. No real user's question goes into the set without consent.
 
-## The 40 questions on Indian companies
+## The 46 questions on Indian companies
 
 `evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards. The plan of a report is scored apart from the report.
 
