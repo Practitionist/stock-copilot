@@ -23,7 +23,7 @@ export interface LensDetail extends LensSummary { versions: LensVersionView[]; h
 
 const audit = (tx: Tx, actorId: string, action: string, lensId: string, meta: Prisma.InputJsonObject, reason?: string) =>
   tx.auditLog.create({ data: { actorId, action, target: `lens:${lensId}`, reason, meta, requestId: requestContext.getStore()?.requestId } });
-const missing = () => new AppError('NOT_FOUND', 'We could not find that lens.');
+const missing = () => new AppError('NOT_FOUND', 'We could not find that guide.');
 const isUniqueViolation = (e: unknown) => typeof e === 'object' && e !== null && 'code' in e && e.code === 'P2002';
 
 /** What investors can pick in the copilot. */
@@ -60,7 +60,7 @@ export async function createLens(actorId: string, input: z.infer<typeof createLe
     });
     return getLensForAdmin(id);
   } catch (e) {
-    if (isUniqueViolation(e)) throw new AppError('CONFLICT', 'A lens with this short name already exists.');
+    if (isUniqueViolation(e)) throw new AppError('CONFLICT', 'A guide with this short name already exists.');
     throw e;
   }
 }
@@ -86,7 +86,7 @@ export async function testVersion(actorId: string, lensId: string, versionId: st
   if (version.status === 'PASSED') throw new AppError('CONFLICT', 'This version has already passed.');
   // A test that died with its server may be started again after ten minutes.
   const claimed = await db.lensVersion.updateMany({ where: { id: versionId, OR: [{ status: { in: ['DRAFT', 'FAILED'] } }, { status: 'TESTING', lens: { updatedAt: { lt: new Date(Date.now() - 10 * 60_000) } } }] }, data: { status: 'TESTING' } });
-  if (!claimed.count) throw new AppError('CONFLICT', 'This version is being tested right now.');
+  if (!claimed.count) throw new AppError('CONFLICT', 'This version is being checked right now.');
   await db.lens.update({ where: { id: lensId }, data: { updatedAt: new Date() } });
 
   let status: 'PASSED' | 'FAILED' | 'DRAFT' = 'DRAFT';
@@ -95,7 +95,7 @@ export async function testVersion(actorId: string, lensId: string, versionId: st
     if (report.findings.length) status = 'FAILED';
     else if (!(options.configured ?? aiStatus().configured)) {
       status = 'PASSED';
-      report.liveNote = 'Checked by rules only. No AI key is set, so no test questions were asked.';
+      report.liveNote = 'Checked by rules only. AI is not set up, so no sample questions were asked.';
     } else {
       const live = await runLiveLensTest({ actorId, versionId, runtime: options.runtime ?? createAiSdkRuntime(), lens: { slug: version.lens.slug, version: version.version, title: version.lens.title, body: version.body } });
       if ('skipped' in live) report.liveNote = live.skipped;
@@ -117,7 +117,7 @@ export async function activateVersion(actorId: string, lensId: string, versionId
     if (!locked.length) throw missing();
     const version = await tx.lensVersion.findFirst({ where: { id: versionId, lensId } });
     if (!version) throw missing();
-    if (version.status !== 'PASSED') throw new AppError('CONFLICT', 'Only a version that passed its tests can go live.');
+    if (version.status !== 'PASSED') throw new AppError('CONFLICT', 'Only a version that passed its check can go live.');
     if (locked[0].active === versionId) throw new AppError('CONFLICT', 'This version is already live.');
     const previous = locked[0].active ? await tx.lensVersion.findUnique({ where: { id: locked[0].active }, select: { version: true } }) : null;
     await tx.lens.update({ where: { id: lensId }, data: { activeVersionId: versionId } });
@@ -129,7 +129,7 @@ export async function activateVersion(actorId: string, lensId: string, versionId
 export async function deactivateLens(actorId: string, lensId: string, reason: string): Promise<LensDetail> {
   await db.$transaction(async (tx) => {
     const { count } = await tx.lens.updateMany({ where: { id: lensId, activeVersionId: { not: null } }, data: { activeVersionId: null } });
-    if (!count) throw new AppError('CONFLICT', 'This lens is not live.');
+    if (!count) throw new AppError('CONFLICT', 'This guide is not live.');
     await audit(tx, actorId, 'lens.deactivated', lensId, {}, reason);
   });
   return getLensForAdmin(lensId);

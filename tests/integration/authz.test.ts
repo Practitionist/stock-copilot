@@ -23,6 +23,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /admin/plans': 'business', 'PATCH /admin/plans/[id]': 'business', 'PATCH /admin/prices/[id]': 'business', 'PUT /admin/packs/[id]': 'business',
   'GET /admin/corrections': 'business', 'POST /admin/corrections': 'business', 'PATCH /admin/corrections/[id]': 'business', 'DELETE /admin/corrections/[id]': 'business',
   'GET /admin/privacy-requests': 'business', 'PATCH /admin/privacy-requests/[id]': 'business',
+  'POST /admin/test-questions': 'business', 'PATCH /admin/test-questions/[id]': 'business', 'DELETE /admin/test-questions/[id]': 'business', 'POST /admin/test-questions/[id]/run': 'business',
   'GET /admin/system': 'staff', 'POST /admin/webhooks/[id]/retry': 'staff', 'POST /admin/webhooks/[id]/close': 'staff',
   'GET /health': 'public', 'GET /search': 'public', 'GET /companies/[id]': 'public', 'GET /cron/[job]': 'secret',
   'POST /copilot': 'session', 'POST /copilot/diff': 'session', 'GET /copilot/conversations': 'session', 'GET /copilot/conversations/[id]': 'session', 'DELETE /copilot/conversations/[id]': 'session', 'POST /copilot/runs/[id]/cancel': 'session',

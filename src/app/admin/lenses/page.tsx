@@ -9,15 +9,15 @@ import { Section } from '@/features/settings/parts';
 import { requireUser } from '@/server/auth/session';
 import { listLensesForAdmin } from '@/server/lenses';
 
-export const metadata: Metadata = { title: 'Lenses' };
+export const metadata: Metadata = { title: 'Guides' };
 
 export default async function LensesPage() {
   await requireUser(['business_admin']);
   const lenses = await listLensesForAdmin();
   return (
     <>
-      <PageHeader title="Lenses" description="A lens tells the copilot which evidence to look at first. Only a version that passed its test can be live." />
-      {lenses.length === 0 ? <EmptyState title="No lenses yet">Create the first one below. It starts as a draft.</EmptyState> : (
+      <PageHeader title="Guides" description="A guide tells the AI what to look at first, such as bad loans for a bank. Customers can choose a guide once it is live, and it can go live only after it passes its check." />
+      {lenses.length === 0 ? <EmptyState title="No guides yet">Create the first one below. It starts as a draft.</EmptyState> : (
         <ul>
           {lenses.map((l) => (
             <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-rule py-3">
@@ -30,7 +30,7 @@ export default async function LensesPage() {
           ))}
         </ul>
       )}
-      <Section title="New lens" className="mt-8 border-t"><NewLens /></Section>
+      <Section title="New guide" className="mt-8 border-t"><NewLens /></Section>
     </>
   );
 }

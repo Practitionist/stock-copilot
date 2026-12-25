@@ -12,6 +12,8 @@
 
 The end to end tests need companies with figures. `npm run db:seed -- --recorded` loads twelve from real SEC responses stored in `tests/fixtures/sec`, through the normal ingest code and without a network. It only writes to a local database. `scripts/record-sec-fixture.ts` records them again.
 
+`tests/e2e/guides.spec.ts` needs an answer written by AI, so it runs against a second server whose AI Gateway is played by `tests/e2e/fake-gateway.mjs`. It proves the journey, not the quality of a model.
+
 Which test covers which requirement is in [traceability.md](../requirements/traceability.md).
 
 ## Rules

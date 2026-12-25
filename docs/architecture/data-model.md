@@ -236,6 +236,9 @@ erDiagram
   Board ||--o{ BoardVersion : "boardId"
   Board ||--o| BoardShare : "boardId"
   Lens ||--o{ LensVersion : "lensId"
+  Lens |o--o{ TestQuestion : "lensId"
+  Instrument ||--o{ TestQuestion : "instrumentId"
+  AiRun |o--o{ TestQuestion : "runId"
   Conversation {
     String id PK
     String userId FK
@@ -306,6 +309,22 @@ erDiagram
     String title
     String activeVersionId UK "nullable"
   }
+  TestQuestion {
+    String id PK
+    String question
+    String mustCover
+    String instrumentId FK
+    String lensId FK "nullable"
+    Json answer "nullable"
+    String answeredWith "nullable"
+    DateTime answeredAt "nullable"
+    String runId FK "nullable"
+    DateTime runningSince "nullable"
+    String verdict "GOOD, NEEDS_WORK or null"
+    String note "nullable"
+    String previousVerdict "nullable"
+    String previousNote "nullable"
+  }
   LensVersion {
     String id PK
     String lensId FK
@@ -318,6 +337,7 @@ erDiagram
 ```
 
 - **`AiRun`** is the audit record: input, evidence, output, validation result, model, prompt versions, tokens, cost and time. When a user is erased the row stays without the user id if it must be retained.
+- **`TestQuestion`** is a staff question with its latest answer and verdict. A new answer moves the verdict to `previousVerdict`. It holds no user id, and its `AiRun` has none, so erasing an account leaves it. Row level security is on.
 - **`LensVersion`** rows are never edited. Going live means pointing `Lens.activeVersionId` at a `PASSED` version.
 
 ## Thesis tracker

@@ -1,5 +1,5 @@
 import 'server-only';
-import { answerSchema, BOARD_LIMITS, messageContentSchema, type AiService, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
+import { BOARD_LIMITS, messageContentSchema, type AiService, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
 import type { AiRun, Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
@@ -15,12 +15,13 @@ import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
-import { evaluateGate, type GateDecision } from './policy/gate';
+import { evaluateGate } from './policy/gate';
 import { BoardDesk } from './board/desk';
 import { boardPort } from './board/port';
 import { layOut, runCommand } from './board/without-ai';
 import { companiesInQuestion } from './evidence/facts-only';
 import { activeLens } from './lens-context';
+import { asJson, declineMessage, toMessage } from './messages';
 import { markApproved, newPlanMessage, openPlan, planRunKey, type ApprovedPlan } from './plan';
 import { isOpenStatus, watchRun, writeRun, type RunRef } from './ownership';
 import { closeRun, INTERRUPTED, refund, settleStopped, STOPPED, toRunView, withBoardNote } from './runs';
@@ -29,9 +30,6 @@ import type { AiDeps } from './types';
 
 type AskInput = Parameters<AiService['ask']>[0];
 const HISTORY_MESSAGES = 6;
-const FACTS_DISCLOSURE = 'Figures and passages selected by rules, not written by AI. For research and education only; not investment advice or a recommendation to buy, sell or hold.';
-/** Says what was checked and what was not. "Verified" on its own would promise too much. */
-const AI_ANSWER_DISCLOSURE = 'Written by AI from the sources shown. We checked its numbers, quotes and sources with code. We cannot check that every conclusion is right, so open the sources before you rely on it. For research and education only; not investment advice or a recommendation to buy, sell or hold.';
 const isUniqueViolation = (e: unknown) => typeof e === 'object' && e !== null && 'code' in e && e.code === 'P2002';
 
 /** The key is scoped to the user, so nobody can read or block another person's run by guessing one. */
@@ -64,10 +62,6 @@ async function history(conversationId: string, exceptRunId: string): Promise<Cop
   });
 }
 
-const declineMessage = (g: Extract<GateDecision, { action: 'DECLINE' }>): MessageContent => ({
-  type: 'answer', outcome: 'DECLINED', charged: false, modelLabel: null, disclosure: FACTS_DISCLOSURE, citations: [],
-  answer: answerSchema.parse({ headline: g.headline, headlineCitationIds: [], sections: [], gaps: g.help, followUps: g.followUps }),
-});
 interface Asked { companies: InstrumentRef[]; /** Said with the answer when more were named than fit. */ note: string | null }
 /** Picked, and named in the words: "@Infosys compared with Wipro" is about both. */
 async function companiesAsked(picked: InstrumentRef[], question: string, deps: Pick<AiDeps, 'market'>): Promise<Asked> {
@@ -79,12 +73,6 @@ async function companiesAsked(picked: InstrumentRef[], question: string, deps: P
 /** What the question named, added to an answer: who did not fit, and whose accounts we lack. */
 const withAsked = (o: CopilotOutcome, { note }: Asked): CopilotOutcome => (note ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, note] } } : o);
 const lacking = ({ companies }: Asked) => { const none = companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return none.length ? { uncovered: none } : {}; };
-const toMessage = (o: CopilotOutcome, charged: boolean, desk: BoardDesk): MessageContent => ({
-  ...(desk.change ? { board: desk.change } : {}),
-  type: 'answer', answer: o.answer, citations: o.citations, outcome: o.outcome, charged,
-  modelLabel: o.outcome === 'FACTS_ONLY' ? null : o.modelId, disclosure: o.outcome === 'FACTS_ONLY' ? FACTS_DISCLOSURE : AI_ANSWER_DISCLOSURE,
-});
-const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 
 /** Saves the answer and closes the run together. False when it was cancelled, or its user erased the account, in the meantime. */
 async function complete(ref: RunRef, conversationId: string, message: MessageContent, data: Prisma.AiRunUpdateManyMutationInput): Promise<boolean> {
@@ -173,7 +161,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       await input.beforeReport?.();
     }
     const request = approved?.request ?? input.request;
-    const [found, instruments, lens] = await Promise.all([existing, resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug) : null]);
+    const [found, instruments, lens] = await Promise.all([existing, resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug, approved !== null) : null]);
     if (found) return replay(found, input);
     const conversationId = await openConversation(userId, request);
     let run: AiRun;
@@ -204,7 +192,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
 
     try {
       // One statement that writes only while the run still belongs to this person.
-      const content = JSON.stringify({ type: 'question', text: request.question, depth: request.depth } satisfies MessageContent);
+      const content = JSON.stringify({ type: 'question', text: request.question, depth: request.depth, ...(lens ? { guide: lens.title } : {}) } satisfies MessageContent);
       const asked = approved ? await markApproved(userId, approved) : await db.$executeRaw`
         INSERT INTO messages (id, conversation_id, role, run_id, content)
         SELECT gen_random_uuid()::text, ${conversationId}, 'user', r.id, ${content}::jsonb FROM ai_runs r WHERE r.id = ${runId} AND r.user_id = ${userId} FOR UPDATE`;
@@ -281,7 +269,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       const charged = !blocked && outcome.chargeable;
-      const message = { ...toMessage(withAsked(outcome, scope), charged, board), ...lacking(scope) };
+      const message = { ...toMessage(withAsked(outcome, scope), charged, board.change), ...lacking(scope) };
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),

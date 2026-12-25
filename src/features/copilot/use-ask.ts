@@ -38,7 +38,7 @@ export function useAsk(initial: { items: ThreadItem[]; conversationId: string | 
     }
   }, []);
 
-  const ask = useCallback(async (input: AskInput) => {
+  const ask = useCallback(async (input: AskInput, guide?: string) => {
     if (live.current && !live.current.stopped) return;
     const key = crypto.randomUUID();
     const isNew = conversation.current === null;
@@ -48,7 +48,7 @@ export function useAsk(initial: { items: ThreadItem[]; conversationId: string | 
     const mine = { controller, key, runId: null as string | null, stopped: false };
     live.current = mine;
     if (isNew) rememberQuestion(conversationId, input.question);
-    dispatch({ type: 'ask', input, key, conversationId });
+    dispatch({ type: 'ask', input, key, conversationId, guide });
     const body = JSON.stringify({ ...input, idempotencyKey: key, ...(isNew ? { newConversationId: conversationId } : { conversationId }) } satisfies AskRequest);
     // A new conversation that the server never stored must not be asked for by the next question.
     let stored = !isNew;

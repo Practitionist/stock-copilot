@@ -41,7 +41,9 @@ The legal parts are an engineer's reading, not legal advice. To report a weaknes
 | See another user's content | No | No | No | No |
 | Buy, cancel, see usage | No | Own | Own | Own |
 | Export or delete an account | No | Own | Own | Own |
-| Edit, test and activate lenses | No | No | Yes | No |
+| Edit, test and activate lenses (guides) | No | No | Yes | No |
+| Write, run and judge test questions | No | No | Yes | No |
+| Read test results: staff questions, never a customer's | No | No | Yes | Yes |
 | Plans, customers, corrections, privacy requests | No | No | Yes | No |
 | Audit log | No | No | Yes | Yes |
 | Grant usage with a reason | No | No | Yes | No |

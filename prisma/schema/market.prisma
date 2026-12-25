@@ -63,6 +63,7 @@ model Instrument {
   watchItems   WatchlistItem[]
   holdings     Holding[]
   aiRuns       AiRun[]
+  tests        TestQuestion[]
 
   @@unique([exchange, symbol])
   @@index([country, phase])

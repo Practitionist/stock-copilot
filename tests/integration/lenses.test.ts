@@ -4,7 +4,8 @@ import { after, before, describe, it } from 'node:test';
 import { call, closeDb, signUpStaff, type Person } from './auth.support.ts';
 import { ask, fakeDeps, getRoce, goodAnswer, investor, mockRuntime, question, seedInstruments } from './ai.support.ts';
 import { db } from '@/server/db';
-import { activateVersion, addVersion, createLens, getLensForAdmin, listActiveLenses, testVersion, type LensDetail } from '@/server/lenses';
+import { getConversation } from '@/server/ai';
+import { activateVersion, addVersion, createLens, deactivateLens, getLensForAdmin, listActiveLenses, testVersion, type LensDetail } from '@/server/lenses';
 import * as lensesRoute from '@/app/api/lenses/route';
 import * as lensRoute from '@/app/api/lenses/[id]/route';
 import * as activateRoute from '@/app/api/lenses/[id]/versions/[versionId]/activate/route';
@@ -20,7 +21,7 @@ describe('lens releases', () => {
   it('goes from draft to live only after passing, and rolls back', async () => {
     let l = await create();
     assert.equal(latest(l).status, 'DRAFT');
-    await assert.rejects(activateVersion(admin.id, l.id, latest(l).id, 'go live'), /passed its tests/);
+    await assert.rejects(activateVersion(admin.id, l.id, latest(l).id, 'go live'), /passed its check/);
     l = await testVersion(admin.id, l.id, latest(l).id);
     assert.equal(latest(l).status, 'PASSED');
     assert.match(latest(l).evalReport?.liveNote ?? '', /rules only/);
@@ -56,12 +57,45 @@ describe('lens releases', () => {
   it('is used by the copilot only while live', async () => {
     const p = await investor();
     let l = await create();
-    await assert.rejects(ask(p.id, question({ lensSlug: l.slug })), /not available/);
+    await assert.rejects(ask(p.id, question({ lensSlug: l.slug })), /no longer available/);
     l = await testVersion(admin.id, l.id, latest(l).id);
     await activateVersion(admin.id, l.id, latest(l).id, 'go live');
     const r = await ask(p.id, question({ lensSlug: l.slug }), { deps: fakeDeps({ runtime: mockRuntime([getRoce, goodAnswer]).runtime }) });
     const run = await db.aiRun.findUniqueOrThrow({ where: { id: r.runId } });
     assert.ok(JSON.stringify(run.promptRefs).includes(`lens:${l.slug}`));
+  });
+  it('steers the board, the plan and the full report, and the question says which guide it was', async () => {
+    const p = await investor();
+    let l = await create();
+    l = await testVersion(admin.id, l.id, latest(l).id);
+    await activateVersion(admin.id, l.id, latest(l).id, 'go live');
+    const board = mockRuntime([getRoce, goodAnswer]);
+    const quick = await ask(p.id, question({ lensSlug: l.slug }), { deps: fakeDeps({ runtime: board.runtime }) });
+    assert.ok(/research board beside the chat/.test(board.primary.seen[0]) && board.primary.seen[0].includes(BODY));
+    const [asked] = (await getConversation(p.id, quick.conversationId)).messages;
+    assert.ok(asked.content.type === 'question' && asked.content.guide === 'Cash first');
+
+    const steps = ['Look up how ROCE moved', 'Read the latest report', 'Check the accounts'];
+    const report = mockRuntime((_c, prompt) => (/Plan a research memo/.test(prompt) ? { json: { steps, sections: ['chart'] } } : /Write the memo from the findings/.test(prompt) ? goodAnswer : /tool-result|tool-call/.test(prompt) ? { json: { findings: [{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }], gaps: [] } } : getRoce));
+    const deps = fakeDeps({ runtime: report.runtime });
+    const plan = await ask(p.id, question({ depth: 'deep', lensSlug: l.slug }), { deps });
+    assert.ok(report.primary.seen[0].includes(BODY));
+    // The approval does not name the guide again: the plan remembers it.
+    const approve = (id: string, by = p) => ask(by.id, question({ question: 'start', depth: 'deep', instrumentIds: [], plan: { id, steps } }), { deps });
+    const memo = await approve(plan.runId);
+    assert.equal(memo.message?.type, 'answer');
+    const writer = report.primary.seen.find((s) => /Write the memo from the findings/.test(s));
+    assert.ok(writer?.includes(BODY));
+    assert.ok(JSON.stringify((await db.aiRun.findUniqueOrThrow({ where: { id: memo.runId } })).promptRefs).includes(`lens:${l.slug}`));
+
+    // Taken offline between the question and the answer.
+    const other = await investor();
+    const late = await ask(other.id, question({ depth: 'deep', lensSlug: l.slug }), { deps });
+    await deactivateLens(admin.id, l.id, 'worse answers');
+    const chats = await db.conversation.count({ where: { userId: p.id } });
+    await assert.rejects(ask(p.id, question({ lensSlug: l.slug })), (e: { code?: string; message: string }) => e.code === 'CONFLICT' && /guide is no longer available/.test(e.message));
+    assert.equal(await db.conversation.count({ where: { userId: p.id } }), chats);
+    await assert.rejects(approve(late.runId, other), /guide this plan was made with is no longer available/);
   });
   it('is for business admins only', async () => {
     const p = await investor();

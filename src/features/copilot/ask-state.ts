@@ -16,13 +16,18 @@ export interface AskState {
   board?: { boardId: string; version: number };
 }
 type Action =
-  | { type: 'ask'; input: AskInput; key: string; conversationId: string }
+  | { type: 'ask'; input: AskInput; key: string; conversationId: string; /** Title of the lens it is asked with. */ guide?: string }
   | { type: 'event'; event: CopilotEvent; key: string }
   | { type: 'reconnecting' }
   | { type: 'fail'; problem: Problem }
   /** Shown at once. What the server says about it replaces the note later. */
   | { type: 'stopped' }
   | { type: 'settled'; key: string; runId: string | null; message: MessageContent };
+
+/** The lens of a question that was refused because the lens has been taken offline. The server says CONFLICT for nothing else here. */
+export const retiredGuide = (failed: AskState['failed']): string | undefined => (failed?.problem.code === 'CONFLICT' ? failed.input.lensSlug : undefined);
+/** Asking the same again takes the place of the question that failed. */
+const withoutFailed = ({ items, failed }: AskState, text: string): ThreadItem[] => { const last = items.at(-1)?.content; return failed && last?.type === 'question' && last.text === text ? items.slice(0, -1) : items; };
 
 /** A plan that could not be started goes back to waiting, with the steps as they were changed. The server knows if it cannot. */
 const withPlan = (items: ThreadItem[], { plan }: AskInput, status: 'APPROVED' | 'WAITING'): ThreadItem[] => (plan ? items.map((i) => (i.content.type === 'plan' && i.content.planId === plan.id ? { ...i, content: { ...i.content, status, plan: { ...i.content.plan, steps: plan.steps } } } : i)) : items);
@@ -34,7 +39,7 @@ export function reduceAsk(state: AskState, action: Action): AskState {
       return {
         ...state, failed: null, conversationId: action.conversationId, running: { key: action.key, input: action.input, runId: null, steps: [], reconnecting: false },
         // Starting a plan asks nothing new: the plan itself changes to approved.
-        items: action.input.plan ? withPlan(state.items, action.input, 'APPROVED') : [...state.items, { key: `${action.key}:q`, runId: null, content: { type: 'question', text: action.input.question, depth: action.input.depth } }],
+        items: action.input.plan ? withPlan(state.items, action.input, 'APPROVED') : [...withoutFailed(state, action.input.question), { key: `${action.key}:q`, runId: null, content: { type: 'question', text: action.input.question, depth: action.input.depth, ...(action.guide ? { guide: action.guide } : {}) } }],
       };
     case 'reconnecting': return running ? { ...state, running: { ...running, reconnecting: true } } : state;
     case 'fail': return running ? { ...state, running: null, items: withPlan(state.items, running.input, 'WAITING'), failed: { input: running.input, problem: action.problem } } : state;
