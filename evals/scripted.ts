@@ -48,9 +48,9 @@ function write(c: IndiaCase, prompt: string, extra: { text: string; citationIds:
 const compares = (prompt: string) => prompt.includes('PLACES\\n');
 const COUNT = ['three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 function placed(c: IndiaCase, prompt: string): Reply {
-  const first = [...prompt.replaceAll('\\n', ' ').matchAll(/(\w+), year \d{4}, (\d+) compared, (lowest|highest) first: 1\. (.+?) (-?[\d.,]+%) \((f\d+)\)/g)].map(([, key, n, end, company, value, id]) => ({ text: `${company} had the ${end} ${METRIC_BY_KEY.get(key)!.label.toLowerCase()} of the ${COUNT[Number(n) - 3]} banks, at ${value}.`, citationIds: [id] }));
+  const first = [...prompt.replaceAll('\\n', ' ').matchAll(/(\w+), year (\d{4}), (\d+) compared, (lowest|highest) first: 1\. (.+?) (-?[\d.,]+%) \((f\d+)\)/g)].map(([, key, year, n, end, company, value, id]) => ({ text: `${company} had the ${end} ${METRIC_BY_KEY.get(key)!.label.toLowerCase()} of the ${COUNT[Number(n) - 3]} banks in ${year}, at ${value}.`, citationIds: [id] }));
   const figures = factsIn(prompt).filter((f) => c.expect.says.some((w) => f.date.includes(String(w.year)) && f.what === METRIC_BY_KEY.get(w.metric)?.label && f.company === COMPANIES[w.company])).map(sentence);
-  return { json: { asksForAdvice: c.expect.refuses, headline: first[0].text, headlineCitationIds: first[0].citationIds, sections: [{ title: 'What the numbers show', blocks: [...first, ...figures] }], gaps: [], followUps: [] } };
+  return { json: { asksForAdvice: c.expect.refuses, headline: first[0]?.text ?? 'Two of them share the first place.', headlineCitationIds: first[0]?.citationIds ?? [], sections: [{ title: 'What the numbers show', blocks: [...first, ...figures] }], gaps: [], followUps: [] } };
 }
 const COMPANIES: Record<string, string> = Object.fromEntries(smallListRows().map((r) => [r.id, r.name]));
 

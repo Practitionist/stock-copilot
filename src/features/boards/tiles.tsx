@@ -30,7 +30,7 @@ function Figure({ tile, color }: { tile: Tile; color: ChartColor }) {
       {t.value === null ? <p className="my-1"><NotAvailable reason={tile.reason} /></p> : <p className="mt-0.5 font-display text-[1.375rem] leading-tight font-semibold tracking-tight">{amount(t.value, shownUnit(definition.key, t.unit), t.currency)}</p>}
       {t.change && t.value !== null ? <p className="mt-0.5 text-[13px] text-ink-soft">{moved(t.change)}</p> : null}
       {t.value !== null && tile.series.latest?.caution ? <p className="mt-0.5 text-[13px] font-semibold text-warn">{leadOf(tile.series.latest.caution)}</p> : null}
-      {t.value !== null ? <Sparkline values={t.history ?? []} label={`${definition.label} by year`} unit={t.unit} currency={t.currency} color={color} height={40} className="mt-auto w-full max-w-56" /> : null}
+      {t.value !== null ? <Sparkline values={t.history ?? []} label={`${definition.label} by year`} unit={shownUnit(definition.key, t.unit)} currency={t.currency} color={color} height={40} className="mt-auto w-full max-w-56" /> : null}
     </li>
   );
 }
@@ -72,7 +72,7 @@ function TileRows({ block, groups, names }: { block: TilesBlock; groups: [string
                 const color = ((g % 7) + 1) as ChartColor, m = metricTile(t.series, color);
                 return (
                   <td key={t.series.definition.key} className="border-b border-rule py-3 pl-4 align-top whitespace-nowrap">
-                    {m.value === null ? <NotAvailable reason={t.reason} /> : <><span className="tabular block font-semibold">{amount(m.value, shownUnit(t.series.definition.key, m.unit), m.currency)}</span><Sparkline values={m.history ?? []} label={`${names.company(id)}, ${m.label} by year`} unit={m.unit} currency={m.currency} color={color} height={30} className="mt-0.5 w-20" /></>}
+                    {m.value === null ? <NotAvailable reason={t.reason} /> : <><span className="tabular block font-semibold">{amount(m.value, shownUnit(t.series.definition.key, m.unit), m.currency)}</span><Sparkline values={m.history ?? []} label={`${names.company(id)}, ${m.label} by year`} unit={shownUnit(t.series.definition.key, m.unit)} currency={m.currency} color={color} height={30} className="mt-0.5 w-20" /></>}
                   </td>
                 );
               })}

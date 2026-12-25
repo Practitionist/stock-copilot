@@ -45,6 +45,16 @@ Variables are listed in [the setup guide](../setup/better-auth-and-resend.md#env
 3. From your own machine, run `ALLOW_REMOTE_MIGRATION=true npm run db:migrate` against production's address for table changes, then `npm run db:seed -- --catalogue <file>` with the real plans.
 4. Deploy, and check `/api/health`.
 
+## Bank figures on a database in use
+
+The ratios of the private banks come with the code (`figures.json`), and no job loads them. After a deploy that changes that file, and once for a database that was filled before it existed, run this from your own machine with production's `DATABASE_URL`:
+
+```bash
+npm run db:bank-reports
+```
+
+It marks the private banks and works out their measures again. It touches no plan, price or user, asks no other site, and can be repeated. New installations and preview builds get the figures from the seed.
+
 ## Jobs
 
 *In code: `src/server/jobs`.* Each run writes a `JobRun`. Every job can be repeated safely. Staff can also start one by hand.

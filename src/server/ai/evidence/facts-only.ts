@@ -1,4 +1,4 @@
-import { sharedYear } from '../../finance/change.ts';
+import { yearCompared } from '../../finance/change.ts';
 import { changesTold, lackingNotes, type Many } from '../agents/many.ts';
 import type { Answer, InstrumentRef } from '../../../contracts/index.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
@@ -102,7 +102,7 @@ const factBlock = (f: Known) => ({ text: `${f.label}: ${displayValue(f.value, f.
 
 export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The companies of the conversation, for a question that names none. */ aside?: readonly InstrumentRef[]; /** Figures of a comparison of many, fetched already. */ many?: Many; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
   const ledger = new EvidenceLedger();
-  const named = input.instruments.length ? input.instruments : await companiesInQuestion(input.question, deps.market);
+  const named = input.many ? input.many.companies : input.instruments.length ? input.instruments : await companiesInQuestion(input.question, deps.market);
   const instruments = (named.length ? named : [...(input.aside ?? [])]).slice(0, BOARD_LIMITS.companies);
   ledger.setUserCompanies(instruments);
   const gaps = [input.reason];
@@ -127,16 +127,18 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
       const { change } = input.many;
       for (const k of change.keys) { const told = changesTold(k, input.many, [...ledger.facts.values()]); if (told.length) sections.push({ title: `How far each moved ${change.newest ? `since ${change.from}` : `from ${change.from} to ${change.to}`}`, blocks: told }); }
     }
-    if (input.many) for (const k of keys) { const mine = [...ledger.facts.values()].filter((f) => f.metricKeys?.[0] === k && f.value !== null), year = sharedYear(mine.map((f) => Number(f.periodEnd!.slice(0, 4)))); facts.push(...mine.filter((f) => f.periodEnd!.startsWith(String(year)))); }
+    if (input.many) for (const k of keys) { const mine = [...ledger.facts.values()].filter((f) => f.metricKeys?.[0] === k && f.value !== null), year = yearCompared(input.many.year, mine.map((f) => Number(f.periodEnd!.slice(0, 4)))); facts.push(...mine.filter((f) => f.periodEnd!.startsWith(String(year)))); }
     else for (const i of instruments) facts.push(...(await addMetrics({ deps, ledger }, i, keys, 'ANNUAL', 1)).facts.filter((f) => f.value !== null));
     for (const k of keys) {
       const d = METRIC_BY_KEY.get(k)!, low = d.higherIsBetter === false, mine = facts.filter((f) => f.metricKeys?.[0] === k).sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!));
-      if (mine.length) sections.push({ title: `${d.label}, ${low ? 'lowest' : 'highest'} first`, blocks: mine.map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
+      if (mine.length) sections.push({ title: `${d.label}${input.many ? ` in ${mine[0].periodEnd!.slice(0, 4)}` : ''}, ${low ? 'lowest' : 'highest'} first`, blocks: mine.map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
       const absent = instruments.filter((i) => !mine.some((f) => f.company!.id === i.id));
       if (absent.length && !input.many) gaps.push(`${d.label} is not available for ${list(absent.map(nameOf))}.`);
     }
   }
   if (input.many) gaps.push(...lackingNotes({ input: { question, many: input.many }, ledger }));
+  // What a lender owes stands in its accounts and in no measure, so it is looked up for each, however many they are.
+  for (const i of many ? instruments : []) if (asksWhatLenderOwes(question, i.entityType)) { const found = await lenderDebt(i, 1, { deps, ledger }); sections.push(...found.sections); gaps.push(...found.gaps); }
   for (const instrument of many ? [] : instruments) {
     const topic = topicMetrics(question, instrument.entityType);
     const owes = asksWhatLenderOwes(question, instrument.entityType);

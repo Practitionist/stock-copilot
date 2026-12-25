@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { it } from 'node:test';
+import { describe, it } from 'node:test';
 import { groupIn, PRIVATE_BANKS } from './groups.ts';
 
 const hdfc = [{ id: 'NSE:HDFCBANK' }], infy = [{ id: 'NSE:INFY' }];
@@ -17,4 +17,11 @@ it('does not read a group into other questions', () => {
 });
 it('has each listed bank of the group once', () => {
   assert.equal(new Set(PRIVATE_BANKS.members).size, 20);
+});
+
+describe('peers of another kind', () => {
+  it('are not the private banks', () => {
+    for (const q of ['Compare its NIM with its PSU peers', 'How does it stand against public sector rivals?', 'its government-owned peers']) assert.equal(groupIn(q, [{ id: 'NSE:HDFCBANK' }]), null, q);
+    assert.equal(groupIn('Compare its NIM with its peers', [{ id: 'NSE:HDFCBANK' }])?.id, 'private-banks');
+  });
 });

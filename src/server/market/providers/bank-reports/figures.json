@@ -72,7 +72,8 @@
         {"doc": 2025, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing loans", "values": {"2025": 76.2}},
         {"doc": 2024, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing assets", "values": {"2024": 80.3}},
         {"doc": 2023, "page": null, "metric": "provision_coverage", "label": "Provision coverage ratio on non-performing assets", "values": {"2023": 82.8}},
-        {"doc": 2022, "page": null, "metric": "provision_coverage", "label": "Provision coverage ratio on non-performing assets", "values": {"2022": 79.2}}
+        {"doc": 2022, "page": null, "metric": "provision_coverage", "label": "Provision coverage ratio on non-performing assets", "values": {"2022": 79.2}},
+        {"doc": 2026, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing loans", "values": {"2026": 75.8}}
       ]},
     {"id": "NSE:AXISBANK", "name": "Axis Bank",
       "documents": {
@@ -104,7 +105,8 @@
         {"doc": 2026, "page": 80, "metric": "provision_coverage", "label": "Provision Coverage Ratio (%)", "values": {"2022": 75, "2023": 81, "2024": 79, "2025": 75, "2026": 70}, "note": "not counting loans already written off in the books"},
         {"doc": 2026, "page": 250, "metric": "casa", "label": "low-cost CASA deposits … constituted 40% of total deposits", "values": {"2026": 40}},
         {"doc": 2024, "page": 216, "metric": "casa", "label": "low-cost CASA deposits … constituted 43% of total deposits", "values": {"2024": 43}},
-        {"doc": 2022, "page": 101, "metric": "casa", "label": "low-cost CASA deposits … constituted 45% of total deposits", "values": {"2022": 45}}
+        {"doc": 2022, "page": 101, "metric": "casa", "label": "low-cost CASA deposits … constituted 45% of total deposits", "values": {"2022": 45}},
+        {"doc": 2026, "page": 243, "metric": "cost_of_funds", "label": "Cost of funds", "values": {"2025": 5.46, "2026": 5.16}}
       ]},
     {"id": "NSE:KOTAKBANK", "name": "Kotak Mahindra Bank",
       "documents": {
@@ -120,7 +122,8 @@
         {"doc": 2026, "page": 48, "metric": "roa", "label": "Return on Assets", "values": {"2025": 2.65}, "note": "2024-25 includes a one-off gain on selling a part of an insurance company; without it the bank gives 2.21%"},
         {"doc": 2026, "page": 278, "metric": "provision_coverage", "label": "Provision Coverage Ratio", "values": {"2025": 80.38, "2026": 80.49}, "note": "counting loans already written off in the books"},
         {"doc": 2026, "page": 278, "metric": "roe", "label": "Return on Equity", "values": {"2026": 11.08}},
-        {"doc": 2026, "page": 278, "metric": "roe", "label": "Return on Equity", "values": {"2025": 12.57}, "note": "2024-25 leaves out a one-off gain on selling a part of an insurance company"}
+        {"doc": 2026, "page": 278, "metric": "roe", "label": "Return on Equity", "values": {"2025": 12.57}, "note": "2024-25 leaves out a one-off gain on selling a part of an insurance company"},
+        {"doc": 2026, "page": 278, "metric": "cost_of_funds", "label": "Cost of Funds", "values": {"2025": 5.1, "2026": 4.67}}
       ]},
     {"id": "NSE:INDUSINDBK", "name": "IndusInd Bank",
       "documents": {
@@ -177,7 +180,8 @@
         {"doc": 2026, "page": 5, "metric": "casa", "label": "CASA Ratio", "values": {"2025": 46.9, "2026": 49.8}},
         {"doc": 2024, "page": 7, "metric": "casa", "label": "CASA Ratio reached 47.2%", "values": {"2024": 47.2}},
         {"doc": 2026, "page": 95, "metric": "roe", "label": "Return on equity", "values": {"2026": 3.76}},
-        {"doc": 2024, "page": 95, "metric": "roe", "label": "Return on equity", "values": {"2024": 10.3}}
+        {"doc": 2024, "page": 95, "metric": "roe", "label": "Return on equity", "values": {"2024": 10.3}},
+        {"doc": 2026, "page": 17, "metric": "credit_cost", "label": "The credit cost of the Bank", "values": {"2026": 2.13}}
       ]},
     {"id": "NSE:RBLBANK", "name": "RBL Bank",
       "documents": {
@@ -204,7 +208,9 @@
         {"doc": 2022, "page": 164, "metric": "nim", "label": "Net Interest Margin", "values": {"2021": 4.39, "2022": 4.41}, "note": "net interest income over average interest-earning assets"},
         {"doc": 2022, "page": 164, "metric": "roa", "label": "Return on Assets", "values": {"2021": 0.55, "2022": -0.07}},
         {"doc": 2022, "page": 154, "metric": "capital_adequacy", "label": "Capital to Risk Weighted Assets Ratio (CRAR)", "values": {"2021": 17.5, "2022": 16.82}},
-        {"doc": 2026, "page": 6, "metric": "casa", "label": "CASA Ratio", "values": {"2022": 35.29, "2023": 37.36, "2024": 35.22, "2025": 34.15, "2026": 33.61}}
+        {"doc": 2026, "page": 6, "metric": "casa", "label": "CASA Ratio", "values": {"2022": 35.29, "2023": 37.36, "2024": 35.22, "2025": 34.15, "2026": 33.61}},
+        {"doc": 2026, "page": 107, "metric": "cost_of_funds", "label": "Cost of Funds (%)", "values": {"2025": 6.6, "2026": 6.2}},
+        {"doc": 2026, "page": 38, "metric": "roe", "label": "RoE", "values": {"2026": 5.12}}
       ]}
   ]
 }

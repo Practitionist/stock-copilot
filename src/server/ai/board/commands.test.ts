@@ -57,6 +57,10 @@ describe('plain orders', () => {
     const two = await after('add Dollar Tech');
     assert.deepEqual((await after('add revenue', two)).blocks.slice(-2).map((b) => 'companyIds' in b && b.companyIds), [[ALPHA.id], [DOLLAR.id]]);
   });
+  it('keeps both measures of "GNPAs/NNPAs"', async () => {
+    const bank = applyOperations(newBoard('B', [BANK.id]), [{ op: 'addBlock', block: { type: 'chart', kind: 'line', metricKeys: ['roe'] } }], COMPANIES); assert.ok(bank.ok);
+    for (const t of ['show a table of GNPAs/NNPAs', 'show a table of GNPAs and NNPAs']) assert.ok((await after(t, bank.board)).blocks.some((b) => b.type === 'compare' && b.metricKeys.join() === 'gross_npa,net_npa'), t);
+  });
   it('reads several orders at once, renames and undoes', async () => {
     const b = await after('add Beta and show 10 years');
     assert.deepEqual([b.companyIds.length, b.span.count], [2, 10]);

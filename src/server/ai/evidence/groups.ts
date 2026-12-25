@@ -13,7 +13,7 @@ const NAMED = [
 /** Only beside a company, which says whose they are. */
 const PEERS = /\b(?:peers?|peer\s+(?:group|banks?)|rivals?|competitors?|competition|(?:other|similar|rest\s+of\s+the)\s+banks|(?:baaki|baki|dusre|doosre|sabhi|saare)\s+banks?)\b/i;
 /** Another group is named, so "other banks" is not about ours. */
-const OTHER_GROUP = /\b(?:public\s+sector|psu|government|govt|sarkari|small\s+finance|foreign|co-?operative|american|us)\s+banks?\b/i;
+const OTHER_GROUP = /\b(?:public\s+sector|psu|government|govt|sarkari|small\s+finance|foreign|co-?operative|american|us)(?:[\s-]+(?:owned|run|sector))?\s+(?:banks?|lenders?|peers?|rivals?|competitors?)\b/i;
 
 /** The group a question speaks of. `about` are the companies it names, or those of the conversation. */
 export function groupIn(question: string, about: readonly { id: string }[]): CompanyGroup | null {

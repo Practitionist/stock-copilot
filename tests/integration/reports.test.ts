@@ -10,6 +10,7 @@ import { pageOf, print, prose } from '../fixtures/reports/print.ts';
 import type { InstrumentRef, MessageContent, MetricPoint, ReportFiguresView, ResolvedBoard, ShareView } from '@/contracts';
 import * as boards from '@/app/api/boards/route';
 import * as boardRoute from '@/app/api/boards/[id]/route';
+import { STATED } from '@/server/market/providers/bank-reports/figures';
 import * as operations from '@/app/api/boards/[id]/operations/route';
 import * as measuresRoute from '@/app/api/companies/[id]/measures/route';
 import * as questionsRoute from '@/app/api/companies/[id]/questions/route';
@@ -141,6 +142,14 @@ describe('from an upload to a board', () => {
     const id = await upload(p, copy(PHARMA), both);
     const r = await figures(p, id, 'POST', {});
     assert.deepEqual([r.status, /already have the accounts/.test(r.body.error!.message)], [400, true]);
+  });
+  it('knowing the ratios a bank printed and who owns it is not having its accounts', async () => {
+    const bank = await newCompany();
+    await confirmed(p, BANK, bank);
+    await db.instrument.update({ where: { id: bank }, data: { coverage: true } });
+    await makeMetric(bank, 'nim', 3.5); await makeMetric(bank, 'promoter_holding', 25.5);
+    await db.metricValue.updateMany({ where: { instrumentId: bank, key: 'nim' }, data: { formulaVersion: STATED } });
+    assert.equal((await ownFigures(p.id, [bank])).size, 1);
   });
 });
 

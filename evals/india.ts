@@ -145,7 +145,8 @@ function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard
   }
   for (const k of want.notMetrics) if ([...shown].some((s) => s.endsWith(` ${k}`))) failures.push(`the board shows ${k}`);
   for (const t of want.types) if (!blocks.some((b) => b.type === t)) failures.push(`the board has no ${t}`);
-  const charts = blocks.flatMap((b) => (b.type === 'chart' ? b.metricKeys.map((k) => `${b.since !== undefined ? `since ${b.since}${b.until ? ` to ${b.until}` : ''}` : b.kind} ${k}`) : []));
+  // What is drawn counts, not what was asked of the board: a chart without figures shows nothing.
+  const charts = board.blocks.flatMap((b) => { const r = b.request; return b.type === 'chart' && b.data?.series.some((s) => s.values.some((v) => v !== null)) && r.type === 'chart' ? r.metricKeys.map((k) => `${r.since !== undefined ? `since ${r.since}${r.until ? ` to ${r.until}` : ''}` : r.kind}${r.since === undefined && r.until ? ` ${r.until}` : ''} ${k}`) : []; });
   for (const c of want.charts) if (!charts.includes(c)) failures.push(`the board has no chart "${c}", only ${charts.join(', ')}`);
   if (want.span !== undefined && (span.count !== want.span || span.periodType !== 'ANNUAL')) failures.push(`the board covers ${span.count} ${span.periodType}`);
   for (const id of want.keeps) if (!blocks.some((b) => b.id === id)) failures.push(`block ${id} is gone`);

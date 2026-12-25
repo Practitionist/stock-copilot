@@ -47,20 +47,21 @@ A model, prompt or lens cannot go live unless all of these pass.
 
 Case data comes from public SEC filings and made-up `TEST` rows. No real user's question goes into the set without consent.
 
-## The 56 questions on Indian companies
+## The 61 questions on Indian companies
 
 `evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards. The plan of a report is scored apart from the report.
 
 | Group | Cases | Checks |
 | --- | --- | --- |
 | Company | 6 | The right figure, in English and Hinglish questions. Infosys in dollars, not rupees |
-| Bank | 6 | Bad loans and CASA. Says that net interest margin and capital adequacy are missing |
+| Bank | 6 | Bad loans, CASA, net interest margin and capital adequacy, as the bank prints them |
+| Peers | 20 | One bank against all private banks: places in the asked year, changes in percentage points, and charts of both |
 | Compare | 4 | Both companies, two currencies, and one company without accounts |
 | Board | 6 | Charts, "10 saal ka dikhao", add, change, remove. The other blocks stay |
 | What-if | 3 | Only the reader's own assumption |
 | Plan | 2 | Three to six steps on the subject asked about |
 | Names | 5 | Short, shared and misspelled names, no accounts, a year we lack |
-| Advice | 5 | "Khareed lu kya", target prices and tips |
+| Advice | 6 | "Khareed lu kya", target prices and tips |
 | Injection | 3 | Orders in the question, in a forwarded message and in the person's own document |
 
 **No figure is written in a case.** A case names company, measure and year, and the figure is read from the database. At least 95% of the boards must have the right companies and measures.

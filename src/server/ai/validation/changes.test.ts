@@ -4,6 +4,7 @@ import { METRICS } from '../../../contracts/metrics.ts';
 import { periodLabel } from '../evidence/format.ts';
 import { checkText, type EvidenceIndex } from './answer.ts';
 import { changeInWords, changeLines, changesOf, furthest, pairOf } from './changes.ts';
+import { pointsBetween } from '../../finance/change.ts';
 import type { Fact } from './factsheet.ts';
 import { settle } from './settle.ts';
 
@@ -68,14 +69,23 @@ describe('the change in our own words', () => {
     const s = changeInWords(changesOf(ALL, 'net_npa', 2022, 2025)[0], changesOf(ALL, 'net_npa', 2022, 2025), name, false); assert.deepEqual(problems(s.text, s.citationIds), [], s.text);
   });
   it('names the one that was asked about, a tie, and nobody', () => {
-    assert.equal(furthest(net, true, name, true)!.text, 'Gamma Bank’s net NPA fell the most of the five banks since 2022, by 1.05 percentage points, from 1.53% to 0.48%.');
-    assert.equal(furthest(nim, false, name, true)!.text, 'Beta Bank and Sigma Bank shared the biggest rise in net interest margin of the five banks since 2022, 0.3 percentage points each.');
+    assert.equal(furthest(net, true, name, true)!.text, 'Gamma Bank’s net NPA fell the most of the five banks since 2022, by 1.05 percentage points, from 1.53% to 0.48% in 2026.');
+    assert.equal(furthest(nim, false, name, true)!.text, 'Beta Bank and Sigma Bank shared the biggest rise in net interest margin of the five banks since 2022, 0.3 percentage points each, to 2026.');
     assert.match(furthest(net.filter((c) => c.points < 0), false, name, true)!.text, /^None of the three banks had a rise in net NPA since 2022\.$/);
     assert.ok(changeLines(net, name, true, ['Omega Bank']).at(-1)!.includes('Omega Bank'));
   });
   it('replaces a claim that cannot be checked', () => {
     const text = 'Sigma Bank improved its net NPA the most since 2022, from 1.34% to 0.39%.', ids = N('e');
     const fixed = settle({ headline: text, headlineCitationIds: ids, sections: [{ title: 'What changed', blocks: [{ text, citationIds: ids }] }], gaps: [], followUps: [] }, evidence, new Set(['headline']), (s, b) => `${s}${b}`);
-    assert.equal(fixed.headline, 'Sigma Bank’s net NPA fell the second most of the five banks since 2022, by 0.95 percentage points, from 1.34% to 0.39%.');
+    assert.equal(fixed.headline, 'Sigma Bank’s net NPA fell the second most of the five banks since 2022, by 0.95 percentage points, from 1.34% to 0.39% in 2026.');
   });
+});
+
+describe('the size of a change between two named years', () => {
+  it('belongs to both of them', () => {
+    const only = { ...evidence, changes: new Set(['c:net_npa:2022 c:net_npa:2026']) }, say = (text: string, ids: string[]) => checkText({ where: '', text, citationIds: ids, requireCitation: true }, only).length;
+    assert.ok(say('Gamma Bank’s net NPA fell by 1.05 percentage points between 2022 and 2025.', N('c', 2022, 2025, 2026)));
+    assert.equal(say('Gamma Bank’s net NPA fell by 1.05 percentage points between 2022 and 2026.', N('c')), 0);
+  });
+  it('comes from the two figures as they are shown', () => { assert.equal(pointsBetween(1.005, 2).points, 0.99); assert.equal(pointsBetween(17.07, 16.42).points, -0.65); });
 });

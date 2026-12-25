@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
-import { factsOnly, runCopilot } from './copilot.ts';
+import { buildFactsOnly } from '../evidence/facts-only.ts';
+import { factsOnly, runCopilot, withoutRepeats } from './copilot.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import { fakeDeps } from '../testing/fixtures.ts';
 import { mockRuntime } from '../testing/mock-model.ts';
@@ -32,13 +33,13 @@ describe('what a comparison of many is given', () => {
   });
   it('works out every change, and says who was left out', async () => {
     const { text, session } = await start('Which of these banks improved its net NPA the most since 2022?');
-    assert.match(text, /1\. "Beta Bank’s net NPA fell the most of the four banks since 2022, by 1\.05 percentage points, from 1\.53% to 0\.48%\."/);
+    assert.match(text, /1\. "Beta Bank’s net NPA fell the most of the four banks since 2022, by 1\.05 percentage points, from 1\.53% to 0\.48% in 2026\."/);
     assert.match(changeHeadline(session)!.text, /^Beta Bank’s net NPA fell the most/);
     assert.deepEqual(lackingNotes(session), ['Net bad loans: we do not have the figure of Omega Bank (2022), so it is left out of the order.']);
     assert.match(changeHeadline((await start('Whose net NPA worsened the most since 2022?')).session)!.text, /^Alpha Bank’s net NPA rose the most/);
   });
   it('counts from the first year we have when an older one is asked for, and says so', async () => { assert.match(lackingNotes((await start('Which cut its net NPA the most since 2015?')).session)[0], /do not hold figures for 2015 .* counted from 2022/); });
-  it('takes the measures of the board when none is named', async () => { assert.deepEqual((await start('Which of these improved the most over 4 years?', ['net_npa'])).many.change, { from: 2022, to: 2026, keys: ['net_npa'], way: 'better', newest: true, instead: null }); });
+  it('takes the measures of the board when none is named', async () => { assert.deepEqual((await start('Which of these improved the most over 4 years?', ['net_npa'])).many.change, { from: 2022, to: 2026, keys: ['net_npa'], way: 'better', newest: true, instead: { from: null, to: null } }); });
   it('needs a tool only for the words of a report', async () => {
     const { many } = await start(OWNER), bare = (q: string) => needsNoTools(q, many);
     assert.deepEqual([OWNER, 'Which of these banks improved its net NPA the most since 2022?', 'Why can’t I see gross NPA of all private banks in a chart?'].map(bare), [true, true, true]);
@@ -57,7 +58,7 @@ describe('the core of the answer, written by code', () => {
     }
     const { session } = await start(OWNER), { headline, sections } = readyFor(session);
     assert.deepEqual(sections.map((s) => [s.title, s.blocks.length]), [['What the numbers show', 3], ['What changed', 3]]);
-    assert.equal(sections[0].blocks[1].text, 'Delta Bank had the lowest net NPA of the five banks, at 0.25%. Omega Bank had the highest net NPA of the five banks, at 0.7%. Alpha Bank had the third lowest net NPA of the five banks, at 0.38%.');
+    assert.equal(sections[0].blocks[1].text, 'Delta Bank had the lowest net NPA of the five banks in 2026, at 0.25%. Omega Bank had the highest net NPA of the five banks in 2026, at 0.7%. Alpha Bank had the third lowest net NPA of the five banks in 2026, at 0.38%.');
     assert.match(readyFor((await start('CASA ratio of all private banks')).session).sections[0].blocks[0].text, /lowest CASA ratio of the five banks/);
     assert.match(headline!.text, /gross NPA.*net NPA.*net interest margin/);
   });
@@ -103,8 +104,51 @@ describe('a comparison of many through the whole loop', () => {
     assert.equal(plain.answer.sections[0].title, 'How far each moved since 2022');
     assert.ok(plain.answer.sections.flatMap((s) => s.blocks).every((b) => b.citationIds.length));
   });
+  it('falls back to the whole group when only one bank was picked', async () => {
+    const { input, d } = await run(Q, { headline: 'x', headlineCitationIds: [], sections: [], gaps: [] }), plain = await factsOnly({ ...input, instruments: [companies[0]] }, d, { code: 'off', text: 'No AI just now.' });
+    assert.ok(JSON.stringify(plain.answer.sections).includes('Beta Bank')); assert.ok(!plain.answer.gaps.some((g) => g.includes('Beta')));
+  });
+  it('still says what each lender owes without a model', async () => {
+    const q = 'How much debt do these private banks have?', { d } = await run(Q, { headline: 'x', headlineCitationIds: [], sections: [], gaps: [] }), seen: string[] = [];
+    const market2 = { ...d.market, getStatementLines: async (id: string) => { seen.push(id); return []; } } as AiDeps['market'];
+    await buildFactsOnly({ question: q, userId: 'u', instruments: companies, reason: '', allowEmbedding: false }, { ...d, market: market2 });
+    assert.equal(new Set(seen).size, companies.length);
+  });
+  it('keeps a true note about a part of a measure beside how it is measured', () => {
+    const { companies: known } = new EvidenceLedger(), region = 'Not in the sources we have: net interest margin by region.';
+    assert.deepEqual(withoutRepeats(['Net interest margin: we do not have the figure of Omega Bank (2026), so it is left out of the order.'], [region], { companies: known }), ['Net interest margin: we do not have the figure of Omega Bank (2026), so it is left out of the order.', region]);
+  });
   it('says that nobody has it when nobody does', async () => {
     const none = { ...market, getMetrics: async () => [] } as AiDeps['market'], many = await loadMany({ companies, focus: null }, 'CASA ratio of all private banks', { market: none });
     assert.deepEqual(lackingNotes({ input: { question: 'CASA ratio of all private banks', many }, ledger: new EvidenceLedger() }), ['CASA ratio: we do not have a figure of any of these companies.']);
+  });
+});
+
+describe('the year and the scope of the core', () => {
+  it('ranks the year that was asked, in the places, the sentences and the board', async () => {
+    const { text, session, many } = await start('Rank private banks by net NPA in 2025');
+    assert.match(text, /net_npa, year 2025, 5 compared, lowest first: 1\. Delta Bank 0\.31%/);
+    assert.deepEqual([...many.level], [['net_npa', 2025]]);
+    const ready = readyFor(session);
+    assert.match(ready.headline!.text, /in 2025, at 0\.43%/); assert.match(ready.sections[0].blocks[0].text, /^Delta Bank had the lowest net NPA of the five banks in 2025, at 0\.31%\. Omega Bank/);
+    // A true place of the latest year is not the answer.
+    const passes = () => true, wrong = { text: 'Delta Bank had the lowest net NPA of the five banks, at 0.25%.', citationIds: ['f12'] };
+    const answer = withCore({ asksForAdvice: false, gaps: [], followUps: [], headline: wrong.text, headlineCitationIds: wrong.citationIds, sections: [{ title: 'What the numbers show', blocks: [wrong] }] } as never, ready, passes, none);
+    assert.ok(!JSON.stringify(answer).includes('0.25%'));
+  });
+  it('says when the asked year cannot be used', async () => {
+    assert.match(lackingNotes((await start('Rank private banks by net NPA in 2019')).session)[0], /2019.*2022/);
+    const { session, many } = await start('Which bank improved its net NPA the most between 2022 and 2024?');
+    assert.deepEqual([many.change!.from, many.change!.to], [2022, 2025]);
+    assert.match(lackingNotes(session)[0], /2024.*2025/);
+  });
+  it('says so when no bank has the two years', async () => {
+    const some = { market: { getMetrics: async (id: string, keys: string[]) => (await deps.market.getMetrics(id, keys)).filter((p) => p.key !== 'nim' || p.periodEnd.startsWith('2025')) } } as unknown as AiDeps, q = 'Which improved net NPA and NIM the most since 2022?';
+    const many = await loadMany({ companies, focus: null }, q, some), session = new CopilotSession({ question: q, many, instruments: companies, depth: 'quick' } as never, some); gatherMany(session);
+    assert.match(lackingNotes(session).find((n) => n.startsWith('Net interest'))!, /2022.*2026.*any of these/);
+  });
+  it('keeps the tools for what is not among these figures', async () => {
+    const { many } = await start(OWNER);
+    for (const q of ['Compare net NPA and total borrowings of all private banks', 'Net NPA and net interest income of all private banks', 'NIM and dividends of private banks']) assert.equal(needsNoTools(q, many), false, q);
   });
 });

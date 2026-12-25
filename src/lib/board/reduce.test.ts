@@ -139,6 +139,11 @@ describe('words for changes', () => {
   it('says what was done in plain English', () => {
     const { board, operations } = run(newBoard('Two', [ALPHA.id]), { op: 'setCompanies', companyIds: [ALPHA.id, BETA.id] }, add(chart(['operating_margin'])), { op: 'setSpan', span: { periodType: 'QUARTER', count: 8 } });
     assert.deepEqual(describeChanges(newBoard('Two', [ALPHA.id]), operations, COMPANIES), ['Added Beta', 'Added a chart of operating margin (EBIT)', 'Set the board to the last 8 quarters']);
+    const five = { companyIds: ['a', 'b', 'c', 'd', 'e'] }, on = (block: object, period?: string) => headingOf(block as BlockContent, five, new Map(), period);
+    // Turned into a table, a chart of one measure still says which measure.
+    assert.equal(on({ type: 'compare', over: 'span', metricKeys: ['gross_npa'] }), 'Gross NPA (bad loans): every period');
+    assert.equal(on({ type: 'compare', over: 'latest', metricKeys: ['gross_npa', 'net_npa', 'nim', 'roe'] }, 'year to Mar 2026'), 'All 5 side by side: year to Mar 2026');
+    assert.equal(on({ type: 'chart', kind: 'rank', metricKeys: ['nim'] }, 'year to Mar 2026'), 'Net interest margin (NIM): year to Mar 2026');
     assert.equal(headingOf(board.blocks[0], board, COMPANIES), 'Operating margin (EBIT): Alpha and Beta');
     assert.deepEqual(describeChanges(board, [{ op: 'removeBlock', blockId: 'b1' }], COMPANIES), ['Removed a chart of operating margin (EBIT)']);
   });

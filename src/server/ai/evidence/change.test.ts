@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { askedChange, changeYears, wantsFall } from './change.ts';
+import { yearCompared } from '../../finance/change.ts';
+import { askedChange, askedYear, changeYears, wantsFall } from './change.ts';
 
 const HELD = [2022, 2023, 2024, 2025, 2026].flatMap((y) => Array.from({ length: 7 }, () => y));
 const span = (q: string, held = HELD) => { const a = askedChange(q); return a && { way: a.way, ...changeYears(a, held) }; };
@@ -23,4 +24,18 @@ describe('a question about how a group moved', () => {
     assert.equal(wantsFall('better', 'net_npa'), true); assert.equal(wantsFall('better', 'nim'), false); assert.equal(wantsFall('worse', 'nim'), true); assert.equal(wantsFall('down', 'nim'), true); assert.equal(wantsFall('up', 'net_npa'), false); assert.equal(wantsFall('any', 'net_npa'), true);
   });
   it('gives up when there are not two years to compare', () => { assert.equal(changeYears(askedChange('Which improved the most?')!, [2026, 2026, 2026]), null); });
+});
+
+describe('the year a comparison is about', () => {
+  it('is the one that was asked for, and never another in silence', () => {
+    for (const [q, year] of [['Rank private banks by net NPA in 2022', 2022], ['Lowest gross NPA of private banks in FY24?', 2024], ['Net NPA of all private banks since 2022', null], ['Net NPA of private banks from 2023 onwards', null], ['Rank private banks by net NPA', null], ['Compare NIM from 2022 to 2024', 2024]] as const) assert.equal(askedYear(q), year, q);
+    assert.deepEqual([yearCompared(2022, HELD), yearCompared(null, HELD), yearCompared(2019, HELD)], [2022, 2026, 2022]);
+    // One bank without the newest year does not take the others back a year. Two early ones do not take them forward.
+    const lacks = HELD.slice(0, -1); assert.equal(yearCompared(null, lacks), 2026); assert.equal(yearCompared(null, [...HELD, 2027, 2027]), 2026);
+  });
+  it('keeps an end that was asked for, or takes the nearest before it', () => {
+    const few = HELD.filter((y) => y !== 2024).concat(2024, 2024), a = askedChange('Which bank improved its net NPA most between 2022 and 2024?')!;
+    assert.deepEqual(changeYears(a, HELD), { from: 2022, to: 2024 }); assert.deepEqual(changeYears(a, few), { from: 2022, to: 2023 });
+    assert.deepEqual(changeYears(askedChange('Which improved NPA most between 2022 and 2030?')!, HELD), { from: 2022, to: 2026 });
+  });
 });

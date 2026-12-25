@@ -41,7 +41,7 @@ export function changeInWords(c: Change, all: readonly Change[], nameOf: (id: st
   const key = c.from.metricKeys![0], who = `${nameOf(c.company.id)}’s ${labelOf(key)}`, when = during(yearOf(c.from), yearOf(c.to), newest), ends = `from ${shown(c.from)} to ${shown(c.to)}`, citationIds = [c.from.id, c.to.id];
   if (!c.points) return { text: `${who} did not change ${when}: it was ${shown(c.from)} in both years.`, citationIds };
   const down = c.points < 0, place = placeOf(c, all, down)!, nth = tied(c, all) || place > 3 ? undefined : NTH[place];
-  return { text: `${who} ${down ? 'fell' : 'rose'}${nth === undefined || !SIZE[all.length] ? '' : ` the ${nth}most of the ${spell(all.length)} ${kindOf(all)}`} ${when}, by ${size(c.points)}, ${ends}.`, citationIds };
+  return { text: `${who} ${down ? 'fell' : 'rose'}${nth === undefined || !SIZE[all.length] ? '' : ` the ${nth}most of the ${spell(all.length)} ${kindOf(all)}`} ${when}, by ${size(c.points)}, ${ends}${newest ? ` in ${yearOf(c.to)}` : ''}.`, citationIds };
 }
 
 /** The answer to "which moved the most", also when it is two of them, or nobody. */
@@ -51,7 +51,7 @@ export function furthest(all: readonly Change[], down: boolean, nameOf: (id: str
   if (first.length === 1) return changeInWords(first[0], all, nameOf, newest);
   if (!first.length) return { text: `None of the ${spell(all.length)} ${kindOf(all)} had a ${down ? 'fall' : 'rise'} in ${labelOf(key)} ${when}.`, citationIds: all.flatMap((c) => [c.from.id, c.to.id]) };
   const names = first.map((c) => nameOf(c.company.id));
-  return { text: `${names.slice(0, -1).join(', ')} and ${names.at(-1)} shared the biggest ${down ? 'fall' : 'rise'} in ${labelOf(key)} of the ${spell(all.length)} ${kindOf(all)} ${when}, ${size(first[0].points)} each.`, citationIds: first.flatMap((c) => [c.from.id, c.to.id]) };
+  return { text: `${names.slice(0, -1).join(', ')} and ${names.at(-1)} shared the biggest ${down ? 'fall' : 'rise'} in ${labelOf(key)} of the ${spell(all.length)} ${kindOf(all)} ${when}, ${size(first[0].points)} each${newest ? `, to ${yearOf(all[0].to)}` : ''}.`, citationIds: first.flatMap((c) => [c.from.id, c.to.id]) };
 }
 
 /** Everything about one measure for the model: the order, and sentences it may use as they are. */
@@ -118,7 +118,10 @@ export function isCitedChange(n: { value: number; claimedSign: number; index: nu
   const who = companiesIn(before).at(-1)?.id ?? null, keys = findTerms(before).at(-1)?.keys ?? null, years = yearsIn(sentence);
   const own = cited.filter((f) => countable(f) && f.unit === 'percent' && (!who || f.company!.id === who) && (!keys || keys.has(f.metricKeys![0])));
   return [...Map.groupBy(own, (f) => `${f.company!.id} ${f.metricKeys![0]}`).values()].some((fs) => fs.some((a) => fs.some((b) => {
-    if (!ours.has(pairOf(a, b)) || yearOf(a) >= yearOf(b) || (years.length && !years.includes(yearOf(a)) && !(years.includes(yearOf(b)) && yearOf(a) === yearOf(b) - 1))) return false;
+    if (!ours.has(pairOf(a, b)) || yearOf(a) >= yearOf(b)) return false;
+    // Two years are both ends. One is where it began, or where it ended when it is counted from the year before.
+    const at = [yearOf(a), yearOf(b)], named = new Set(years);
+    if (named.size > 1 ? !at.every((y) => named.has(y)) : named.size === 1 && !named.has(at[0]) && !(named.has(at[1]) && at[0] === at[1] - 1)) return false;
     const { points } = pointsBetween(a.value!, b.value!);
     return Math.abs(Math.abs(points) - Math.abs(n.value)) < 1e-9 && (n.claimedSign === 0 || Math.sign(points) === n.claimedSign);
   })));
