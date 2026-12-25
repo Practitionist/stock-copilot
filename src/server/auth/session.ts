@@ -5,6 +5,7 @@ import { withoutDatabase } from '@/lib/database-url';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
 import { getAuth } from './auth';
+import { isDemoAccount } from './demo';
 import { effectiveRole, homeFor, isStaff, parseRole } from './rules';
 
 export interface Identity { user: SessionUser; assignedRole: Role; needsTwoFactor: boolean; sessionCreatedAt: Date }
@@ -20,10 +21,10 @@ export async function getIdentity(headers: Headers): Promise<Identity | null> {
   const { user, session } = found;
   if (user.banned && !(user.banExpires && new Date(user.banExpires) < new Date())) return null;
   const assignedRole = parseRole(user.role);
-  const twoFactorEnabled = Boolean(user.twoFactorEnabled);
+  const twoFactorEnabled = Boolean(user.twoFactorEnabled), trusted = twoFactorEnabled || isDemoAccount(user.email);
   return {
-    user: { id: user.id, name: user.name, email: user.email, role: effectiveRole(assignedRole, twoFactorEnabled), onboardingCompleted: Boolean(user.onboardingCompleted), twoFactorEnabled },
-    assignedRole, needsTwoFactor: isStaff(assignedRole) && !twoFactorEnabled, sessionCreatedAt: new Date(session.createdAt),
+    user: { id: user.id, name: user.name, email: user.email, role: effectiveRole(assignedRole, trusted), onboardingCompleted: Boolean(user.onboardingCompleted), twoFactorEnabled },
+    assignedRole, needsTwoFactor: isStaff(assignedRole) && !trusted, sessionCreatedAt: new Date(session.createdAt),
   };
 }
 
@@ -50,6 +51,9 @@ const currentIdentity = cache(async () => {
 export async function currentVisitor(): Promise<{ user: SessionUser | null; unsure: boolean }> {
   try { return { user: (await currentIdentity())?.user ?? null, unsure: false }; } catch { return { user: null, unsure: true }; }
 }
+
+/** Whether the person was given a staff role that does nothing until they turn on two-step sign-in. */
+export const waitsForTwoFactor = async (): Promise<boolean> => (await currentIdentity())?.needsTwoFactor ?? false;
 
 /** For pages and server actions: redirects to /login when signed out, to the role's home when the role is wrong. */
 export async function requireUser(roles?: readonly Role[]): Promise<SessionUser> {

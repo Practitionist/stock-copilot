@@ -21,7 +21,8 @@ export interface AnswerViewProps {
 }
 const OUTCOME_NOTE = {
   VERIFIED: null,
-  TRIMMED: 'Parts that we could not match to a source were removed.',
+  // The answer's own notes say it when much is gone. Said twice, it looks broken.
+  TRIMMED: null,
   DECLINED: 'We did not answer this as asked.',
   FACTS_ONLY: 'AI writing is not available, so these are facts and passages only.',
 } as const;

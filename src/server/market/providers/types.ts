@@ -52,7 +52,12 @@ export interface MarketDataProvider {
 const ITEM_NAMES: Partial<Record<LineItem, string>> = {
   costOfRevenue: 'cost of revenue', sga: 'selling and administrative expense', ebit: 'operating profit', ebitda: 'operating profit before depreciation', interestExpense: 'interest expense', taxExpense: 'tax', pretaxIncome: 'profit before tax',
   netIncome: 'net profit', eps: 'earnings per share', operatingCashFlow: 'cash from operations', capex: 'capital expenditure', ppeNet: 'fixed assets', securities: 'long-term investments', totalDebt: 'total debt', longTermDebt: 'long-term debt',
-  shareholdersEquity: 'shareholders’ equity', sharesOutstanding: 'share count', grossAdvances: 'gross loans', netAdvances: 'net loans', provisions: 'loan loss provisions',
+  shareholdersEquity: 'shareholders’ equity', sharesOutstanding: 'share count', grossAdvances: 'gross loans', netAdvances: 'net loans', provisions: 'loan loss provisions', grossNpaAmount: 'gross bad loans', netNpaAmount: 'net bad loans', casaDeposits: 'current and savings deposits',
 };
 /** Plain words for a line item: "retainedEarnings" becomes "retained earnings". */
 export const itemName = (item: LineItem): string => ITEM_NAMES[item] ?? item.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`);
+/** The same for what a measure says it lacks: "prior.longTermDebt" becomes "long-term debt a year earlier". Other words stay. */
+export const missingName = (name: string): string => {
+  const [, before, item] = /^(prior\.)?([a-z]+(?:[A-Z][a-z]*)*)$/.exec(name) ?? [];
+  return item ? `${itemName(item as LineItem)}${before ? ' a year earlier' : ''}` : name;
+};

@@ -1,7 +1,7 @@
 import 'server-only';
 import { embed, embedMany } from 'ai';
 import { db } from '@/server/db';
-import { env } from '@/server/env';
+import { env, hasAiAccess } from '@/server/env';
 import { log } from '@/server/lib/log';
 
 const DIMENSIONS = 1536; // document_chunks.embedding vector(1536)
@@ -11,7 +11,7 @@ const vectorText = (v: number[]) => {
 };
 export function embeddingsConfigured(): boolean {
   const e = env();
-  return e.AI_ENABLED && Boolean(e.AI_GATEWAY_API_KEY ?? e.VERCEL_OIDC_TOKEN);
+  return e.AI_ENABLED && hasAiAccess();
 }
 
 type QueryEmbedder = (query: string) => Promise<{ vector: string; model: string } | null>;

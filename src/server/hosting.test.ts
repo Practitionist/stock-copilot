@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { previewDatabaseUrl, withoutAddress } from '../../scripts/preview-database.mjs';
 import { buildSteps } from '../../scripts/vercel-build.mjs';
 import { withoutDatabase } from '@/lib/database-url';
+import { hasAiAccess, resetEnvForTests } from '@/server/env';
 import { missingStorage, storageVars } from '@/lib/storage-settings';
 
 const POSTGRES_URL_NON_POOLING = 'postgresql://u.projectref:p%40ss@db.example.test:5432/db?sslmode=require';
@@ -77,5 +78,18 @@ describe('the build on Vercel', () => {
       const every = /^\*\/(\d+)$/.exec(minute);
       assert.ok(every ? Number(every[1]) >= 15 : /^\d+$/.test(minute), `${name} runs more than every 15 minutes`);
     }
+  });
+});
+
+describe('access to AI', () => {
+  it('needs a key anywhere but on Vercel, which gives each request its own', () => {
+    const before = { ...process.env };
+    try {
+      for (const name of ['AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'VERCEL']) delete process.env[name];
+      Object.assign(process.env, { DATABASE_URL: 'postgresql://localhost/x', BETTER_AUTH_SECRET: 'x'.repeat(32) });
+      resetEnvForTests(); assert.equal(hasAiAccess(), false);
+      process.env.VERCEL = '1'; assert.equal(hasAiAccess(), true);
+      delete process.env.VERCEL; process.env.AI_GATEWAY_API_KEY = 'k'; resetEnvForTests(); assert.equal(hasAiAccess(), true);
+    } finally { for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name]; Object.assign(process.env, before); resetEnvForTests(); }
   });
 });

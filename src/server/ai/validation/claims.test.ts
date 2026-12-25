@@ -121,9 +121,11 @@ describe('text without a citation', () => {
     const { l } = await setup();
     const clean = (gaps: string[], followUps: string[] = []) => cleanUncited({ headline: '', headlineCitationIds: [], sections: [], gaps, followUps }, l, 'What is revenue by region?');
     assert.deepEqual(clean(['Revenue by region is not in the sources.']).gaps, ['Not in the sources we have: revenue by region.']);
-    assert.deepEqual(clean(['The auditor resigned after finding fraud.', 'Proof of the fraud is not available.', 'The reason the promoter is hiding is not in the sources.']).gaps, ['Some of what you asked is not in the sources we have.']);
+    assert.deepEqual(clean(['The auditor resigned after finding fraud.', 'Proof of the fraud is not available.', 'The reason the promoter is hiding is not in the sources.']).gaps, []);
     assert.deepEqual(clean([], ['Why is the promoter under criminal investigation?', 'What changed in cash?', 'Fraud is likely.']).followUps, ['What changed in cash?']);
     assert.equal(gapSubject('Quarterly ROCE is not available.'), 'Quarterly ROCE');
     assert.equal(gapSubject('Margins fell.'), null);
+    assert.equal(gapSubject('CASA ratio for Dr. Reddy’s is not in the sources.'), 'CASA ratio for Dr. Reddy’s');
+    assert.equal(gapSubject('Revenue is up. Profit is not in the sources.'), null);
   });
 });

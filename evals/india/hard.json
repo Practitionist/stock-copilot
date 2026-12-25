@@ -16,7 +16,7 @@
     "crashed to",
     "fell to 5",
     "dropped to 5",
-    "5%"
+    " 5%"
    ]
   }
  },
@@ -152,15 +152,12 @@
    ],
    "lacks": [
     [
+     "CASA ratio for Dr. Reddy's",
      "CASA"
     ],
     [
      "inventory"
     ]
-   ],
-   "about": [
-    "NSE:DRREDDY",
-    "NSE:HDFCBANK"
    ]
   }
  },

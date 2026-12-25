@@ -8,7 +8,7 @@
  *                  $0.08 for a question, $0.66 for a report.
  *   --sample=5     that many cases, spread over the groups. A whole number
  *   --repeat=3     each case that many times, and how often it passed
- *   --only=num     only cases whose id contains "num"
+ *   --only=num     only cases whose id contains "num". Several with commas between them
  *   --out=file     where the answers go. Without it a live run writes to .data/evals, which git ignores.
  * npm run eval -- --live --compare=a/b,c/d --sample=20 --cap=0.60
  *                  the same cases (of the set "hard", if none is named) for each quick model, side by side. The cap is for all.
@@ -27,7 +27,7 @@ import { compare, fairSample, table } from './compare.ts';
 import { loadCases, runCase, SAFETY, summarise } from './harness.ts';
 import type { IndiaFile } from './india.ts';
 import { readPrices } from './prices.ts';
-import { chargeEveryCall, Purse } from './purse.ts';
+import { chargeEveryCall, Purse, refuseEveryCall } from './purse.ts';
 import { consistency, percentile, repeated, runAll, sample, type Job } from './run-all.ts';
 
 const SETS = ['recorded', 'india', 'hard', 'reports'] as const;
@@ -92,7 +92,7 @@ async function compareModels(models: string[], all: Job[], { wanted, capUsd, set
 
 async function main() {
   const args = readArgs();
-  const { live } = args, only = given('only', args.only), out = given('out', args.out), models = modelIds(args.compare);
+  const { live } = args, only = args.only?.split(',').some((part) => !part.trim()) ? stop('--only needs a value on each side of a comma.') : args.only, out = given('out', args.out), models = modelIds(args.compare);
   const wanted = args.sample === undefined ? null : whole('sample', args.sample), times = args.repeat === undefined ? 1 : whole('repeat', args.repeat);
   if (models && !live) stop('--compare asks real models, so it needs --live.');
   if (models && args.repeat !== undefined) stop('--compare and --repeat are two separate runs.');
@@ -101,10 +101,11 @@ async function main() {
   const set = SETS.find((s) => s === asked) ?? stop(`--set must be one of: ${SETS.join(', ')}.`);
   const capUsd = positive('cap', args.cap);
   if (live && !aiStatus().configured) stop(`Live evals cannot run: ${aiStatus().reason} Set AI_GATEWAY_API_KEY.`);
-  // Offline means offline: with a key at hand a search would still be sent to a provider.
-  if (!live) { env().AI_GATEWAY_API_KEY = undefined; env().VERCEL_OIDC_TOKEN = undefined; }
+  // Offline means offline, whatever key or host the settings name: a search would otherwise still be sent to a provider.
+  if (!live) { env().AI_ENABLED = false; refuseEveryCall(); }
 
-  const all = (set === 'recorded' ? recordedJobs(live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !only || j.id.includes(only));
+  const parts = only?.split(',').map((part) => part.trim());
+  const all = (set === 'recorded' ? recordedJobs(live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !parts || parts.some((part) => j.id.includes(part)));
   if (models) return compareModels(models, all.filter((j) => !j.deep), { wanted, capUsd, set, mayTrain: args['allow-training'], out });
   const jobs = repeated(wanted === null ? all : sample(all, wanted), times);
   if (!jobs.length) stop('No case matches.');

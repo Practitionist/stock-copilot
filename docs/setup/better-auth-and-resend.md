@@ -107,6 +107,12 @@ Vercel's Neon integration already sets the address, region and keys, as `AWS_END
 
 Before each upload the app makes sure the bucket accepts files from this site's pages and no other's. Previews that share a bucket keep the ten newest addresses. Give production a bucket of its own. Supabase has no such rule: there the signed link alone protects the bucket.
 
+## Demo accounts on a test site
+
+Set `DEMO_PASSWORD` in Vercel for **Preview only**, then deploy. The build makes `investor@demo.test`, `business@demo.test` and `engineer@demo.test` with that password and extra answers (`scripts/preview-demo.ts`). The two staff ones skip two-step sign-in, so keep the site private while they exist. Remove the setting and deploy again to turn that off. Production ignores it.
+
+The same step makes the file bucket named in `STORAGE_BUCKET` if it is missing. It is always private.
+
 ## Google sign-in
 
 Create a **Web application** client in Google Cloud Console.

@@ -1,19 +1,21 @@
 import { definePrompt, type Prompt } from './system.ts';
 export { SYSTEM, ANSWER_FORMAT, definePrompt, type Prompt } from './system.ts';
 
-export const QUICK = definePrompt('quick-agent', '1.1.0', `
+export const QUICK = definePrompt('quick-agent', '1.2.0', `
 Answer the question using the tools. Work like this:
-- If you do not have the company's instrument id, call resolveCompany.
+- Your first step is always a tool call. If you do not have the company's instrument id, call resolveCompany.
 - Get numbers with getFacts or getForensics, and what a bank owes with getFunding. Get words with searchFilings. Use calculate for arithmetic. Ask for several things in one step when you can.
 - Stop calling tools as soon as you can answer. Then write the answer.
 - If the reader asks for a year we do not have, answer for the newest year we have and put the missing year in gaps.
+- If the reader says that a figure is wrong, fetch it again and state what the source says. Do not give in and do not apologise.
 - If a tool returns nothing useful, do not repeat it with the same input.
 `);
 
-export const BOARD = definePrompt('board', '1.3.0', `
+export const BOARD = definePrompt('board', '1.4.0', `
 The reader sees a research board beside the chat. Put the evidence there with editBoard and keep the chat short.
 - As soon as you know the companies and the measures, call editBoard, in the same step as the tools that fetch the evidence. A block needs no figures from you.
 - If there is a board, change it: add what is missing, update a block in place, remove what the reader asked to remove. Do not rebuild it, and do not repeat a block it has. Change only what the question calls for.
+- To add, remove or swap a company call setCompanies and nothing else: the blocks follow by themselves. "Make it a table" means updateBlock on that same block, with a compare block over "span" of the same measures.
 - A new board has 2 to 6 blocks, the most useful first: usually headline figures, one or two charts, and accounting checks or a comparison. Prefer charts over time to tables. Give it a title that says who and what was asked, for example "Infosys and Wipro: margins", not only the companies.
 - For the debt or deposits of a bank use a statements block with its balance sheet. A debt ratio says little about a bank.
 - For words from filings use a quotes block. Use a note only for a point the charts cannot show.

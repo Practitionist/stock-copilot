@@ -3,6 +3,8 @@ import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, t
 import { readPlainly } from './plain.ts';
 import { findClaimProblems, sentencesOf, seriousWords, stem } from './claims.ts';
 import { missingProblem } from './comparison.ts';
+import { holds, isAt, measureOf, PERIOD, QUARTER, saysTheSame, spanOf } from './missing.ts';
+import { findTerms } from './terms.ts';
 import type { Fact } from './factsheet.ts';
 import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
 import {
@@ -232,7 +234,8 @@ export function trimAnswer(answer: Answer, evidence: EvidenceIndex): TrimResult 
   const first = sections[0]?.blocks[0];
   const useFirst = headlineReplaced && first !== undefined && first.text.length <= 220;
   const gaps = [...answer.gaps];
-  if (removed > 0) gaps.push(removed === 1 ? CODE_GAPS.removedOne : CODE_GAPS.removedMany);
+  // One lost sentence of many needs no apology. When much is gone the reader should know why the answer is short.
+  if (removed > 0 && removed >= kept) gaps.push(removed === 1 ? CODE_GAPS.removedOne : CODE_GAPS.removedMany);
   return {
     answer: {
       ...answer, sections, gaps,
@@ -243,27 +246,79 @@ export function trimAnswer(answer: Answer, evidence: EvidenceIndex): TrimResult 
   };
 }
 
-/** A gap may name only things the question or the evidence already mentions, so it cannot introduce a new idea. */
+/** We know few Hindi words for measures, so a question with some is not taken to be about the others only. */
+const HINGLISH = /\b(?:hai|hain|ka|ki|ke|kya|kitn[aei]|kais[aei]|aur|tha|thi|the(?=\?)|mein|raha|rahi|nahi)\b/i;
+/** "Revenue in Europe" is revenue by region. */
+const PARTS_OF = /^(?:region|segment|split|breakdown|geograph|countr)/i, ASKS_PART = /\b(?:region|segment|division|countr|geograph)|\bin\s+(?!FY|Q\d)\p{Lu}\p{Ll}/u;
+const general = (words: string) => new Set(words.split(' ').map(stem));
+/** Words that ask for nothing by themselves. */
+const LOOSE_WORDS = general('data detail details figure figures information number numbers history past recent latest filing filings report reports reported company companies value values about from with this that their quarter quarterly year years annual earlier older newest available ratio reason reasons cause causes explanation what which bank limited share');
+/** A gap may name only things the question or the evidence already mentions, so it cannot introduce a new idea. It is shown only when it is about what was asked, and true. */
 function cleanGap(gap: string, evidence: EvidenceIndex, question: string): string | null {
   if (isCodeGap(gap)) return gap;
-  const subject = gapSubject(gap);
+  const span = spanOf(gap), subject = gapSubject(gap.replace(PERIOD, '').replace(/(?:\s*,|\s+(?:and|or))+(?=\s+(?:is|are)\b)/i, ''));
   if (!subject || !isSafeUncited(subject, evidence) || seriousWords(subject).length) return null;
-  const known = new Set(`${question} ${[...evidence.facts.values()].map((f) => f.label).join(' ')} ${[...evidence.passages.values()].map((p) => p.text).join(' ')}`.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem));
+  const terms = findTerms(subject), companiesIn = companyFinder(evidence.companies?.values() ?? []), who = new Set(companiesIn(subject).map((c) => c.id));
+  const known = new Set(`${question} ${[...(evidence.companies?.values() ?? [])].map((c) => c.name).join(' ')} ${[...evidence.facts.values()].map((f) => f.label).join(' ')} ${[...evidence.passages.values()].map((p) => p.text).join(' ')}`.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem));
   const fresh = (subject.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !known.has(stem(w)) && !GAP_WORDS.has(w));
-  return fresh.length > 1 ? null : renderGap(subject);
+  if (fresh.length > 1) return null;
+  const quarter = span.type === 'QUARTER', extra = extraWords(subject, terms, companiesIn(subject));
+  // Only a figure of exactly that takes it away: "Its net profit is not in the sources" beside the net profit.
+  const facts = evidence.facts.values().toArray(), open = extra.length ? span.ends : span.ends.filter((e) => !holds(facts, terms, who, span, e));
+  if (span.ends.length ? !terms.length || !open.length : terms.length > 0 && !extra.length && holds(facts, terms, who, span)) return null;
+  if (question) {
+    const asked = new Set(question.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem)), topics = findTerms(question);
+    const sameTopic = terms.some((t) => topics.some((q) => [...t.keys].some((k) => q.keys.has(k))));
+    if (extra.some((w) => !asked.has(stem(w)) && !(PARTS_OF.test(w) && ASKS_PART.test(question))) || (terms.length > 0 && topics.length > 0 && !sameTopic && !HINGLISH.test(question)) || (!terms.length && !extra.length && !(quarter && QUARTER.test(question)) && !(who.size > 0 && ![...evidence.facts.values()].some((f) => f.value !== null && f.company && who.has(f.company.id))))) return null;
+  }
+  // Nobody asked for a year and we have none of them: one note without a year says it all.
+  const ends = question && !spanOf(question).ends.length && span.type === 'ANNUAL' && !extra.length && !holds(facts, terms, who, { type: null, ends: [] }) ? [] : open;
+  const whole = `${subject}${ends.length ? ` ${/^(?:for|in|of|from|during)\b/i.test(ends[0].text) ? '' : 'for '}${ends.map((e) => e.text).join(' and ')}` : ''}`;
+  // A company keeps its capital letter.
+  return companiesIn(subject)[0]?.start === 0 ? `Not in the sources we have: ${whole}.` : renderGap(whole);
 }
+/** The same thing missing for several years is one note: "for FY2024, FY2025 and FY2026". */
+function joinPeriods(notes: string[]): string {
+  const more = notes.slice(1).flatMap((n) => spanOf(n).ends.map((e) => e.text.replace(/^(?:for|in|of|from|during)\s+/i, '')));
+  return more.length ? `${notes[0].replace(/\.$/, '')}${more.map((m, i) => (i === more.length - 1 ? ` and ${m}` : `, ${m}`)).join('')}.` : notes[0];
+}
+const subjectOf = (gap: string) => gap.replace(/^Not in the sources we have:\s*/, '').replace(/\.$/, ''), bare = (gap: string) => subjectOf(gap).replace(PERIOD, '');
+/** What a gap names beside the measure and the company: "by region", "in rupees". */
+function extraWords(subject: string, terms: readonly Spot[], companies: readonly Spot[]): string[] {
+  const rest = [...terms, ...companies].sort((a, b) => b.start - a.start).reduce((t, x) => `${t.slice(0, x.start)} ${t.slice(x.end)}`, subject);
+  return (rest.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !LOOSE_WORDS.has(stem(w)) && !/^(?:the|for|and|its|any|not|each|other)$/.test(w));
+}
+interface Spot { start: number; end: number }
 const GAP_WORDS = new Set('data detail details figure figures information split breakdown number numbers segment region regional quarterly yearly annual history past recent latest filing filings report reports company companies value values share price about from with this that their quarter year years earlier older available'.split(' '));
+
+/** Figures we do have of what a draft calls missing. Only what was asked for, for exactly that company and period. */
+export function heldAfterAll(gaps: readonly string[], evidence: EvidenceIndex, question: string): Fact[] {
+  // Without any figure every note is kept that is about the question. Those are the ones to look at.
+  const blind = { ...evidence, facts: new Map([...evidence.facts].map(([id, f]) => [id, { ...f, value: null }] as const)) }, companiesIn = companyFinder(evidence.companies?.values() ?? []);
+  const have = [...evidence.facts.values()].filter((f) => f.value !== null && !f.derived && f.metricKeys?.length === 1 && f.periodEnd).sort((a, b) => b.periodEnd!.localeCompare(a.periodEnd!)), only = [...new Set(have.map((f) => f.company?.id))];
+  return [...new Set(gaps.flatMap((g) => cleanGap(g, blind, question) ?? []).filter((g) => !isCodeGap(g)).map(subjectOf).flatMap((note) => {
+    const terms = findTerms(note), named = companiesIn(note), { type, ends } = spanOf(note);
+    if (extraWords(bare(note), findTerms(bare(note)), companiesIn(bare(note))).length) return [];
+    return terms.flatMap((t) => (named.length ? [...new Set(named.map((c) => c.id))] : only.length === 1 ? only : []).flatMap((id) => {
+      const mine = have.filter((f) => f.company?.id === id && f.metricKeys![0] === measureOf(t) && (!type || f.periodType === type));
+      return ends.length ? mine.filter((f) => ends.some((e) => isAt(f, type, e))) : (mine.find((f) => type || f.periodType === 'ANNUAL') ?? mine[0] ?? []);
+    }));
+  }))];
+}
 
 /** Cleans what carries no citation: titles from the list, gaps through the template, questions without accusations. */
 export function cleanUncited(answer: Answer, evidence: EvidenceIndex, question = ''): Answer {
-  const gaps = answer.gaps.map((g) => cleanGap(g, evidence, question));
-  const kept = [...new Set(gaps.filter((g) => g !== null))];
+  const companiesIn = companyFinder(evidence.companies?.values() ?? []), missing = [answer.headline, ...answer.sections.flatMap((s) => s.blocks.map((b) => b.text))].flatMap(sentencesOf).filter((s) => /\b(?:is|are) not (?:available|in the sources)\b/.test(s));
+  // Said in the answer already: the same measure, company and period, and whatever else was asked for, such as "by region".
+  const said = (gap: string) => missing.some((s) => { const inIt = new Set(s.toLowerCase().match(/\p{L}{3,}/gu)?.map(stem)); return saysTheSame(gap, s, companiesIn) && extraWords(bare(gap), findTerms(bare(gap)), companiesIn(bare(gap))).every((w) => inIt.has(stem(w))); });
+  const cleaned = [...new Set(answer.gaps.flatMap((g) => cleanGap(g, evidence, question) ?? []))].filter((g) => isCodeGap(g) || !said(g));
+  const kept = [...Map.groupBy(cleaned, (g) => (isCodeGap(g) ? g : `${spanOf(g).type === 'QUARTER'} ${bare(g).toLowerCase()}`)).values()].map(joinPeriods);
   const names = [...(evidence.companies?.values() ?? [])].map((c) => c.name);
   return {
     ...answer,
     sections: answer.sections.map((s) => ({ ...s, title: safeTitle(s.title, names) })),
-    gaps: (gaps.includes(null) && !kept.includes(CODE_GAPS.other) ? [...kept, CODE_GAPS.other] : kept).slice(0, 8),
-    followUps: answer.followUps.filter((f) => /\?\s*$/.test(f) && isSafeUncited(f, evidence) && !seriousWords(f).length).slice(0, 4),
+    gaps: kept.slice(0, 5),
+    followUps: answer.followUps.filter((f) => /\?\s*$/.test(f) && (f.match(new RegExp(HINGLISH.source, 'gi'))?.length ?? 0) < 2 && isSafeUncited(f, evidence) && !seriousWords(f).length).slice(0, 4),
   };
 }
 

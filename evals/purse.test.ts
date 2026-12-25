@@ -6,7 +6,7 @@ import { costMicroUsd, LIMITS } from '../src/server/ai/config.ts';
 import { createAiSdkRuntime } from '../src/server/ai/runtime/ai-sdk.ts';
 import { scriptedModel } from '../src/server/ai/testing/mock-model.ts';
 import { z } from 'zod';
-import { chargeEveryCall, Purse } from './purse.ts';
+import { chargeEveryCall, Purse, refuseEveryCall } from './purse.ts';
 
 const HAIKU = 'anthropic/claude-haiku-5.5';
 let undo = () => undefined as void;
@@ -18,6 +18,17 @@ const setUp = (cap: number, tokens = { input: 1000, output: 200 }, replies: Para
 };
 const call = (maxOutputTokens = 1000) => createAiSdkRuntime().run({ purpose: 'p', model: 'quick', instructions: 'Say yes.', messages: [{ role: 'user', content: 'x'.repeat(4000) }], output: z.object({ ok: z.boolean() }), limits: { ...LIMITS.quick, maxOutputTokens }, signal: new AbortController().signal, trace: { runId: 'r', prompts: [] } });
 
+describe('a run without --live', () => {
+  it('reaches no model and no embedding, whatever the settings say', async () => {
+    const real = globalThis.fetch, asked: string[] = [];
+    globalThis.fetch = (async (url: unknown) => { asked.push(String(url)); throw new Error('network'); }) as typeof fetch;
+    undo = refuseEveryCall();
+    try {
+      await assert.rejects(embed({ model: 'openai/text-embedding-3-small', value: 'capex', maxRetries: 0 }), /Only --live/);
+      assert.deepEqual([(await call()).output, asked], [null, []]);
+    } finally { globalThis.fetch = real; }
+  });
+});
 describe('the purse', () => {
   it('pays for what the provider bills, once', async () => {
     const { purse } = setUp(1e6);

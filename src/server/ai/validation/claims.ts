@@ -1,6 +1,6 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
-import { directionProblem } from './direction.ts';
+import { directionProblem, movedWithoutFigure, saysMovement } from './direction.ts';
 import type { Fact } from './factsheet.ts';
 import { sentencesOf } from './sentences.ts';
 import { readStates } from './state.ts';
@@ -158,7 +158,8 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
       if (ABSOLUTE.test(own)) add('unsupported_claim', 'makes a sweeping claim, which needs a cited passage');
     }
     // A comparison that was read whole has no words left to check.
-    const content = compared === '' ? [] : contentWords(rest, src.names);
+    // Which way a measure moved is compared with the figures below, so the word itself is no claim of its own.
+    const content = compared === '' ? [] : contentWords(rest, src.names).filter((w) => !findTerms(own).length || !saysMovement(w));
     const missing = content.filter((w) => { const st = stem(w); return !factStems.some((f) => matches(st, f)) && !passageStems.some((p) => matches(st, p)); });
     const strict = CAUSE.test(own) || ABSOLUTE.test(own);
     const anchored = missing.length < content.length || findTerms(rest).some((t) => passageTerms.some((p) => shareKey(p.keys, t.keys)));
@@ -167,7 +168,7 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     const allowed = !src.passages.length ? (oneVerb ? 1 : 0) : Math.max(Math.floor(content.length * MISSING_SHARE), anchored && !strict ? 1 : 0);
     if (missing.length > allowed) add('unsupported_claim', `uses words the cited ${src.passages.length ? 'sources do' : 'figures do'} not support: ${missing.slice(0, 5).join(', ')}`);
     // Also beside a passage: whatever the words of a filing are, our figure moved the way it moved.
-    const direction = compared === null ? directionProblem(own, src, before) : null;
+    const direction = compared === null ? directionProblem(own, src, before) ?? (src.passages.length ? null : movedWithoutFigure(own, src.facts)) : null;
     before = findTerms(own);
     if (direction) add('unsupported_claim', direction);
   }
