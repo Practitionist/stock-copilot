@@ -191,6 +191,7 @@ No row says Covered yet.
 | **FR-ADM-06** Staff viewing AI runs do not see a user's questions or holdings by default | `src/server/admin/runs.ts` | Exists | `src/server/admin/pure.test.ts` | Exists |
 | **FR-ADM-07** A business admin can write, run and judge test questions about real companies | `src/server/test-questions` | Exists | `tests/integration/test-questions.test.ts` | Exists |
 | **FR-ADM-08** Staff can read the test results and open their AI runs | `src/app/admin/test-results` | Exists | `tests/e2e/guides.spec.ts` | Exists |
+| **FR-ADM-09** A business admin can start a guide or a test question from a sample | `src/server/samples` | Exists | `tests/integration/samples.test.ts` | Exists |
 
 ## Trust and public pages
 

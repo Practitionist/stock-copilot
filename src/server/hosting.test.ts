@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { previewDatabaseUrl, withoutAddress } from '../../scripts/preview-database.mjs';
 import { buildSteps } from '../../scripts/vercel-build.mjs';
 import { withoutDatabase } from '@/lib/database-url';
-import { missingStorage } from '@/lib/storage-settings';
+import { missingStorage, storageVars } from '@/lib/storage-settings';
 
 const POSTGRES_URL_NON_POOLING = 'postgresql://u.projectref:p%40ss@db.example.test:5432/db?sslmode=require';
 const PREVIEW = { VERCEL: '1', VERCEL_ENV: 'preview', POSTGRES_URL_NON_POOLING };
@@ -50,6 +50,14 @@ describe('the build on Vercel', () => {
     assert.equal(status, 1);
     assert.match(stderr, /No database address is set/);
     assert.deepEqual([withoutDatabase({}, false), withoutDatabase({}, true)], [false, true]);
+  });
+  it('needs only a bucket name beside the storage keys that Vercel’s Neon integration sets', () => {
+    const neon = { AWS_ENDPOINT_URL_S3: 'https://files.example.com', AWS_REGION: 'ap-southeast-1', AWS_ACCESS_KEY_ID: 'k', AWS_SECRET_ACCESS_KEY: 's' };
+    assert.deepEqual(storageVars({ ...neon, STORAGE_BUCKET: 'reports' }), { STORAGE_ENDPOINT: 'https://files.example.com', STORAGE_REGION: 'ap-southeast-1', STORAGE_BUCKET: 'reports', STORAGE_ACCESS_KEY_ID: 'k', STORAGE_SECRET_ACCESS_KEY: 's' });
+    assert.deepEqual([missingStorage({ ...neon, STORAGE_BUCKET: 'reports' }), missingStorage(neon), storageVars(neon)], [[], [], {}], 'without a bucket there is no storage, and that is no mistake');
+    // Never one store's key with another's address.
+    assert.equal(storageVars({ ...neon, STORAGE_BUCKET: 'reports', STORAGE_ENDPOINT: 'https://other.example.com' }).STORAGE_ACCESS_KEY_ID, undefined);
+    assert.equal(missingStorage({ ...neon, AWS_SECRET_ACCESS_KEY: ' ', STORAGE_BUCKET: 'reports' }).length, 4);
   });
   it('stops before any database is touched when only some storage settings are there, and names the missing ones only', () => {
     const some = { STORAGE_ENDPOINT: 'https://files.example.test', STORAGE_BUCKET: 'reports', STORAGE_REGION: ' ', STORAGE_ACCESS_KEY_ID: 'an-id' };

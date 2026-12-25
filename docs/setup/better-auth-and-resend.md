@@ -76,7 +76,7 @@ Change a model only after running the evals.
 | `INSTRUMENT_LIST_SOURCE` | Optional. A private company list, as a file path or an https address. See [market-data.md](../architecture/market-data.md#the-company-list) |
 | `PLAN_CATALOGUE_PATH` | Optional, for `npm run db:seed` only. A file with the real plans and prices, kept outside the repository |
 | `INDIA_VENDOR_BASE_URL`, `INDIA_VENDOR_API_KEY`, `INDIA_VENDOR_LICENCE_REF` | All three, or the vendor stays off. The last is the reference of the signed contract |
-| `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Uploaded files, in a private bucket of any store that speaks S3. All five or none: with only some, the build on Vercel stops and names the missing ones. Set by hand: see [File storage](#file-storage). Locally leave them unset: files stay in `.data`. The secret key opens every file, so it never goes to a browser |
+| `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Uploaded files, in a private bucket of any store that speaks S3. All five, or only `STORAGE_BUCKET` with Vercel's Neon integration, or none: with only some, the build on Vercel stops and names the missing ones. Set by hand: see [File storage](#file-storage). Locally leave them unset: files stay in `.data`. The secret key opens every file, so it never goes to a browser |
 | `CRON_SECRET` | At least 16 characters. Vercel sends it with each scheduled call |
 
 ### Monitoring and regulation
@@ -96,9 +96,9 @@ Change a model only after running the evals.
 Neon, from Vercel: **Storage → the database → Open in Neon**.
 
 1. On the **Object storage** page, create a bucket called `reports` and choose **Private**. This cannot be changed later.
-2. In **Settings → Credentials → Create credential**, tick `storage:read` and `storage:write`. Copy the secret now.
-3. In **Connect → Storage → Parameters only**, copy the endpoint and region.
-4. In Vercel, under **Settings → Environment Variables**, add the five `STORAGE_` settings by hand, then redeploy. Neon's own names (`AWS_...`) are not read.
+2. In Vercel, under **Settings → Environment Variables**, set `STORAGE_BUCKET` to `reports`, then deploy again.
+
+Vercel's Neon integration already sets the address, region and keys, as `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The app reads them when `STORAGE_BUCKET` is the only `STORAGE_` setting. For any other store, or a key of your own, set all five by hand.
 
 | Setting | Neon | Supabase | Cloudflare R2 |
 | --- | --- | --- | --- |

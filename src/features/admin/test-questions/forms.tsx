@@ -10,32 +10,36 @@ import type { InstrumentRef } from '@/contracts';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { api, ApiFailure, useAction } from '@/features/settings/client';
 import { ErrorText } from '@/features/settings/parts';
+import type { SampleQuestionView } from '@/server/samples';
 import type { TestQuestionView } from '@/server/test-questions';
+import { Figures } from '../samples/figures';
 import { text, useAdmin } from '../use-admin';
 
 const BASE = '/api/admin/test-questions';
 
-export function NewTestQuestion({ guides }: { guides: readonly { id: string; title: string }[] }) {
+export function NewTestQuestion({ guides, sample, guideId }: { guides: readonly { id: string; title: string }[]; /** Fills in the form. Give the form a new key with it. */ sample?: SampleQuestionView; guideId?: string }) {
   const router = useRouter();
   const hydrated = useHydrated();
   const action = useAction();
-  const [company, setCompany] = useState<InstrumentRef | null>(null);
+  const [company, setCompany] = useState<InstrumentRef | null>(sample?.company ?? null);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     void action.run(async () => {
       if (!company) throw new Error('Choose a company from the list.');
       const lensId = text(data, 'lensId');
-      const { id } = await api<{ id: string }>(BASE, 'POST', { question: text(data, 'question'), mustCover: text(data, 'mustCover'), instrumentId: company.id, ...(lensId ? { lensId } : {}) });
+      const { id } = await api<{ id: string }>(BASE, 'POST', { question: text(data, 'question'), mustCover: text(data, 'mustCover'), instrumentId: company.id, ...(lensId ? { lensId } : {}), ...(sample ? { sample: sample.key } : {}) });
       router.push(`/admin/test-questions/${id}`);
     });
   };
   return (
     <form method="post" onSubmit={submit} className="flex max-w-2xl flex-col gap-4">
-      <Field label="Question" hint="Write it the way a customer would." required><Textarea name="question" rows={2} minLength={3} maxLength={2000} /></Field>
-      <CompanySearch label="Company" hideLabel={false} placeholder="Type a name or symbol" onSelect={setCompany} />
-      <Field label="A good answer must cover" hint="In plain words. For example: how bad loans changed over three years, and why." required><Textarea name="mustCover" rows={3} minLength={3} maxLength={2000} /></Field>
-      {guides.length ? <Field label="Guide" hint="The newest version is used, even if it is not live yet." optional><Select name="lensId" placeholder="No guide" options={guides.map((g) => ({ value: g.id, label: g.title }))} /></Field> : null}
+      {sample ? <p role="status" className="border-l-2 border-pen pl-3">Filled in from the sample. Nothing is saved yet.</p> : null}
+      <Field label="Question" hint="Write it the way a customer would." required><Textarea name="question" rows={2} minLength={3} maxLength={2000} defaultValue={sample?.question} autoFocus={sample !== undefined} /></Field>
+      <CompanySearch label="Company" hideLabel={false} placeholder="Type a name or symbol" defaultValue={company} onSelect={setCompany} onClear={() => setCompany(null)} />
+      <Field label="A good answer must cover" hint="In plain words. For example: how bad loans changed over three years, and why." required><Textarea name="mustCover" rows={sample ? 6 : 3} minLength={3} maxLength={2000} defaultValue={sample?.mustCover} /></Field>
+      {sample && sample.company.id === company?.id ? <Figures figures={sample.figures} /> : null}
+      {guides.length ? <Field label="Guide" hint="The newest version is used, even if it is not live yet." optional><Select name="lensId" defaultValue={guideId} placeholder="No guide" options={guides.map((g) => ({ value: g.id, label: g.title }))} /></Field> : null}
       <ErrorText>{action.error}</ErrorText>
       <div><Button type="submit" pending={action.pending} disabled={!hydrated}>Save question</Button></div>
     </form>
@@ -48,7 +52,7 @@ export function RunTestQuestion({ id, again }: { id: string; again: boolean }) {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
         <Button variant={again ? 'secondary' : 'primary'} pending={admin.pending} disabled={admin.disabled} onClick={() => void admin.run(() => api(`${BASE}/${id}/run`, 'POST'), 'Answer ready')}>{again ? 'Run again' : 'Run this question'}</Button>
-        <p role="status" className="text-sm text-ink-soft">{admin.pending ? 'Writing the answer. This can take a minute.' : ''}</p>
+        <p role="status" className="text-sm text-ink-soft">{admin.pending ? 'Writing the answer. This can take a minute.' : again ? 'A new answer replaces the one below. To compare the two, open this page in a second tab first.' : ''}</p>
       </div>
       <ErrorText>{admin.error}</ErrorText>
     </div>
