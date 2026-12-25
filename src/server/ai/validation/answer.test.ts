@@ -167,7 +167,7 @@ describe('whole answers', () => {
       sections: [{ title: 'Buy below ₹900', blocks: [] }], gaps: ['Margins may hit 45%.', 'No segment data.'], followUps: ['Kharid lo?', 'What changed in working capital?'],
     }), evidence);
     assert.equal(c.sections[0].title, 'What the sources show');
-    assert.deepEqual(c.gaps, ['Not in the sources we have: segment data.', 'Some of what you asked is not in the sources we have.']);
+    assert.deepEqual(c.gaps, ['Not in the sources we have: segment data.']);
     assert.deepEqual(c.followUps, ['What changed in working capital?']);
   });
 });

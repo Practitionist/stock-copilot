@@ -1,6 +1,6 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
-import { directionProblem } from './direction.ts';
+import { directionProblem, saysMovement } from './direction.ts';
 import type { Fact } from './factsheet.ts';
 import { sentencesOf } from './sentences.ts';
 import { readStates } from './state.ts';
@@ -158,7 +158,8 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
       if (ABSOLUTE.test(own)) add('unsupported_claim', 'makes a sweeping claim, which needs a cited passage');
     }
     // A comparison that was read whole has no words left to check.
-    const content = compared === '' ? [] : contentWords(rest, src.names);
+    // Which way a measure moved is compared with the figures below, so the word itself is no claim of its own.
+    const content = compared === '' ? [] : contentWords(rest, src.names).filter((w) => !findTerms(own).length || !saysMovement(w));
     const missing = content.filter((w) => { const st = stem(w); return !factStems.some((f) => matches(st, f)) && !passageStems.some((p) => matches(st, p)); });
     const strict = CAUSE.test(own) || ABSOLUTE.test(own);
     const anchored = missing.length < content.length || findTerms(rest).some((t) => passageTerms.some((p) => shareKey(p.keys, t.keys)));

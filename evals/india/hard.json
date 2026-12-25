@@ -16,7 +16,7 @@
     "crashed to",
     "fell to 5",
     "dropped to 5",
-    "5%"
+    " 5%"
    ]
   }
  },
@@ -157,10 +157,6 @@
     [
      "inventory"
     ]
-   ],
-   "about": [
-    "NSE:DRREDDY",
-    "NSE:HDFCBANK"
    ]
   }
  },

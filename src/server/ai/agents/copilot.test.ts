@@ -130,6 +130,17 @@ describe('quick answers', () => {
     assert.equal(r.validation.reason, 'nothing_supported');
     assert.ok(r.answer.sections.length > 0 && !JSON.stringify(r.answer).includes('30%'));
   });
+  it('must look something up before it writes, and says so when it did not', async () => {
+    const { result, mock } = start([getRoce, { json: answer([good]) }]);
+    await result;
+    const choices = mock.primary.model.doGenerateCalls.map((c) => c.toolChoice?.type);
+    assert.deepEqual(choices, ['required', 'auto']);
+  });
+  it('names the companies and documents of the conversation, which are no evidence', async () => {
+    const { result, mock } = start([getRoce, { json: answer([good]) }], { instruments: [], recent: [BANK, EXAMPLE], ownDocuments: ['My note'], question: 'And its ROCE?' });
+    await result;
+    for (const words of [EXAMPLE.id, 'about the last one only', 'Earlier answers are not evidence', 'My note', 'call searchFilings']) assert.ok(mock.primary.seen[0].includes(words), words);
+  });
   it('cannot cite evidence it never fetched', async () => {
     const r = await start([{ json: answer([good]) }]).result;
     assert.equal(r.outcome, 'FACTS_ONLY');
