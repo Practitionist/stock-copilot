@@ -1,13 +1,15 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
+import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
+import { directionProblem } from './direction.ts';
 import type { Fact } from './factsheet.ts';
-import { baseKey, findTerms, GROWTH_KEYS, shareKey } from './terms.ts';
+import { baseKey, findTerms, shareKey, type Term } from './terms.ts';
 
 /**
  * Checks what a sentence says in words. A figure can only support a statement about that figure, so
  * anything more has to be carried by a cited passage that uses the same words. This compares words,
  * not meaning: it stops claims the sources never mention, not every wrong reading of a real source.
  */
-export interface WordSources { facts: readonly Fact[]; /** Text, section and title of each cited passage. */ passages: readonly string[]; /** Company names, which need no support here. */ names: Iterable<string>; /** Every fact of the run, to compare a claimed direction with. */ allFacts: readonly Fact[] }
+export interface WordSources { facts: readonly Fact[]; /** Text, section and title of each cited passage. */ passages: readonly string[]; /** Company names, which need no support here. */ names: Iterable<string>; /** Every fact of the run, to compare a claimed direction with. */ allFacts: readonly Fact[]; companiesIn?: (text: string) => CompanySpot[] }
 export type ClaimProblem = { kind: 'unsupported_claim' | 'serious_claim'; detail: string };
 
 /** Accusations and events that can hurt a company or a reader. Each needs a passage that says the same thing. */
@@ -26,7 +28,7 @@ const SERIOUS: { name: string; pattern: RegExp; /** Scores whose own meaning inc
   { name: 'closure or job cuts', pattern: /\b(?:shut\w*\s+down|closure|clos(?:ed|ing)\s+(?:a|its|the|down)|layoffs?|laid\s+off|strike|lockout|recall(?:s|ed)?|accident|explosion|deaths?|died)\b/i },
 ];
 const NEGATION = /\b(?:no|not|never|without|none|nor|neither|nil|denie[sd]|free\s+of|n['’]t)\b/i;
-const sentencesOf = (text: string) => text.replace(/\n(?!\s*\n)/g, ' ').split(/(?<!\b(?:rs|vs|ltd|no|inc|co|st|dr|mr))[.!?](?=\s|$)|\n+/i).map((s) => s.trim()).filter(Boolean);
+export const sentencesOf = (text: string) => text.replace(/\n(?!\s*\n)/g, ' ').split(/(?<!\b(?:rs|vs|ltd|no|inc|co|st|dr|mr))[.!?](?=\s|$)|\n+/i).map((s) => s.trim()).filter(Boolean);
 /** "No case of fraud" and "fraud" are opposite claims. */
 const denies = (sentence: string, pattern: RegExp) => { const m = pattern.exec(sentence); return m !== null && NEGATION.test(sentence.slice(Math.max(0, m.index - 60), m.index)); };
 
@@ -51,6 +53,12 @@ hundred thousand billion trillion rupee rupees dollar dollars fy q1 q2 q3 q4 ind
 `);
 /** Joins a figure to a reason. The reason is a claim of its own. */
 const CAUSE = /\b(?:because|due\s+to|driven\s+by|owing\s+to|thanks\s+to|as\s+a\s+result\s+of|on\s+the\s+back\s+of|amid|caused\s+by|led\s+by|helped\s+by|hurt\s+by|hit\s+by|supported\s+by|boosted\s+by|reflect(?:s|ing|ed)|attribut\w*)\b/i;
+/** A reported figure says nothing about what comes next. */
+const AHEAD = /\b(?:will|shall|(?:going|set|bound|likely|poised|about)\s+to|expect\s+(?:more|it|this|them|an?|the|further))\b|['’]ll\b/i;
+/** A verdict made of plain words. */
+const VERDICT = /\b(?:good|bad|great|poor|healthy|worrying|strong|weak)\s+(?:sign|news|shape|hands|company|business|bank|firm|thing|quality)\b|\brun\s+(?:well|badly)\b|\b(?:well|badly)[- ]run\b/i;
+/** We may not have a figure the company did publish. */
+const SILENCE = /\b(?:refus\w*|withh[eo]ld\w*|kept\s+(?:back|quiet)|(?:not|never)\s+(?:\w+\s+)?(?:disclos|reveal|publish|shar)\w*)|n['’]t\s+(?:disclos|reveal|publish|shar)\w*/i;
 /** Claims about all time or everyone, which one figure can never prove. */
 const ABSOLUTE = /\b(?:never|always|ever|best|worst|record|unmatched|leading|industry|highest|lowest|largest|biggest|smallest|only\s+company)\b/i;
 
@@ -84,29 +92,20 @@ function contentWords(sentence: string, names: Iterable<string>): string[] {
   return [...new Set(tokens(s).filter((w) => w.length > 2 && !isGlue(w)))];
 }
 
-const UP = /\b(?:rose|risen|rising|grew|grown|growing|increas(?:ed|ing)|higher|climb(?:ed|ing)|jumped|widened|up)\b/i;
-const DOWN = /\b(?:fell|fallen|falling|declin(?:ed|ing)|decreas(?:ed|ing)|lower|dropp(?:ed|ing)|slipp(?:ed|ing)|narrowed|shrank|shrunk|down)\b/i;
-/** "Debt is falling" needs two figures that show it. Compares the two latest values the run holds. */
-function directionProblem(sentence: string, facts: readonly Fact[], all: readonly Fact[]): string | null {
-  const [up, down] = [UP.test(sentence), DOWN.test(sentence)];
-  if (up === down || NEGATION.test(sentence)) return null;
-  const terms = findTerms(sentence);
-  if (terms.length !== 1 || /growth|cagr/i.test(terms[0].text)) return null;
-  const about = facts.filter((f) => f.value !== null && !f.derived && f.metricKeys?.length === 1 && terms[0].keys.has(f.metricKeys[0]));
-  const growth = about.find((f) => GROWTH_KEYS.has(f.metricKeys![0]));
-  if (growth) return Math.sign(growth.value!) === (up ? 1 : -1) || growth.value === 0 ? null : `says "${terms[0].text}" went ${up ? 'up' : 'down'}, but the cited growth figure says the opposite`;
-  const f = about.sort((a, b) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? ''))[0];
-  if (!f) return null;
-  const before = all.filter((o) => o.value !== null && o.periodType === f.periodType && o.company?.id === f.company?.id && o.metricKeys?.[0] === f.metricKeys![0] && !o.derived && (o.periodEnd ?? '') < (f.periodEnd ?? '')).sort((a, b) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? ''))[0];
-  if (!before) return `says "${terms[0].text}" went ${up ? 'up' : 'down'}, but there is no earlier figure to compare with`;
-  return Math.sign(f.value! - before.value!) === (up ? 1 : -1) ? null : `says "${terms[0].text}" went ${up ? 'up' : 'down'}, but the figures do not`;
-}
-
 /**
  * At most this share of a sentence's own words may be missing from the passages it cites. One missing
  * word is let through when the rest is there, except where the sentence gives a reason or is sweeping.
  */
 const MISSING_SHARE = 0.34;
+
+/** "Borrowings and deposits are separate" and "borrowings fell while deposits rose", whole. Any other way of putting the two in one sentence may call deposits debt. */
+const MOVED = '(?:(?:have|has)\\s+)?(?:fell|rose|grew|fallen|risen|grown|increased|decreased|declined)';
+const APART = new RegExp(`^(?:the |its |both )*§ (?:and )(?:the |its )*§ (?:are|were) (?:separate|different|distinct|kept apart|shown separately)$|^(?:the |its )*§ ${MOVED} (?:while|and|but|whereas) (?:the |its )*§ ${MOVED}$`, 'i');
+function setsApart(sentence: string, terms: readonly { start: number; end: number }[], names: Iterable<string>): boolean {
+  let rest = [...terms].sort((a, b) => b.start - a.start).reduce((s, t) => `${s.slice(0, t.start)}§${s.slice(t.end)}`, sentence);
+  for (const name of names) for (const form of [name, name.replace(/\s+(?:ltd|limited)\.?$/i, ''), name.split(' ')[0]]) if (form.length > 2) rest = rest.replaceAll(form, ' ');
+  return terms.length === 2 && APART.test(rest.replace(/['’]s\b|,/g, ' ').replace(/\s+/g, ' ').trim());
+}
 
 export function findClaimProblems(text: string, src: WordSources): ClaimProblem[] {
   const problems: ClaimProblem[] = [];
@@ -120,8 +119,15 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
   const passageTerms = src.passages.flatMap((p) => findTerms(p));
   const metricBases = new Set([...metrics].map(baseKey));
 
+  let before: Term[] = [];
   for (const sentence of sentencesOf(text)) {
-    const own = sentence.replace(/"[^"]*"/g, ' '); // quotations are checked word for word elsewhere
+    // Quotations of three words or more are checked word for word elsewhere. "No, it rose" says that it rose.
+    const own = sentence.replace(/"([^"]*)"/g, (_, q: string) => (q.trim().split(/\s+/).length >= 3 ? ' ' : ` ${q} `)).replace(/^\s*no\s*[,:;]/i, ' ');
+    const missingThing = src.companiesIn ? missingProblem(own, src.facts, src.allFacts, src.companiesIn) : null;
+    if (missingThing === '') continue;
+    if (missingThing) { add('unsupported_claim', missingThing); continue; }
+    const compared = src.companiesIn ? comparisonProblem(own, src.facts, src.companiesIn) : null;
+    if (compared) add('unsupported_claim', compared);
     let rest = own;
     for (const s of SERIOUS) {
       if (!s.pattern.test(own)) continue;
@@ -138,11 +144,17 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
       if (passageTerms.some((p) => shareKey(p.keys, t.keys))) continue;
       if (!src.facts.length || metrics.size) add('unsupported_claim', `speaks about "${t.text}", but no cited source does`);
     }
+    const debts = findTerms(own).filter((t) => t.keys.has('x:debt')), deposits = findTerms(own).filter((t) => t.keys.has('x:deposits'));
+    if (debts.length && deposits.length && !NEGATION.test(own) && (own.match(/\d[\d,.]*/g)?.length ?? 0) < 2 && !setsApart(own, [...debts, ...deposits], src.names)) add('unsupported_claim', 'speaks of deposits as debt. They are customers’ money');
     if (!src.passages.length) {
       if (CAUSE.test(own)) add('unsupported_claim', 'gives a reason, which needs a cited passage');
+      if (AHEAD.test(own)) add('unsupported_claim', 'looks ahead, which needs a cited passage');
+      if (VERDICT.test(own)) add('unsupported_claim', 'gives a verdict, which needs a cited passage');
+      if (SILENCE.test(own)) add('unsupported_claim', 'says that the company kept something back, which needs a cited passage. Write that it is not in the sources we have');
       if (ABSOLUTE.test(own)) add('unsupported_claim', 'makes a sweeping claim, which needs a cited passage');
     }
-    const content = contentWords(rest, src.names);
+    // A comparison that was read whole has no words left to check.
+    const content = compared === '' ? [] : contentWords(rest, src.names);
     const missing = content.filter((w) => { const st = stem(w); return !factStems.some((f) => matches(st, f)) && !passageStems.some((p) => matches(st, p)); });
     const strict = CAUSE.test(own) || ABSOLUTE.test(own);
     const anchored = missing.length < content.length || findTerms(rest).some((t) => passageTerms.some((p) => shareKey(p.keys, t.keys)));
@@ -150,7 +162,9 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     const oneVerb = !strict && missing.length === 1 && /(?:ing|ed|ly)$/.test(missing[0]);
     const allowed = !src.passages.length ? (oneVerb ? 1 : 0) : Math.max(Math.floor(content.length * MISSING_SHARE), anchored && !strict ? 1 : 0);
     if (missing.length > allowed) add('unsupported_claim', `uses words the cited ${src.passages.length ? 'sources do' : 'figures do'} not support: ${missing.slice(0, 5).join(', ')}`);
-    const direction = !src.passages.length ? directionProblem(own, src.facts, src.allFacts) : null;
+    // Also beside a passage: whatever the words of a filing are, our figure moved the way it moved.
+    const direction = compared === null ? directionProblem(own, src, before) : null;
+    before = findTerms(own);
     if (direction) add('unsupported_claim', direction);
   }
   return problems;

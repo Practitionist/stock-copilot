@@ -1,5 +1,5 @@
 import 'server-only';
-import { generateText, isStepCount, NoObjectGeneratedError, NoOutputGeneratedError, Output, tool, type LanguageModel, type ToolSet } from 'ai';
+import { APICallError, generateText, isStepCount, NoObjectGeneratedError, NoOutputGeneratedError, Output, RetryError, tool, type LanguageModel, type ToolSet } from 'ai';
 import { env } from '@/server/env';
 import { costMicroUsd } from '../config';
 import type { AgentRequest, AgentResult, AgentRuntime, RuntimeTool, StopReason } from './port';
@@ -31,12 +31,14 @@ const CHARS_PER_TOKEN = 3.5;
 /** Fast models write about this many tokens a second. */
 const OUTPUT_PER_SECOND = 200;
 const TOOL_SCHEMA_TOKENS = 3000;
-/** A stopped call reports no usage, but the provider bills it. This errs high. */
+/** A call that was stopped, or whose reply the SDK refused, reports no usage, but the provider bills it. This errs high. */
 function estimateUnreported(inFlight: { started: number; inputChars: number }, maxOutputTokens: number, hasTools: boolean) {
   const seconds = (Date.now() - inFlight.started) / 1000;
   return { inputTokens: Math.ceil(inFlight.inputChars / CHARS_PER_TOKEN) + (hasTools ? TOOL_SCHEMA_TOKENS : 0), outputTokens: Math.min(maxOutputTokens, Math.ceil(seconds * OUTPUT_PER_SECOND)) };
 }
 
+/** The provider or the gateway turned the request down, so nothing was written. */
+const wasRefused = (e: unknown) => APICallError.isInstance(e) || RetryError.isInstance(e) || (e instanceof Error && e.name.startsWith('Gateway'));
 const errorName = (e: unknown) => (e instanceof Error ? e.name : 'UnknownError');
 
 export function createAiSdkRuntime(models: ModelResolver = gatewayModels): AgentRuntime {
@@ -78,9 +80,9 @@ export function createAiSdkRuntime(models: ModelResolver = gatewayModels): Agent
           });
           return { stop: 'done', output: result.output, error: null };
         } catch (error) {
-          if (inFlight && signal.aborted) {
+          if (inFlight && (signal.aborted || !wasRefused(error))) {
             const e = estimateUnreported(inFlight, req.limits.maxOutputTokens, Boolean(req.tools?.length));
-            count(e.inputTokens, e.outputTokens, 'aborted_estimate');
+            count(e.inputTokens, e.outputTokens, signal.aborted ? 'aborted_estimate' : 'unreported_estimate');
           }
           if (req.signal.aborted) return { stop: 'cancelled', output: null, error: null };
           if (deadline.aborted) return { stop: 'limit', output: null, error: 'timeout' };

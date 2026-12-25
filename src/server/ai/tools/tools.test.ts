@@ -4,6 +4,7 @@ import { EvidenceLedger } from '../evidence/ledger.ts';
 import type { StepInfo } from '../runtime/port.ts';
 import { BANK, EXAMPLE, fakeDeps } from '../testing/fixtures.ts';
 import type { AiDeps } from '../types.ts';
+import { checkText } from '../validation/answer.ts';
 import { quickTools, workerTools, type ToolContext } from './index.ts';
 import { portfolioWeights } from './workspace-tools.ts';
 
@@ -19,6 +20,30 @@ describe('tools', () => {
     assert.ok(!setup().tools.has('getPortfolio'));
     assert.ok(setup({ includePortfolio: true }).tools.has('getPortfolio'));
     assert.ok(!workerTools(setup().ctx).some((t) => t.name === 'draftThesis'));
+  });
+  it('gives what a bank owes, with deposits apart from debt, and only for lenders', async () => {
+    const base = fakeDeps(), lines = [{ periodType: 'ANNUAL', periodEnd: '2026-03-31', fiscalLabel: 'FY2026', currency: 'INR', derived: [], breaks: [], provenance: { source: 'test-fixture', sourceUrl: null, asOf: '2026-03-31', licence: 'TEST' }, values: { borrowings: 5e11, deposits: 2e12, shareholdersEquity: 4e11, totalAssets: 3.2e12 } }];
+    const deps = fakeDeps({ market: { ...base.market, getStatementLines: async () => lines as never }, finance: { ...base.finance, calculate: () => ({ value: 12.5, unit: 'percent', label: 'Share', formulaVersion: 'percentage_share@1' }) } });
+    const { ctx, run } = setup({}, deps);
+    const text = await run('getFunding', { instrumentId: BANK.id });
+    assert.match(text, /Borrowings, year to 31 March 2026 \| ₹50,000 crore/);
+    assert.match(text, /Deposits, year to 31 March 2026 \| ₹2,00,000 crore/);
+    assert.match(text, /not debt/);
+    assert.deepEqual([...ctx.ledger.facts.values()].map((f) => f.metricKeys), [['x:debt'], ['x:deposits'], ['x:equity_to_assets']]);
+    assert.match(await run('getFunding', { instrumentId: EXAMPLE.id }), /only for banks/);
+  });
+  it('remembers that a funding figure was looked up and is not there, and checks the way the others moved', async () => {
+    const line = (periodEnd: string, equity: number, deposits: number | null) => ({ periodType: 'ANNUAL', periodEnd, fiscalLabel: periodEnd, currency: 'INR', derived: [], breaks: [], provenance: { source: 'test-fixture', sourceUrl: null, asOf: periodEnd, licence: 'TEST' }, values: { borrowings: 5e11, deposits, shareholdersEquity: equity, totalAssets: 3.2e12 } });
+    const base = fakeDeps(), deps = fakeDeps({ market: { ...base.market, getStatementLines: async () => [line('2026-03-31', 4e11, null), line('2025-03-31', 3.2e11, null)] as never }, finance: { ...base.finance, calculate: (_, { part, whole }) => ({ value: (part / whole) * 100, unit: 'percent', label: 'Share', formulaVersion: 'percentage_share@1' }) } });
+    const { ctx, run } = setup({}, deps);
+    assert.match(await run('getFunding', { instrumentId: BANK.id }), /Deposits, year to 31 March 2026 \| Not available/);
+    const id = (key: string) => [...ctx.ledger.facts.values()].find((f) => f.metricKeys![0] === key)!.id;
+    const said = (text: string, key: string) => checkText({ where: '', text, citationIds: [id(key)], requireCitation: true }, ctx.ledger).map((i) => i.detail);
+    assert.deepEqual(said('Deposits are not available for Example Bank.', 'x:deposits'), []);
+    assert.match(said('Borrowings are not available for Example Bank.', 'x:debt').join(), /we have it/);
+    assert.deepEqual(said('Example Bank’s equity to assets rose to 12.5%.', 'x:equity_to_assets'), []);
+    assert.match(said('Example Bank’s equity to assets fell to 12.5%.', 'x:equity_to_assets').join(), /went down/);
+    assert.match(said('Example Bank’s equity to assets improved to 12.5%.', 'x:equity_to_assets').join(), /neither direction/);
   });
   it('takes the user from the session, not from the model', async () => {
     const { run } = setup({ userId: 'user-2', includePortfolio: true });

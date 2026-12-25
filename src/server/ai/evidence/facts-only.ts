@@ -6,7 +6,8 @@ import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { addMetrics } from '../tools/market-tools.ts';
 import type { AiDeps } from '../types.ts';
 import { normaliseText } from '../validation/grounding.ts';
-import { displayValue } from './format.ts';
+import { yearsIn } from '../validation/comparison.ts';
+import { displayValue, longDate } from './format.ts';
 import { EvidenceLedger } from './ledger.ts';
 import { asksWhatLenderOwes, lenderDebt } from './lender-debt.ts';
 import { choosePassages } from './passages.ts';
@@ -65,6 +66,28 @@ export async function companiesInQuestion(question: string, market: AiDeps['mark
   return found.sort((a, b) => a.at - b.at).map((f) => f.company);
 }
 
+/** First words of many names that are ordinary words too. Nobody means a company by them alone. */
+const EVERYDAY = new Set('state bank indian india power oil steel coal sun titan general national united new city global great standard'.split(' '));
+/** "Tata", when it opens the names of several companies. Null for a request for a list, such as "which companies have a high ROCE". */
+export async function companiesSharingAName(question: string, market: AiDeps['market']): Promise<{ word: string; companies: InstrumentRef[] } | null> {
+  if (/\b(?:companies|stocks|which|find|screen|list)\b|\bk(?:au|o)n\s?s[aei]/i.test(question)) return null;
+  const words = [...new Set(normaliseText(question).match(/\p{L}{4,}/gu) ?? [])].filter((w) => ![GRAMMAR, COMMON, EVERYDAY].some((s) => s.has(w.toLowerCase()))).slice(0, 12);
+  const hits = await Promise.all(words.map((w) => market.searchInstruments(w, { limit: 6 })));
+  for (const [i, word] of words.entries()) {
+    const same = hits[i].filter((h) => bareName(h.name).split(' ')[0] === word.toLowerCase());
+    if (new Set(same.map((h) => bareName(h.name))).size > 1) return { word, companies: same };
+  }
+  return null;
+}
+
+/** Years in the question for which nothing is shown. Said in words, or last year's figures look like an answer. */
+function yearsWithout(question: string, name: string, shown: readonly { periodEnd: string | null }[]): string[] {
+  const held = shown.flatMap((f) => (f.periodEnd ? [f.periodEnd] : [])).sort();
+  if (!held.length) return [];
+  const newest = held.at(-1)!;
+  return [...new Set(yearsIn(question))].filter((y) => !held.some((d) => d.startsWith(String(y)))).map((y) => (y > Number(newest.slice(0, 4)) ? `We have no accounts of ${name} for ${y} yet. The newest are for the year to ${longDate(newest)}.` : `The figures here are not for ${y}. They are for the ${held[0] === newest ? '' : 'years up to the '}year to ${longDate(newest)}.`));
+}
+
 /** The latest year against the one before, by value alone. Whether a move is good or bad is not ours to say. */
 type Move = 'up' | 'down' | 'same' | 'single';
 const MOVE_TITLE: Record<Move, string> = { up: 'Went up in the latest year', down: 'Went down in the latest year', same: 'Did not change in the latest year', single: 'Only one year to show' };
@@ -102,6 +125,7 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
     const keys = general ? overviewMetrics(instrument.entityType) : topic.keys;
     if (!keys.length) continue;
     const { facts } = await addMetrics({ deps, ledger }, instrument, keys, 'ANNUAL', instruments.length > 1 ? 1 : 2);
+    gaps.push(...yearsWithout(question, nameOf(instrument), facts));
     const byKey = keys.map((k) => facts.filter((f) => f.value !== null && f.metricKeys?.[0] === k)).filter((f) => f.length > 0);
     if ((general || input.advice) && instruments.length === 1) {
       for (const move of ['up', 'down', 'same', 'single'] as const) {

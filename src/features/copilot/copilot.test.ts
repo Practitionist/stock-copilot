@@ -3,9 +3,9 @@ import test from 'node:test';
 import type { AllowanceView, Citation, CompanyView, MetricPoint, MetricSeries } from '../../contracts/index.ts';
 import { METRIC_BY_KEY } from '../../contracts/metrics.ts';
 import { canAfford, costText, exhaustedText } from './allowance.ts';
-import { answerToText, sourceNumbers, type AnswerMessage } from './answer-text.ts';
+import { answerToText, splitGaps, sourceNumbers, type AnswerMessage } from './answer-text.ts';
 import { alignQuotes, arrangeFacts, splitFacts } from './facts-table.ts';
-import { FACTS_REFRAME_NOTE } from '../../server/ai/policy/notes.ts';
+import { FACTS_REFRAME_NOTE, LENDER_NOTE, WHAT_IF_NOTE } from '../../server/ai/policy/notes.ts';
 import { createEventParser, readEvents } from './stream.ts';
 import { inSentence, lastTwoYears, suggestQuestions } from './suggestions.ts';
 import { reduceAsk, retiredGuide, STOPPED_NOTE, type AskState } from './ask-state.ts';
@@ -171,4 +171,10 @@ test('starting a plan marks it, asks nothing new, and gives it back when it coul
   assert.deepEqual(going.items[0].content, { ...plan, status: 'APPROVED', plan: { ...plan.plan, steps: ['Mine'] } });
   const back = reduceAsk(going, { type: 'fail', problem: { code: 'ALLOWANCE_EXHAUSTED', message: 'None left.' } });
   assert.deepEqual([back.running, back.items[0].content], [null, { ...plan, plan: { ...plan.plan, steps: ['Mine'] } }]);
+});
+
+test('our own notes stand apart from what is missing', () => {
+  const stored = { ...message, answer: { ...message.answer, gaps: [WHAT_IF_NOTE, LENDER_NOTE, 'Not in the sources we have: capex.'] } };
+  assert.deepEqual(splitGaps(stored), { reframeNote: null, reason: null, notes: [WHAT_IF_NOTE, LENDER_NOTE], gaps: ['Not in the sources we have: capex.'] });
+  assert.match(answerToText(stored), /Borrowings are\.\n\nWhat we could not find\n- Not in the sources we have: capex\./);
 });

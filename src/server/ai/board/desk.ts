@@ -36,6 +36,8 @@ export class BoardDesk {
   refusals = 0;
   /** Versions made in this run. */
   saves = 0;
+  /** A what-if was put on the board or changed in this run. */
+  whatIf = false;
   private readonly known = new Map<string, BoardCompany>();
   private moved = false;
   private constructor(readonly port: BoardPort, private open: OpenBoard | null, private readonly title: string, private readonly emit: (e: CopilotEvent) => void) {}
@@ -75,6 +77,7 @@ export class BoardDesk {
         this.open = { ...saved, board: result.board };
         this.moved = true;
         this.saves += 1;
+        this.whatIf ||= result.operations.some((op) => 'block' in op && op.block.type === 'scenario');
         this.changes.push(...changes);
         this.emit({ type: 'board', boardId: saved.id, from: before?.version ?? 1, version: saved.version, operations: result.operations, changes });
         return { ok: true, changes, notes: result.notes };

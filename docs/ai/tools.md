@@ -18,6 +18,7 @@ Tools are how the model reaches our data. They live in `src/server/ai/tools`.
 | `resolveCompany` | Finds a listed company by name or symbol | Public | 5 s |
 | `getFacts` | Numbers for one company. Up to 12 metrics and 8 periods | Public | 8 s |
 | `getForensics` | Accounting scores and red flags | Public | 8 s |
+| `getFunding` | What a bank or finance company owes: borrowings, deposits, equity to assets. Deposits are never called debt | Public | 8 s |
 | `compare` | The latest yearly value of up to 8 metrics for 2 to 5 companies | Public | 10 s |
 | `runScreen` | Companies that meet number filters | Public | 10 s |
 | `calculate` | Runs one named formula and returns a new citable fact | Public | 3 s |

@@ -1,18 +1,16 @@
 import { z } from 'zod';
-import type { Answer } from '../../../contracts/copilot.ts';
-import { answerSchema } from '../../../contracts/copilot.ts';
 import { PLAN_LIMITS, planSectionSchema, type PlanSection, type ResearchPlan } from '../../../contracts/plan.ts';
 import { LIMITS, MAX_WORKERS } from '../config.ts';
-import { ANSWER_FORMAT, BOARD, PLANNER, REFRAME, SYSTEM, WORKER, WRITER } from '../prompts/index.ts';
+import { ANSWER_FORMAT, ASKS_ADVICE, BOARD, PLANNER, REFRAME, SYSTEM, WORKER, WRITER } from '../prompts/index.ts';
 import { workerTools, writerTools } from '../tools/index.ts';
 import { CODE_GAPS } from '../validation/uncited.ts';
 import { checkText, isSafeUncited } from '../validation/answer.ts';
+import { draftSchema, outputOf, type AgentOutput } from './draft.ts';
 import type { CopilotSession } from './session.ts';
 
 export const planSchema = z.object({ steps: z.array(z.string().max(PLAN_LIMITS.stepChars)).min(1).max(PLAN_LIMITS.maxSteps), sections: z.array(planSectionSchema).max(8) });
 export type Plan = Pick<ResearchPlan, 'steps' | 'sections'>;
 export const findingsSchema = z.object({ findings: z.array(z.object({ text: z.string().max(600), citationIds: z.array(z.string().max(8)).max(8) })).max(8), gaps: z.array(z.string().max(300)).max(5) });
-export interface AgentOutput { answer: Answer | null; failure: string | null }
 
 /** Steps written by code. They fill a plan that came back too short, and stand in when the planner fails. */
 const USUAL_STEPS = ['Look up the reported figures for the last few years', 'Read what the latest annual report says about this', 'Check the accounts for warning signs', 'Read what an earlier report said, to see what changed'];
@@ -55,8 +53,11 @@ export async function runDeep(session: CopilotSession): Promise<AgentOutput> {
     session.briefWithBoard(), `PLAN\n${plan.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nBoard parts: ${plan.sections.join(', ')}`, 'FINDINGS', ...findings.map((f) => `- ${f.text} [${f.citationIds.join(', ')}]`),
     `GAPS\n${gaps.map((g) => `- ${g}`).join('\n') || 'none'}`, ledger.render(used),
   ].join('\n\n');
-  const written = await session.call('deep.writer', [SYSTEM, WRITER, ...(input.board ? [BOARD] : []), ANSWER_FORMAT, ...(input.reframe ? [REFRAME] : [])], message, answerSchema, LIMITS.writer, input.board ? { tools: writerTools(session.toolContext) } : {});
-  if (written.output) return { answer: { ...written.output, gaps: [...new Set([...written.output.gaps, ...(failedTasks ? [gaps[gaps.length - 1]] : [])])] }, failure: null };
+  const written = await session.call('deep.writer', [SYSTEM, WRITER, ...(input.board ? [BOARD] : []), ANSWER_FORMAT, ASKS_ADVICE, ...(input.reframe ? [REFRAME] : [])], message, draftSchema, LIMITS.writer, input.board ? { tools: writerTools(session.toolContext) } : {});
+  if (written.output) {
+    const out = outputOf(written.output);
+    return { ...out, answer: { ...out.answer, gaps: [...new Set([...out.answer.gaps, ...(failedTasks ? [gaps[gaps.length - 1]] : [])])] } };
+  }
   if (written.stop === 'cancelled') return { answer: null, failure: 'cancelled' };
   // The findings already passed the checker, so they can be shown even if the writer failed.
   return {

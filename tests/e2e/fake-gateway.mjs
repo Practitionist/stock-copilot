@@ -19,5 +19,5 @@ globalThis.fetch = async (input, init) => {
   const [, id, , value] = fact;
   // Only these titles survive our checks. Which one it is shows whether the guide reached the model.
   const title = /^LENS: /m.test(said) ? 'Returns and margins' : 'Growth and profit';
-  return reply([{ type: 'text', text: JSON.stringify({ headline: `Net margin was ${value} in the latest year.`, headlineCitationIds: [id], sections: [{ title, blocks: [{ text: `Of each sale, ${value} was left as profit.`, citationIds: [id] }] }], gaps: [], followUps: [] }) }]);
+  return reply([{ type: 'text', text: JSON.stringify({ asksForAdvice: false, headline: `Net margin was ${value} in the latest year.`, headlineCitationIds: [id], sections: [{ title, blocks: [{ text: `Of each sale, ${value} was left as profit.`, citationIds: [id] }] }], gaps: [], followUps: [] }) }]);
 };

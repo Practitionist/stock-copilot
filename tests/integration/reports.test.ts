@@ -284,7 +284,11 @@ describe('the copilot', () => {
   });
   it('what a tool tells the model of another person holds none of them', async () => {
     const { m, deps: d } = deps(asks(company), { tools: [{ name: 'runScreen', input: { country: 'IN', sectors: [], filters: [{ metricKey: 'revenue', operator: 'GTE', value: 1 }] } }, { name: 'getForensics', input: { instrumentId: company } }, { name: 'compare', input: { instrumentIds: [company, 'NSE:EXAMPLE'], metricKeys: ['revenue'] } }, { name: 'searchFilings', input: { query: 'revenue from operations', instrumentIds: [company] } }] }, { json: { headline: 'There are no figures.', headlineCitationIds: [], sections: [], gaps: [], followUps: [] } });
-    await ask(other.id, question({ instrumentIds: [company] }), { deps: d });
+    // Alone, a company they have nothing on is not worth a model. Beside one we do have accounts of, the model gets to look.
+    const alone = await ask(other.id, question({ instrumentIds: [company] }), { deps: d });
+    assert.equal(m.primary.seen.length, 0);
+    assert.doesNotMatch(JSON.stringify(alone.events), SECRET);
+    await ask(other.id, question({ instrumentIds: [company, 'NSE:EXAMPLE'] }), { deps: d });
     assert.ok(m.primary.seen.length >= 2);
     assert.doesNotMatch(m.primary.seen.join(), SECRET);
   });

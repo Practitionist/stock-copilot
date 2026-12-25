@@ -6,7 +6,8 @@ import { companiesInQuestion } from '../evidence/facts-only.ts';
 import { GRAMMAR } from '../evidence/topics.ts';
 import type { AiDeps } from '../types.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
-import { ASSUMPTION_BY_KEY, SCENARIO_NOTE, SCENARIO_YEARS, scenarioModel, type Assumptions } from '../../../contracts/scenario.ts';
+import { WHAT_IF_NOTE } from '../policy/notes.ts';
+import { ASSUMPTION_BY_KEY, SCENARIO_YEARS, scenarioModel, type Assumptions } from '../../../contracts/scenario.ts';
 import { projectScenario } from '../../finance/scenario.ts';
 import { mergersOf } from '../../market/providers/sec/india.ts';
 import { readCommand } from './commands.ts';
@@ -32,7 +33,6 @@ const reply = (headline: string, more: readonly string[] = []): AnswerMessage =>
   type: 'answer', outcome: 'BOARD_EDIT', charged: false, modelLabel: null, disclosure: '', citations: [], answer: { headline, headlineCitationIds: [], sections: [], gaps: [...more], followUps: [] },
 });
 
-const WHAT_IF_NOTE = `${SCENARIO_NOTE} Everything you did not change carries on as in the last accounts. You can change any of it on the board.`;
 /** "What if Infosys margins fall to 18%?" Our code reads the numbers and does the sums, so it works without a key and costs nothing. */
 async function runWhatIf(text: string, desk: BoardDesk, deps: Pick<AiDeps, 'market'>, picked: readonly InstrumentRef[]): Promise<AnswerMessage | null> {
   const blocks = (desk.board?.blocks ?? []).filter((b) => b.type === 'scenario');

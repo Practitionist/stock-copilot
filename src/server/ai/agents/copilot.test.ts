@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Answer } from '../../../contracts/copilot.ts';
 import { APICallError } from 'ai';
-import { EXAMPLE, fakeDeps } from '../testing/fixtures.ts';
+import { NO_ADVICE_NOTE, REFRAME_NOTE } from '../policy/notes.ts';
+import { BANK, EXAMPLE, fakeDeps, US } from '../testing/fixtures.ts';
 import { mockRuntime, type Reply } from '../testing/mock-model.ts';
 import { runCopilot, runPlanner } from './copilot.ts';
 import type { CopilotInput } from './session.ts';
+import type { StepInfo } from '../runtime/port.ts';
 
 const getRoce: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 2 } }] };
 const answer = (blocks: Answer['sections'][0]['blocks'], over: Partial<Answer> = {}): Answer => ({ headline: 'ROCE was 21.4% in the latest year.', headlineCitationIds: ['f1'], sections: [{ title: 'Returns', blocks }], gaps: [], followUps: [], ...over });
@@ -56,6 +58,70 @@ describe('quick answers', () => {
     const r = await start([getRoce, { json: answer([good, bad, bad, bad]) }, { json: answer([good, bad, bad, bad]) }]).result;
     assert.equal(r.outcome, 'TRIMMED');
     assert.equal(r.chargeable, false);
+  });
+  describe('when the rules missed a question for advice', () => {
+    const asks = (over: Partial<Answer> = {}) => ({ json: { ...answer([good], over), asksForAdvice: true } });
+    it('puts our note first, keeps the checked answer, and pays for no extra call', async () => {
+      const { result, mock } = start([getRoce, asks()], { question: 'Do you think Example has legs?' });
+      const r = await result;
+      assert.deepEqual([r.outcome, r.validation.advice, r.answer.gaps[0], r.answer.sections[0].blocks[0].text, mock.primary.calls()], ['VERIFIED', 'model', NO_ADVICE_NOTE, good.text, 2]);
+      assert.ok(!('asksForAdvice' in r.answer));
+      assert.match(mock.primary.seen[0], /asksForAdvice: judge the reader's question only/);
+    });
+    it('never takes back what the rules decided, whatever the model or a document says', async () => {
+      const search: Reply = { tools: [{ name: 'searchFilings', input: { query: 'plants power costs', instrumentIds: [EXAMPLE.id] } }, ...getRoce.tools] };
+      const r = await start([search, { json: { ...answer([good]), asksForAdvice: false } }], { question: 'Should I buy Example?', reframe: true }).result;
+      assert.deepEqual([r.validation.advice, r.answer.gaps[0]], ['rules', REFRAME_NOTE]);
+    });
+    it('keeps the note when the draft is repaired, or nothing of it is left', async () => {
+      const repaired = await start([getRoce, { json: { ...answer([good, bad]), asksForAdvice: true } }, { json: answer([good]) }]).result;
+      assert.deepEqual([repaired.validation.repaired, repaired.answer.gaps[0]], [true, NO_ADVICE_NOTE]);
+      for (const blocks of [[], [bad]]) { const r: Awaited<ReturnType<typeof runCopilot>> = await start([getRoce, { json: { ...answer(blocks, { headline: 'Buy it.', headlineCitationIds: blocks.length ? ['f1'] : [] }), asksForAdvice: true } }]).result; assert.equal(r.outcome, 'FACTS_ONLY'); assert.match(r.answer.gaps[0], /^We don’t tell you whether to buy, sell or hold\./); }
+    });
+    it('shows no verdict and no pick in the headline', async () => {
+      const both: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 1 } }, { name: 'getFacts', input: { instrumentId: US.id, metricKeys: ['roce'], periods: 1 } }] };
+      const blocks = [{ text: 'Example Industries had a ROCE of 21.4%.', citationIds: ['f1'] }, { text: 'Sample Software had a ROCE of 18.2%.', citationIds: ['f2'] }];
+      for (const headline of ['Example Industries had a higher ROCE than Sample Software: 21.4% against 18.2%.', 'Example Industries had a ROCE of 21.4%.']) {
+        const reply = (asksForAdvice: boolean) => ({ json: { ...answer(blocks, { headline, headlineCitationIds: headline.includes('higher') ? ['f1', 'f2'] : ['f1'] }), asksForAdvice } });
+        const over = { question: 'Which has legs?', instruments: [EXAMPLE, US] };
+        assert.equal((await start([both, reply(true)], over).result).answer.headline, 'Here is what the sources support.');
+        assert.equal((await start([both, reply(false)], over).result).answer.headline, headline);
+      }
+      // The other company may be there through its filing alone.
+      const words: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 1 } }, { name: 'searchFilings', input: { query: 'deposit costs loan yields margin', instrumentIds: [BANK.id] } }] };
+      const mixed = [blocks[0], { text: 'Example Bank’s margin fell because deposit costs rose faster than loan yields.', citationIds: ['p1'] }];
+      const seen = await start([words, { json: { ...answer(mixed, { headline: 'Example Industries had a ROCE of 21.4%.', headlineCitationIds: ['f1'] }), asksForAdvice: true } }], { question: 'Which has legs?', instruments: [EXAMPLE, BANK] }).result;
+      assert.deepEqual([seen.answer.headline, seen.answer.sections[0].blocks.length], ['Here is what the sources support.', 2]);
+      const buy = await start([getRoce, { json: { ...answer([good, { text: 'This is a good buy.', citationIds: ['f1'] }]), asksForAdvice: true } }]).result;
+      assert.doesNotMatch(JSON.stringify({ ...buy.answer, gaps: buy.answer.gaps.slice(1) }), /good buy/);
+    });
+    it('is asked of the writer of a report too, and does not count as a reply without it', async () => {
+      const worker: Reply = { json: { findings: [{ text: good.text, citationIds: good.citationIds }], gaps: [] } };
+      const script = (_: number, p: string): Reply => (p.includes('one of several researchers') ? (p.includes('"role":"tool"') ? worker : getRoce) : { json: { ...answer([good]), asksForAdvice: true } });
+      const r = await start(script, { depth: 'deep', plan: { steps: ['Look up ROCE for the last years'], sections: ['chart'] }, question: 'Full report: does Example have legs?' }).result;
+      assert.deepEqual([r.outcome, r.answer.gaps[0]], ['VERIFIED', NO_ADVICE_NOTE]);
+      const silent = await start([getRoce, { text: JSON.stringify(answer([good])) }]).result;
+      assert.equal(silent.outcome, 'FACTS_ONLY');
+    });
+  });
+  it('drops a yes and keeps the claim, without a second call', async () => {
+    const { result, mock } = start([getRoce, { json: answer([{ ...good, text: `Yes, ${good.text}` }], { headline: 'No, ROCE was 21.4% in the latest year.' }) }]);
+    const r = await result;
+    assert.deepEqual([r.outcome, r.answer.headline, r.answer.sections[0].blocks[0].text, mock.primary.calls()], ['VERIFIED', 'ROCE was 21.4% in the latest year.', good.text, 2]);
+  });
+  it('does not pay for a repair of nothing', async () => {
+    const { result, mock } = start([getRoce, { json: answer([], { headline: 'We have no answer.', headlineCitationIds: [], gaps: ['Revenue by region is not in the sources.'] }) }]);
+    const r = await result;
+    assert.deepEqual([r.outcome, r.chargeable, r.validation.reason, mock.primary.calls()], ['FACTS_ONLY', false, 'nothing_to_support', 2]);
+  });
+  it('does not charge for an answer that only says what we lack', async () => {
+    const missing: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['gross_margin', 'roce'], periods: 1 } }] };
+    const deps = fakeDeps(), { getMetrics } = deps.market;
+    deps.market = { ...deps.market, getMetrics: async (id, keys, o) => [...await getMetrics(id, keys, o), { ...(await getMetrics(id, ['roce'], { limit: 1 }))[0], key: 'gross_margin', value: null, status: 'INSUFFICIENT_DATA', reason: 'Not reported' }] };
+    const said = 'Example Industries’s gross margin is not available.';
+    const { runtime } = mockRuntime([missing, { json: answer([{ text: said, citationIds: ['f1'] }], { headline: said, headlineCitationIds: ['f1'] }) }]);
+    const r = await runCopilot({ allowEmbedding: false, runId: 'r', userId: 'u', question: 'What is the gross margin?', depth: 'quick', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined }, { ...deps, runtime });
+    assert.deepEqual([r.outcome, r.chargeable, r.answer.headline], ['VERIFIED', false, said]);
   });
   it('falls back to plain facts when nothing survives', async () => {
     const r = await start([getRoce, { json: answer([bad]) }, { json: answer([bad]) }]).result;
@@ -146,6 +212,24 @@ describe('spend that the provider never reported', () => {
     assert.equal(r.cancelled, true);
     assert.ok(r.usage.costMicroUsd > 500 && r.usage.inputTokens > 200, JSON.stringify(r.usage));
     assert.equal(steps[0].error, 'aborted_estimate');
+  });
+});
+
+describe('spend on a reply we cannot read', () => {
+  const ask = async (reply: Reply) => {
+    const steps: StepInfo[] = [];
+    const r = await runPlanner({ allowEmbedding: false, runId: 'r', userId: 'user-1', question: 'Why did ROCE fall?', depth: 'deep', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: (s) => steps.push(s) }, fakeDeps({ runtime: mockRuntime([reply]).runtime }));
+    return { r, steps };
+  };
+  it('is counted when the model calls a tool it was not given', async () => {
+    const { steps } = await ask({ tools: [{ name: 'getFacts', input: {} }] });
+    assert.equal(steps.length, 1);
+    assert.ok((steps[0].costMicroUsd ?? 0) > 0);
+    assert.equal(steps[0].error, 'unreported_estimate');
+  });
+  it('is nothing when the provider refused the request', async () => {
+    const { steps } = await ask({ error: new APICallError({ message: 'no', url: 'https://example.test', requestBodyValues: {}, statusCode: 400, isRetryable: false }) });
+    assert.deepEqual(steps, []);
   });
 });
 
