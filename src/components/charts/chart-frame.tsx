@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AsOf } from '@/components/data/as-of';
+import { AsOf, AsOfEach } from '@/components/data/as-of';
 import { NotAvailable } from '@/components/data/not-available';
 import { NOT_AVAILABLE } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -58,7 +58,7 @@ export function ChartFrame({ title, subtitle, table, source, example, note, empt
   const gaps = cells.filter((c) => c.text === NOT_AVAILABLE);
   const timed = table.columns[0] === 'Period';
   const reason = empty ?? (cells.length === 0 || gaps.length === cells.length ? gaps.find((c) => c.reason)?.reason ?? 'No source we can use reports these figures yet.' : null);
-  const sourceLine = source.name == null && source.asOf == null ? null : <AsOf date={source.asOf} label="Figures to" source={source.name} sourceUrl={source.url} />;
+  const sourceLine = source.name == null && source.asOf == null ? null : source.each ? <AsOfEach items={source.each} /> : <AsOf date={source.asOf} label="Figures to" source={source.name} sourceUrl={source.url} />;
   return (
     <figure className={cn('panel min-w-0 p-4 sm:p-5', className)}>
       <figcaption className={hideTitle ? 'sr-only' : 'mb-4'}>

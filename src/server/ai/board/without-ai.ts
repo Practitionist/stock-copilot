@@ -2,7 +2,7 @@ import type { MessageContent } from '../../../contracts/copilot.ts';
 import type { InstrumentRef } from '../../../contracts/company.ts';
 import type { Citation } from '../../../contracts/common.ts';
 import type { AuditEvidence } from '../evidence/ledger.ts';
-import { companiesInQuestion } from '../evidence/facts-only.ts';
+import { companiesInQuestion } from '../evidence/names.ts';
 import { GRAMMAR } from '../evidence/topics.ts';
 import type { AiDeps } from '../types.ts';
 import { BOARD_LIMITS, type BoardCompany } from '../../../contracts/board.ts';

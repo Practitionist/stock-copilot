@@ -58,8 +58,10 @@ describe('ask', () => {
     assert.match(m.answer.gaps[0], /We hold no accounts or reports of Zedgroup Motors, so we did not ask the AI/);
     const which = answerOf((await ask(p.id, question({ question: 'Zedgroup ka profit kitna hai?', instrumentIds: [] }), { deps: real })).message);
     assert.match(which.answer.gaps[0], /Which company do you mean by “Zedgroup”/);
-    assert.deepEqual([...which.answer.followUps].sort(), ['Zedgroup Motors ka profit kitna hai?', 'Zedgroup Steel ka profit kitna hai?']);
-    for (const typed of ['Ｚｅｄｇｒｏｕｐ ka profit kitna hai?', 'Zed\u200Bgroup ka profit kitna hai?']) assert.deepEqual([...answerOf((await ask(p.id, question({ question: typed, instrumentIds: [] }), { deps: real })).message).answer.followUps].sort(), ['Zedgroup Motors ka profit kitna hai?', 'Zedgroup Steel ka profit kitna hai?'], typed);
+    // Not suggested, because we could not answer either: their reports are asked for instead.
+    const offered = (a: typeof which) => { assert.deepEqual(a.answer.followUps, []); return a.uncovered?.map((u) => u.name).sort(); };
+    assert.deepEqual(offered(which), ['Zedgroup Motors', 'Zedgroup Steel']);
+    for (const typed of ['Ｚｅｄｇｒｏｕｐ ka profit kitna hai?', 'Zed\u200Bgroup ka profit kitna hai?']) assert.deepEqual(offered(answerOf((await ask(p.id, question({ question: typed, instrumentIds: [] }), { deps: real })).message)), ['Zedgroup Motors', 'Zedgroup Steel'], typed);
     // After a talk about another company, a question about this one alone is still answered plainly. One that points back is not.
     const talk = await ask(p.id, question({ question: 'Why did ROCE fall? No charts please.' }), { deps: withModel(getRoce, goodAnswer) }), drawn = await ask(p.id, question(), { deps: withModel(getRoce, goodAnswer) });
     const next = (text: string, runtime?: ReturnType<typeof mockRuntime>, { conversationId } = talk) => ask(p.id, question({ question: text, instrumentIds: [], conversationId }), { deps: { ...real, ...(runtime ? { runtime: runtime.runtime } : {}) } });
@@ -84,6 +86,32 @@ describe('ask', () => {
     await db.filing.create({ data: { instrumentId: 'NSE:ZEDONE', ownerUserId: p.id, type: 'OTHER', title: 'My report', source: 'upload', licence: 'USER', status: 'INDEXED' } });
     const own = answerOf((await ask(p.id, question({ question: 'What does my report say about Zedgroup Motors?', instrumentIds: [] }), { deps: { ...real, runtime: mockRuntime([getRoce, goodAnswer] as never).runtime } })).message);
     assert.doesNotMatch(JSON.stringify(own.answer.gaps), /did not ask the AI/);
+  });
+  it('never answers about a company we do not have with another of its family, whatever the conversation is about', async () => {
+    const p = await investor();
+    for (const [id, name, coverage] of [['NSE:HDFCBANK', 'HDFC Bank Limited', true], ['NSE:TATASTEEL', 'Tata Steel Limited', false], ['NSE:TCS', 'Tata Consultancy Services Limited', false]] as const) await db.instrument.upsert({ where: { id }, create: { id, exchange: 'NSE', symbol: id.slice(4), name, country: 'IN', currency: 'INR', entityType: 'GENERAL', coverage }, update: {} });
+    const real = { ...fakeDeps(), market: marketService, filings: filingService }; // its runtime throws if used
+    const say = (text: string, conversationId?: string, configured = true) => ask(p.id, question({ question: text, instrumentIds: [], ...(conversationId ? { conversationId } : {}) }), { deps: real, configured });
+    const start = await say('Tata ka profit kitna hai?'), about = await ask(p.id, question(), { deps: withModel(getRoce, goodAnswer) });
+    assert.ok(answerOf(about.message).board, 'a chat with a board of another company');
+    for (const chat of [undefined, start.conversationId, about.conversationId]) for (const [text, name] of [['Tata Motors profit 2026', 'Tata Motors'], ['टाटा मोटर्स का मुनाफा', 'Tata Motors'], ['hdfc life ka profit bhi batao', 'hdfc life']] as const) for (const on of [true, false]) {
+      const m = answerOf((await say(text, chat, on)).message);
+      assert.deepEqual([m.outcome, m.charged, m.unlisted, m.citations.length, m.answer.sections.length, m.board], ['FACTS_ONLY', false, [name], 0, 0, undefined], text);
+      assert.match(m.answer.headline, new RegExp(`^We do not have ${name} in our list`), text);
+      for (const f of m.answer.followUps) assert.doesNotMatch(f, /motors|life/i);
+    }
+    assert.deepEqual(answerOf((await say('hdfc life ka profit', undefined)).message).answer.followUps, ['What is the net profit of HDFC Bank?']);
+    // The company asked for last is the one "its" means, also when we do not have it.
+    const last = await say('Tata Motors ka profit', start.conversationId);
+    assert.deepEqual(answerOf((await say('aur uska revenue?', last.conversationId)).message).unlisted, ['Tata Motors']);
+    // Beside a company we have, the answer is about that one and says who is missing.
+    const both = await ask(p.id, question({ question: 'Compare its ROCE with Tata Motors' }), { deps: withModel(getRoce, goodAnswer) }), m = answerOf(both.message);
+    assert.equal(m.outcome, 'VERIFIED');
+    assert.ok(m.answer.gaps.some((g) => /We do not have Tata Motors in our list/.test(g)), m.answer.gaps.join(' | '));
+    // A figure of the one we have, given to the one we do not have, does not get through.
+    const swapped = { json: { ...goodAnswer.json, headline: 'The ROCE of Tata Motors was 21.4% in the latest year.', sections: [{ title: 'Returns', blocks: [{ text: 'Tata Motors had a ROCE of 21.4%.', citationIds: ['f1'] }] }] } };
+    const wrong = answerOf((await ask(p.id, question({ question: 'Compare its ROCE with Tata Motors' }), { deps: withModel(getRoce, swapped, swapped) })).message);
+    assert.doesNotMatch(JSON.stringify([wrong.answer.headline, wrong.answer.sections]), /Tata Motors/);
   });
   it('replays the same request without running or charging again', async () => {
     const p = await investor();

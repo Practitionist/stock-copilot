@@ -319,3 +319,24 @@ test('compares a bank with all private sector bank peers: in order, over the yea
   await accessible(page, 'many banks');
   for (const scheme of ['dark', 'light'] as const) { await page.emulateMedia({ colorScheme: scheme }); await still(page); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0); }
 });
+
+test('figures of different years each say their own, and every report behind them is named', async ({ page }) => {
+  await newBoard(page, 'HDFC Bank revenue, net profit and ROE');
+  await look(page, 'Board');
+  const tiles = block(page, 'HDFC Bank: key figures'), of = (name: string) => tiles.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(of('Revenue')).toContainText('Year to Mar 2025');
+  await expect(of('ROE')).toContainText('Year to Mar 2026');
+  await expect(tiles).toContainText('Figures to 31 Mar 2026, except where an older date is shown');
+  await expect(tiles.getByRole('link', { name: /^Annual report 2025-26/ })).toBeVisible();
+  await expect(tiles.getByRole('link', { name: /filed in the US/ })).toBeVisible();
+});
+
+test('a company we do not have is called by its name, never answered with another of its family', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  await say(page, 'How is HDFC Bank doing?');
+  await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+  await expect(page.locator('[data-block]').first()).toBeAttached({ timeout: 30_000 });
+  await say(page, 'HDFC Life ka profit');
+  await expect(page.getByRole('region', { name: 'Chat' }).getByText('We do not have HDFC Life in our list of companies yet. HDFC Bank is a different company.')).toBeVisible();
+});

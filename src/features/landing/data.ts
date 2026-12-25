@@ -46,7 +46,7 @@ async function facts(): Promise<LandingData['facts']> {
     const [company, history] = await Promise.all([marketService.getInstrument(id), marketService.getMetrics(id, [key], { periodType: 'ANNUAL', limit: 1 })]);
     const definition = METRIC_BY_KEY.get(key)!;
     const fact = company && factFrom({ definition, history, latest: history[0] ?? null }, 'last', undefined, `${id}-${key}`);
-    return fact && { company: shortName(company), label: definition.label, fact: { ...fact, label: `${shortName(company)}: ${fact.label}` } };
+    return fact && { company: shortName(company), label: fact.label, fact: { ...fact, label: `${shortName(company)}: ${fact.label}` } };
   }));
   return found.filter((f) => f !== null);
 }
@@ -72,7 +72,7 @@ const load = unstable_cache(async (): Promise<LandingData> => {
   // Throwing keeps an empty database out of the cache, so the page recovers as soon as figures are loaded.
   if (known.length === 0) throw new Error('No question on the front page has figures');
   return { demos: known, talk: talking, flow: flow && { ...flow.answer, board: only(flow.answer.board, 'moneyFlow') }, whatIf: scenario, facts: numbers, covered: companies, free: free?.active ? { quick: free.quickPerMonth } : null };
-}, ['landing-v8'], { revalidate: 3600 });
+}, ['landing-v9'], { revalidate: 3600 });
 
 const WAIT_MS = 5000;
 /** Null when the database is missing, down, empty or slow. The page has a version without figures for that. */

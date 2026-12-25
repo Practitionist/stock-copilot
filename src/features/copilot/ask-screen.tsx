@@ -10,7 +10,7 @@ import { useBoard } from '@/features/boards/use-board';
 import { shortName } from '@/features/company/name';
 import { linkIn, readLink, siteOf, type UploadConfig } from '@/features/documents/send';
 import { DocumentStart } from './document-start';
-import { AddReport } from '@/features/documents/add-report';
+import { AddReport, AddUnlisted } from '@/features/documents/add-report';
 import { canAfford, costText, type Depth } from './allowance';
 import { retiredGuide, type AskInput, type ThreadItem } from './ask-state';
 import { Composer } from './composer';
@@ -176,7 +176,7 @@ export function AskScreen(props: AskScreenProps) {
     });
   };
   /** A report confirmed since the answer was written has filled the gap. */
-  const offer = (uncovered: readonly { id: string; name: string }[]) => <AddReport companies={uncovered.filter((c) => !props.ownFigures.includes(c.id) && !board?.companies.some((b) => b.id === c.id && b.coverage))} from={conversationId} uploads={props.uploads !== null} />;
+  const offer = (uncovered: readonly { id: string; name: string }[], unlisted: readonly string[] = []) => <><AddUnlisted names={unlisted} from={conversationId} uploads={props.uploads !== null} /><AddReport companies={uncovered.filter((c) => !props.ownFigures.includes(c.id) && !board?.companies.some((b) => b.id === c.id && b.coverage))} from={conversationId} uploads={props.uploads !== null} /></>;
 
   const composer = (
     <Composer

@@ -18,7 +18,7 @@ export interface ThreadProps {
   /** Set on the newest question, so that it can be brought to the top. */
   latest: RefObject<HTMLDivElement | null>;
   /** Drawn after an answer about companies we hold no accounts of. */
-  offer: (uncovered: readonly { id: string; name: string }[]) => ReactNode;
+  offer: (uncovered: readonly { id: string; name: string }[], unlisted?: readonly string[]) => ReactNode;
   onPick: (question: string) => void;
   onSend: (input: AskInput) => void;
   onShow: ((change: string) => void) | null;
@@ -59,7 +59,7 @@ export function Thread({ state: { items, running, failed }, waiting, plainWords,
         return (
           <li key={item.key}>
             {c.type === 'answer'
-              ? <AnswerMessageView message={c} question={asked?.text} depth={asked?.depth} plainWords={plainWords} onFollowUp={onPick} steps={item.steps} onShow={onShow} offer={c.uncovered?.length ? offer(c.uncovered) : null} />
+              ? <AnswerMessageView message={c} question={asked?.text} depth={asked?.depth} plainWords={plainWords} onFollowUp={onPick} steps={item.steps} onShow={onShow} offer={c.uncovered?.length || c.unlisted?.length ? offer(c.uncovered ?? [], c.unlisted) : null} />
               : <ProblemNote problem={{ code: 'STOPPED', message: c.message }} onRetry={last && !running && asked ? () => onPick(asked.text) : undefined} />}
           </li>
         );

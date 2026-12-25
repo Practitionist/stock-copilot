@@ -88,8 +88,9 @@ export class EvidenceLedger implements EvidenceIndex {
   }
 
   /** The company of a person's document that is not in our list. It is told apart from others by its name. */
-  private unlisted(name: string): string {
-    const id = `own:${name.toLowerCase()}`;
+  private unlisted(name: string): string { return this.nameCompany(`own:${name.toLowerCase()}`, name); }
+  /** A company we have nothing of but its name. */
+  nameCompany(id: string, name: string): string {
     if (!this.companies.has(id)) { this.names.add(safeLabel(name, 60)); this.companies.set(id, { id, name: safeLabel(name, 60), country: 'IN' }); }
     return id;
   }

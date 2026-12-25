@@ -10,14 +10,13 @@ import { RankBars } from '@/components/charts/rank-bars';
 import { cell, flowTable, seriesTable } from '@/components/charts/tables';
 import type { ChartTable } from '@/components/charts/types';
 import { ViewSwitch } from '@/components/charts/view-switch';
-import { AsOf } from '@/components/data/as-of';
 import { RedFlagList } from '@/components/data/red-flag-list';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { ChartData, Provenance, ResolvedBlock, ResolvedBoard } from '@/contracts';
 import { StatementTable } from '@/features/company/statements';
 import { labelOf } from '@/lib/board/rules';
 import { formatNumber, NOT_AVAILABLE, shownUnit } from '@/lib/format';
-import { sourceLabel } from '@/lib/source-label';
+import { endsInWords, reportsOf } from '@/lib/ends';
 import { externalUrl } from '@/components/data/safe-url';
 import { RequestError } from '@/features/copilot/http';
 import type { ScenarioRequest } from './scenario/scenario-block';
@@ -39,20 +38,22 @@ export type Names = { company: (id: string) => string; measure: (key: string) =>
 export type DrawnBoard = Pick<ResolvedBoard, 'companies' | 'board'>;
 export const namesOn = (board: Pick<ResolvedBoard, 'companies'>): Names => ({ company: (id) => board.companies.find((c) => c.id === id)?.short ?? id, measure: labelOf });
 
-/** Where the figures came from, by company. Each name opens its filing. */
-export function Sources({ from, date }: { from: readonly { name: string; provenance: Provenance | null }[]; date: string | null }) {
-  const known = new Map(from.flatMap((f) => (f.provenance ? [[f.name, f.provenance] as const] : [])));
-  if (!known.size) return null;
+/** One figure or line of a block: what it is called there, whose it is, when it ends and where it came from. */
+export interface From { name: string; company: string; end: string | null; provenance: Provenance | null }
+/** When the figures end and where they came from, true for each of them. A company with one report behind it is a link by its name; with several, each report is named. */
+export function Sources({ from, marked }: { from: readonly From[]; /** Older figures carry their date where they stand. */ marked?: boolean }) {
+  const known = from.filter((f) => f.provenance);
+  if (!known.length) return null;
+  const links = [...Map.groupBy(known, (f) => f.company)].flatMap(([company, mine]) => { const reports = reportsOf(mine.map((f) => ({ source: f.provenance!.source, url: f.provenance!.sourceUrl }))); return reports.map((r) => ({ key: `${company} ${r.label}`, text: reports.length > 1 ? r.label.includes(company) ? r.label : `${company}, ${r.label.charAt(0).toLowerCase()}${r.label.slice(1)}` : company, what: r.label, url: externalUrl(r.url) })); });
   return (
     <span className="text-[13px] text-ink-faint">
-      <AsOf date={date} label="Figures to" />. Source: {[...known].map(([name, p], i) => {
-        const url = externalUrl(p.sourceUrl), what = sourceLabel(p.source) ?? undefined;
-        return <span key={name}>{i ? ', ' : ''}{url ? <a href={url} target="_blank" rel="noreferrer" title={what} className="underline underline-offset-4">{name}<span className="sr-only">, {what}, opens in a new tab</span></a> : <span title={what}>{name}</span>}</span>;
-      })}
+      {endsInWords(from.flatMap((f) => (f.end ? [{ name: f.name, end: f.end }] : [])), { marked }) ?? 'Date not available'}. {links.length > 1 ? 'Sources' : 'Source'}: {links.map(({ key, text, what, url }, i) => (
+        <span key={key}>{i ? '; ' : ''}{url ? <a href={url} target="_blank" rel="noreferrer" title={what} className="underline underline-offset-4">{text}<span className="sr-only">, {text === what ? '' : `${what}, `}opens in a new tab</span></a> : <span title={what}>{text}</span>}</span>
+      ))}
     </span>
   );
 }
-const lastEnd = (d: Pick<ChartData, 'series'>) => d.series.flatMap((s) => s.ends.filter((e, i) => e && s.values[i] !== null)).sort().at(-1) ?? null;
+const fromSeries = (d: Pick<ChartData, 'series'>, names: Names): From[] => d.series.map((s) => ({ name: s.name, company: names.company(s.companyId), end: s.ends.findLast((e, i) => e && s.values[i] !== null) ?? null, provenance: s.source }));
 const fileName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 /** A picture, the same figures as a table, and the source, with a switch between the two. */
@@ -63,7 +64,7 @@ export function Switchable({ name, table, source, children }: { name: string; ta
 function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
   const d = block.data!;
   const currency = d.currency ?? undefined, unit = d.series.every((s) => shownUnit(s.metricKey, d.unit) !== d.unit) ? shownUnit(d.series[0].metricKey, d.unit) : d.unit;
-  const source = <Sources date={lastEnd(d)} from={d.series.map((s) => ({ name: names.company(s.companyId), provenance: s.source }))} />;
+  const source = <Sources from={fromSeries(d, names)} />;
   const table = seriesTable({ caption: block.heading, periods: d.periods, series: d.series, unit, currency });
   if (d.kind === 'combo' && d.series.length === 2) {
     return <Switchable name={block.heading} source={source} table={table}><Combo label={block.heading} periods={d.periods} bars={[d.series[0]]} line={d.series[1]} unit={unit} lineUnit={d.lineUnit ?? undefined} currency={currency} height={250} /></Switchable>;
@@ -118,7 +119,7 @@ function SpanTable({ block, names }: { block: Of<'compare'>; names: Names }) {
     caption: block.heading, columns: ['Measure', ...order.map((i) => d.periods[i].short)],
     rows: d.series.map((s) => ({ label: s.name, cells: order.map((i) => cell(s.values[i], shownUnit(s.metricKey, s.unit), s.currency ?? undefined, s.reasons[i])) })),
   };
-  return <><DataTable table={table} /><p className="mt-3"><Sources date={lastEnd(d)} from={d.series.map((s) => ({ name: names.company(s.companyId), provenance: s.source }))} /></p></>;
+  return <><DataTable table={table} /><p className="mt-3"><Sources from={fromSeries(d, names)} /></p></>;
 }
 
 function body(block: Exclude<ResolvedBlock, { type: 'scenario' }>, board: DrawnBoard, names: Names): ReactNode {
