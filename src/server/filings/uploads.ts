@@ -93,8 +93,7 @@ export async function readUploadPart(userId: string, filingId: string, from: num
   if (!filing?.storageKey || !filing.byteSize) throw new AppError('NOT_FOUND', 'We could not find that document.');
   if (from > last || from >= filing.byteSize) return null;
   const to = Math.min(last + 1, filing.byteSize);
-  await spendPart(userId, to - from);
-  const bytes = await documentStorage().getPart(filing.storageKey, from, to);
+  const bytes = await documentStorage().getPart(filing.storageKey, from, to, (sent) => spendPart(userId, sent));
   if (!bytes) throw new AppError('NOT_FOUND', 'We could not find that document.');
   return { bytes, size: filing.byteSize };
 }

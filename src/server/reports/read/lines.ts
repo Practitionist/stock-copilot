@@ -31,9 +31,12 @@ function addUp(rows: readonly ReadRow[], total: ReadRow): boolean {
     return c?.value != null && Math.abs(sumMoney([...values, -c.value])) <= ((rows.length + 1) / 2) * 10 ** -digits + 1e-9;
   });
 }
-/** Some companies print the sum of a section without a name. It gets one only when it is exactly the sum of the section above it. */
+/** Some companies print the sum of a section without a name. It gets one only when it is exactly the sum of the section above it, and the section ends there. */
 function unnamedTotal(t: ReadTable, at: number): string {
+  // "Financial liabilities" can have a sum of its own in the middle of "Current liabilities". Only another section or a named total, as the next row with a name, shows the end.
+  const next = t.rows.slice(at + 1).find((r) => r.label), after = next?.under.map(plainLabel).filter((u) => SECTION.test(u)) ?? [];
   for (const section of t.rows[at].under.map(plainLabel).filter((u) => SECTION.test(u))) {
+    if (next && !/^(?:grand )?total(?: assets| equity| liabilities| (?:equity|capital|liabilities) and (?:liabilities|equity))?$/.test(plainLabel(next.label)) && (after.length === 0 || after.includes(section))) continue;
     let from = at;
     while (from > 0 && t.rows[from - 1].under.some((u) => plainLabel(u) === section)) from -= 1;
     if (addUp(t.rows.slice(from, at), t.rows[at])) return `total ${section}`;

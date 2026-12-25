@@ -8,7 +8,7 @@ import { financeEngine } from '@/server/finance';
 import { AppError } from '@/server/lib/errors';
 import { toDate } from '@/server/market/statements';
 import { changesIn } from './read/read';
-import { accountsOf, BASES, entityOfReport, NO_EDITS } from './figures';
+import { accountsOf, BASES, editedTables, entityOfReport, NO_EDITS } from './figures';
 import { otherReports } from './private-figures';
 import { LEASE_MS } from './reading';
 import { failedChecks, viewOf } from './view';
@@ -61,7 +61,7 @@ export async function confirmReport(userId: string, filingId: string, input: { r
   const read = r.read as unknown as ReadReport, edits = editsOf(r.edits), entityType = entityOfReport(read, edits);
   const view = await viewFrom(userId, f), failed = failedChecks(view.accounts);
   if (failed !== input.failedChecks) throw new AppError('CONFLICT', 'The checks changed since you looked. Load the page again.', { failed });
-  const changes = changesIn(read.tables);
+  const changes = changesIn(editedTables(read, edits));
   const data = accountsOf(read, edits).flatMap((a) => {
     const kept = a.periods.filter((p) => Object.keys(a.items.get(p.end)!).length > 0);
     return kept.map((p) => ({ filingId, basis: a.basis, periodEnd: toDate(p.end), reportEnd: toDate(a.periods[0].end), entityType, currency: a.currency, items: json(a.items.get(p.end)), integrity: json([...financeEngine.checkIntegrity(a.items.get(p.end)!), ...changes.filter((c) => c.basis === a.basis && c.end === p.end).map((c) => ({ rule: c.kind, detail: c.label })), ...(p.restated ? [{ rule: 'restated', detail: '' }] : [])]),

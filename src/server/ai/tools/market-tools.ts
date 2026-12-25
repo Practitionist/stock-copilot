@@ -153,7 +153,7 @@ const calculate = defineTool({
     let currency: 'INR' | 'USD' | undefined;
     let asOf = '';
     const units = new Set<FactUnit>();
-    const used: Fact[] = [];
+    const used: NonNullable<ReturnType<typeof ctx.ledger.facts.get>>[] = [];
     const inputs: { basis: readonly FigureRef[] }[] = [];
     for (const key of spec.args) {
       const arg = args[key];
@@ -188,11 +188,12 @@ const calculate = defineTool({
     const unit = result.unit === 'same as inputs' ? [...units][0] : UNIT_ALIASES[result.unit];
     if (!unit) return 'This formula returned a unit we cannot show.';
     const fact = ctx.ledger.addFact({
-      dedupe: `calc:${name}:${JSON.stringify(values)}`, label: `${result.label} (calculated: ${parts.join(', ')})`, value: result.value, unit,
+      // By what it was worked out from: two companies can have the same figures and not the same history.
+      dedupe: `calc:${name}:${JSON.stringify(spec.args.map((key) => args[key]))}`, label: `${result.label} (calculated: ${parts.join(', ')})`, value: result.value, unit,
       currency: unit === 'currency' ? currency : undefined, formulaVersion: result.formulaVersion,
       // Only when every input can be looked up again: a sum with one unknown part cannot be checked.
       ...(inputs.every((f) => f.basis.length) ? { basis: inputs.flatMap((f) => f.basis) } : {}),
-      caution: ctx.ledger.cautionsFor(used.map((f) => f.id)).join(' ') || null,
+      caution: ctx.ledger.cautionsFor(used.map((f) => f.id)).join(' ') || null, uses: used.flatMap((f) => f.uses),
       about: { derived: true, metricKeys: [...new Set(used.flatMap((f) => f.metricKeys ?? []))], company: new Set(used.map((f) => f.company?.id)).size === 1 ? used[0].company : undefined },
       provenance: calculatedFrom(used, result.formulaVersion, asOf || new Date().toISOString()),
     });

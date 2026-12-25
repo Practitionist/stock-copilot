@@ -105,7 +105,10 @@ export function basisNamed(heading: string): ReportBasis | null {
   return group === alone ? null : group ? 'CONSOLIDATED' : 'STANDALONE';
 }
 /** Accounts under international rules, printed by some companies next to the ones Indian law asks for. The figures differ. */
-export const isInternational = (text: string): boolean => /\bifrs\b|\binternational\s+financial\s+reporting\b/i.test(text) && !/\bind[\s-]*as\b/i.test(text);
+export function standardNamed(texts: readonly string[]): 'IFRS' | 'INDIAN' | null {
+  if (texts.some((t) => /\bind[\s-]*as\b|\bindian\s+accounting\s+standards?\b/i.test(t))) return 'INDIAN';
+  return texts.some((t) => /\bifrs\b|\binternational\s+financial\s+reporting\b/i.test(t)) ? 'IFRS' : null;
+}
 export const isRestated = (text: string): boolean => /\b(?:restated|regrouped|reclassified|recast)\b/i.test(text);
 /** Quarters and half years would be read as years. */
 export const isPartYear = (text: string): boolean => /\b(?:quarter|three\s+months|six\s+months|nine\s+months|half[\s-]*year)\b/i.test(text);
