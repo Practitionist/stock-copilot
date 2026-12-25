@@ -1,3 +1,4 @@
+import type { DocumentView } from '@/contracts';
 import { OFFLINE, request, RequestError } from '@/features/copilot/http';
 
 export type Phase = { name: 'idle' } | { name: 'sending'; percent: number } | { name: 'reading' };
@@ -39,6 +40,18 @@ async function direct({ file, title, instrumentId }: Upload, config: UploadConfi
   const message = (body as { error?: { message?: string } } | null)?.error?.message;
   throw new RequestError('UPLOAD', message ?? (status === 413 ? tooLarge(config) : 'Something went wrong on our side. Please try again.'), status);
 }
+
+/** The first web address in a question, and the question without it. */
+export function linkIn(text: string): { url: string; rest: string } | null {
+  const m = /\bhttps?:\/\/[^\s<>"“”]+/i.exec(text);
+  if (!m) return null;
+  const url = m[0].replace(/[),.;:!?'’\]]+$/, '');
+  return { url, rest: `${text.slice(0, m.index)} ${text.slice(m.index + url.length)}`.replace(/\s+/g, ' ').replace(/^[\s,.;:–-]+|[\s,;:–-]+$/g, '').trim() };
+}
+export const siteOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'the site'; } };
+/** Our server fetches it once and keeps its text, not the file. */
+export const readLink = async (url: string, instrumentId: string | null, signal?: AbortSignal): Promise<DocumentView> => (await request<{ document: DocumentView }>('/api/documents/link', { body: { url, instrumentId }, signal })).document;
+export const viewDocument = async (id: string): Promise<DocumentView> => (await request<{ document: DocumentView }>(`/api/documents/${encodeURIComponent(id)}`)).document;
 
 const tooLarge = (config: UploadConfig) => `This file is larger than ${maxMb(config)} MB. Please upload a smaller PDF.`;
 

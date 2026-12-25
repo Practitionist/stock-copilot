@@ -8,6 +8,8 @@ import { composeInstructions, refs, type Prompt } from '../prompts/index.ts';
 import type { AgentResult, PromptRef, RunLimits, RuntimeTool, StepInfo } from '../runtime/port.ts';
 import type { ToolContext } from '../tools/index.ts';
 import type { AiDeps } from '../types.ts';
+import type { AskedDocument } from '../../../contracts/document.ts';
+import { describeDocuments } from './documents.ts';
 import type { BoardDesk } from '../board/desk.ts';
 import { ADVICE_CHECK } from '../prompts/index.ts';
 
@@ -22,6 +24,8 @@ export interface CopilotInput {
   named?: InstrumentRef[];
   /** Companies of the conversation in the order they came up, when the question names none. */
   recent?: InstrumentRef[];
+  /** The person's own documents this question goes to first, oldest first. */
+  documents?: AskedDocument[];
   /** Titles of the reader's own documents, when they speak of one. */
   ownDocuments?: string[];
   lens: { slug: string; version: number; title: string; body: string } | null;
@@ -41,6 +45,8 @@ export class CopilotSession {
   readonly usage = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   readonly promptRefs = new Map<string, PromptRef>();
   modelId: string | null = null;
+  /** All of the asked documents is in the evidence. */
+  readWhole = false;
   private readonly deadline: number;
 
   constructor(readonly input: CopilotInput, readonly deps: AiDeps) {
@@ -50,8 +56,8 @@ export class CopilotSession {
   }
 
   get toolContext(): ToolContext {
-    const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep, board } = this.input;
-    return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, board, onProgress, onStep, ...(this.deps.adviceCheck ? { freeOfAdvice: (text: string) => this.freeOfAdvice(text) } : {}) };
+    const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep, board, documents } = this.input;
+    return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, board, ...(documents?.length ? { documents } : {}), onProgress, onStep, ...(this.deps.adviceCheck ? { freeOfAdvice: (text: string) => this.freeOfAdvice(text) } : {}) };
   }
 
   /** Runs one model call or loop inside what is left of the run's budget. */
@@ -87,6 +93,7 @@ export class CopilotSession {
 
   /** The question plus what the user selected on screen. */
   brief(): string {
+    if (this.input.documents?.length) return `${describeDocuments(this.input.documents)}\n\nQuestion:\n${this.input.question}`;
     const { instruments, question } = this.input;
     const about = instruments.length ? `Companies the user selected:\n${instruments.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n\n` : '';
     const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\nThe question is about the last one only, unless it says "both" or "dono" or points to an earlier one. Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';

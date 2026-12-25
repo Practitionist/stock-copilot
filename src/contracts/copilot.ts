@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { boardChangeSchema, boardEventSchema } from './board.ts';
 import { citationSchema } from './common.ts';
+import { MAX_ASKED_DOCUMENTS } from './document.ts';
 import { planApprovalSchema, planMessageSchema } from './plan.ts';
 
 export const askRequestSchema = z.object({
@@ -11,6 +12,8 @@ export const askRequestSchema = z.object({
   newConversationId: z.string().uuid().optional(),
   instrumentIds: z.array(z.string().max(40)).max(5).default([]),
   includePortfolio: z.boolean().default(false),
+  /** The person's own documents this question goes to first. */
+  documentIds: z.array(z.string().max(64)).max(MAX_ASKED_DOCUMENTS).optional(),
   lensSlug: z.string().max(64).optional(),
   idempotencyKey: z.string().uuid(),
   /** Starts the work of a plan the person approved. However often it is sent, the plan starts one run. */

@@ -5,6 +5,8 @@ import { quotationsIn } from '../validation/answer.ts';
 import type { Fact, FactUnit } from '../validation/factsheet.ts';
 import { isGrowth } from '../../finance/comparable.ts';
 import { extractNumbers } from '../validation/grounding.ts';
+import { speakerOf } from '../../filings/read/speakers.ts';
+import { DOCUMENT_TYPE_NAMES, type DocumentType } from '../../../contracts/document.ts';
 import { displayValue, longDate, periodLabel, type Currency } from './format.ts';
 import { contextOf, locate, pieces } from './sentences.ts';
 import { fence, safeLabel, sanitiseDocument } from './untrusted.ts';
@@ -78,6 +80,13 @@ export class EvidenceLedger implements EvidenceIndex {
     });
   }
 
+  /** The company of a person's document that is not in our list. It is told apart from others by its name. */
+  private unlisted(name: string): string {
+    const id = `own:${name.toLowerCase()}`;
+    if (!this.companies.has(id)) { this.names.add(safeLabel(name, 60)); this.companies.set(id, { id, name: safeLabel(name, 60), country: 'IN' }); }
+    return id;
+  }
+
   /** Null when nothing readable is left after cleaning. */
   addPassage(p: Passage): StoredPassage | null {
     const existing = this.seen.get(`p:${p.chunkId}`);
@@ -88,7 +97,8 @@ export class EvidenceLedger implements EvidenceIndex {
     if (text.replace(/\[[^\]]*\]/g, '').trim().length < 10) return null;
     const id = `p${this.passages.size + 1}`;
     const stored: StoredPassage = {
-      id, text, passage: p, about: p.filing.title, companyIds: p.instrumentId ? new Set([p.instrumentId]) : this.userCompanies,
+      id, text, passage: p, about: p.filing.isUpload ? aboutUpload(p) : p.filing.title, companyIds: p.instrumentId ? new Set([p.instrumentId]) : p.filing.companyName ? new Set([this.unlisted(p.filing.companyName)]) : this.userCompanies,
+      ...(p.filing.type === 'TRANSCRIPT' ? { speaker: speakerOf(p.section) } : {}),
       provenance: { source: p.source, sourceUrl: p.filing.sourceUrl, asOf: p.filing.filedAt ?? p.filing.periodEnd ?? 'unknown', licence: licenceOf(p.licence) },
     };
     this.passages.set(id, stored);
@@ -104,7 +114,7 @@ export class EvidenceLedger implements EvidenceIndex {
   factLine = (f: Fact & { reason?: string | null; caution?: string | null }) =>
     `${f.id} | ${f.label} | ${displayValue(f.value, f.unit, f.currency)}${f.value === null && f.reason ? ` (${f.reason})` : ''} | as of ${f.asOf.slice(0, 10)}${f.caution && f.value !== null ? ` | NOTE: ${f.caution}` : ''}`;
   passageBlock = (p: StoredPassage) =>
-    fence(p.id, { document: p.passage.filing.title, page: p.passage.page, section: p.passage.section }, p.text);
+    fence(p.id, { document: p.passage.filing.title, ...(p.passage.filing.isUpload ? { period_to: p.passage.filing.periodEnd } : {}), page: p.passage.page, section: p.passage.section }, p.text);
 
   /** What the writer sees. Pass ids to limit it to evidence that was actually used. */
   render(ids?: ReadonlySet<string>): string {
@@ -154,12 +164,15 @@ export interface AuditEvidence {
   injectionsRemoved: number;
 }
 
+/** The words an answer needs to speak about a document at all: its kind, its pages and the people in it. */
+const aboutUpload = ({ filing, section }: Passage) => `${filing.title}. ${DOCUMENT_TYPE_NAMES[filing.type as DocumentType] ?? ''} document, page, table, slide, section, line. ${[filing.periodEnd, filing.filedAt].flatMap((d) => (d ? [longDate(d)] : [])).join(' ')} ${section ?? ''} ${filing.type === 'TRANSCRIPT' ? 'On the call the speaker, an analyst or management asked, answered, replied, mentioned, commented, discussed, repeated, wants, wishes, hopes, aims, works towards a goal, could.' : ''}`;
+
 const LICENCES = ['PUBLIC', 'COMMERCIAL', 'UNLICENSED', 'USER', 'TEST'] as const;
 /** An unknown licence is treated as unlicensed, never as public. */
 const licenceOf = (v: string): Provenance['licence'] => LICENCES.find((l) => l === v) ?? 'UNLICENSED';
 
 const EXCERPT_CHARS = 420;
-const MAX_MARKS = 4;
+const MAX_MARKS = 8;
 const COMMON_WORD = /^(?:about|after|also|been|company|from|have|into|more|than|that|their|there|these|they|this|were|which|with|year|years)$/;
 const wordsOf = (s: string) => new Set((s.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !COMMON_WORD.test(w)));
 
@@ -168,19 +181,20 @@ export function passagesUsed(text: string, claims: readonly string[]): string[] 
   const all = pieces(text);
   const found = claims.flatMap((claim): string[] => {
     const quoted = quotationsIn(claim).flatMap((q) => { const at = locate(text, q); return at ? [text.slice(at.from, at.to)] : []; });
-    if (quoted.length) return quoted;
-    const numbers = extractNumbers(claim).filter((n) => n.context === 'value').map((n) => n.digits);
-    const words = wordsOf(claim);
-    const best = all.map((p) => {
-      const own = wordsOf(p.text);
-      return { p, score: 10 * numbers.filter((n) => p.text.includes(n)).length + [...words].filter((w) => own.has(w)).length };
-    }).reduce<{ p: { text: string } | null; score: number }>((a, b) => (b.score > a.score ? b : a), { p: null, score: 0 });
-    return best.p ? [short(best.p.text)] : [];
+    const numbers = extractNumbers(claim).filter((n) => n.context === 'value').map((n) => n.digits), words = wordsOf(claim);
+    const shared = (t: string) => { const own = wordsOf(t); return [...words].filter((w) => own.has(w)).length; };
+    // A sentence about the top customer, the top five and the top ten rests on three lines, and all are marked.
+    const rest = (have: string[]) => numbers.filter((n) => !have.some((t) => holds(t, n))).flatMap((n) => { const at = all.filter((p) => holds(p.text, n)); return at.length ? [short(at.reduce((x, y) => (shared(y.text) > shared(x.text) ? y : x)).text)] : []; });
+    if (quoted.length) return [...quoted, ...rest(quoted)];
+    const best = all.map((p) => ({ p, score: 10 * numbers.filter((n) => p.text.includes(n)).length + shared(p.text) })).reduce<{ p: { text: string } | null; score: number }>((x, y) => (y.score > x.score ? y : x), { p: null, score: 0 });
+    return best.p ? [short(best.p.text), ...rest([best.p.text])] : [];
   });
   const unique = [...new Set(found)];
   // Nothing matches: the start of the passage, so there is always something to read.
   return unique.length ? unique.slice(0, MAX_MARKS) : [short(all[0]?.text ?? text)];
 }
+/** The number itself, not a part of a longer one. */
+const holds = (text: string, digits: string) => new RegExp(`(?<![\\d.,])${digits.replace(/\./g, '\\.')}(?!\\d|[.,]\\d)`).test(text);
 const short = (s: string) => (s.length <= EXCERPT_CHARS ? s : s.slice(0, s.lastIndexOf(' ', EXCERPT_CHARS)));
 
 export const quoteLabel = (p: Passage) => `${safeLabel(p.filing.title, 80)}${p.filing.filedAt ? `, filed ${longDate(p.filing.filedAt)}` : ''}`;

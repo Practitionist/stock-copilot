@@ -24,8 +24,8 @@ const STOPPED = 'The reading stopped before it finished. Try again.';
 
 /** The document with its reading, only for its owner. */
 async function load(userId: string, filingId: string) {
-  const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId }, select: { id: true, title: true, storageKey: true, instrument: { select: { id: true, name: true, coverage: true } }, report: true } });
-  if (!filing?.storageKey) throw missing();
+  const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId }, select: { id: true, title: true, storageKey: true, sourceUrl: true, instrument: { select: { id: true, name: true, coverage: true } }, report: true } });
+  if (!filing || (!filing.storageKey && !filing.sourceUrl)) throw missing();
   return filing;
 }
 type Loaded = Awaited<ReturnType<typeof load>>;
@@ -87,6 +87,9 @@ export async function stopUsingReport(userId: string, filingId: string): Promise
   ]);
   return getReportFigures(userId, filingId);
 }
+
+/** Charts of its company use figures of this document. */
+export const figuresInUse = async (userId: string, filingId: string): Promise<boolean> => (await db.reportStatement.count({ where: { filingId, filing: { ownerUserId: userId } } })) > 0;
 
 /** For the list of documents. */
 export async function reportStatuses(userId: string): Promise<Map<string, 'READING' | 'REVIEW' | 'CONFIRMED' | 'FAILED'>> {

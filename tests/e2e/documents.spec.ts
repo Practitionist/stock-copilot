@@ -1,0 +1,133 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { expect, test as base, type Page } from '@playwright/test';
+import { CALL, EARLIER_CALL, SLIDES } from '../fixtures/documents/made-up';
+import { linesPdf } from '../fixtures/documents/pdf';
+import { drawPdf } from '../fixtures/reports/pdf';
+import { FakeStorage } from '../fixtures/storage/server';
+import { accessible, signUp } from './privacy.support';
+import { withServer } from './server.support';
+
+/* A made-up investor site, and our server reading from it. Answers come from rules here: no AI key is set. */
+const FILES: Record<string, Uint8Array | string> = {
+  'ir.example.com/q2-call.pdf': linesPdf(CALL), 'ir.example.com/q1-call.pdf': linesPdf(EARLIER_CALL), 'ir.example.com/slides.pdf': linesPdf(SLIDES, true), 'ir.example.com/investors': '<!doctype html><title>Investors</title>',
+  'ir.example.com/scan.pdf': drawPdf([{ draws: [{ x: 40, y: 60, text: 'Page 1' }] }]), 'closed.example.com/robots.txt': 'User-agent: *\nDisallow: /', 'closed.example.com/a.pdf': linesPdf(CALL),
+};
+interface Site { server: Server; url: string; /** Milliseconds before an answer. */ wait: number }
+const test = base.extend<object, { store: FakeStorage; site: Site; app: string }>({
+  store: [async ({}, provide) => { const store = await new FakeStorage().start(); await provide(store); await store.stop(); }, { scope: 'worker' }],
+  site: [async ({}, provide) => {
+    const site: Site = { server: createServer((req, res) => { const f = FILES[`${req.headers.host}${req.url}`]; setTimeout(() => res.writeHead(f ? 200 : req.url === '/blocked.pdf' ? 403 : 404).end(typeof f === 'string' ? f : f && Buffer.from(f)), req.url === '/robots.txt' ? 0 : site.wait); }), url: '', wait: 0 };
+    await new Promise<void>((r) => site.server.listen(0, '127.0.0.1', r));
+    site.url = `http://127.0.0.1:${(site.server.address() as AddressInfo).port}`;
+    await provide(site);
+    site.server.closeAllConnections(); site.server.close();
+  }, { scope: 'worker' }],
+  app: [async ({ store, site }, provide) => withServer({ ...store.env(), FAKE_SITES: site.url, NODE_OPTIONS: '--import ./tests/e2e/fake-sites.mjs' }, provide), { scope: 'worker', timeout: 60_000 }],
+  baseURL: async ({ app }, provide) => provide(app),
+});
+test.describe.configure({ mode: 'serial', timeout: 90_000 });
+const box = (page: Page) => page.getByLabel('Your question');
+const start = async (page: Page, path = '/ask') => { await signUp(page, 'docs'); await page.goto(path, { waitUntil: 'networkidle' }); };
+const link = (page: Page) => page.getByLabel('Link to a PDF');
+
+test('a link with a question in the chat is read, and answered from that document with pages and speakers', async ({ page, site }) => {
+  await start(page);
+  site.wait = 700;
+  await box(page).fill('https://ir.example.com/q2-call.pdf What did they say about margins?');
+  await box(page).press('Enter');
+  await expect(page.getByText('Reading the document from ir.example.com')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You asked: What did they say about margins?' })).toBeVisible();
+  site.wait = 0;
+  const chat = page.getByRole('region', { name: 'Chat' });
+  await expect(chat.getByText('Our operating margin was 14.2% for the quarter, against 15.1% a year earlier.').first()).toBeVisible();
+  await expect(chat.getByText(/^Ravi Menon, Chief Financial Officer \(management\), page 2/).first()).toBeVisible();
+  // The document stays with the conversation, also after a reload.
+  await expect(page.getByRole('button', { name: /^Stop asking about Example Pumps call transcript/ })).toBeVisible();
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByRole('button', { name: /^Stop asking about Example Pumps call transcript/ })).toBeVisible();
+  await page.getByRole('button', { name: /^All sources/ }).click();
+  await expect(page.getByRole('dialog').getByText('Page 2 · Ravi Menon, Chief Financial Officer (management)').first()).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('link', { name: /^Open page 2/ }).first()).toHaveAttribute('href', 'https://ir.example.com/q2-call.pdf#page=2');
+  await page.keyboard.press('Escape');
+  await box(page).fill('What did they say about lithium?');
+  await box(page).press('Enter');
+  await expect(chat.getByText('We found nothing about this in the document.')).toBeVisible();
+});
+
+test('a link alone shows what it is and what can be asked', async ({ page }) => {
+  await start(page);
+  await box(page).fill('https://ir.example.com/slides.pdf');
+  await box(page).press('Enter');
+  await expect(page.getByRole('list', { name: 'What you ask about' }).getByText(/Presentation · Example Pumps Limited · period to 30 Sep 2026/)).toBeVisible();
+  await expect(box(page)).toBeFocused();
+  await page.getByRole('button', { name: 'What does it say about margins?' }).click();
+  await expect(page.getByText(/Operating margin of 14\.2%/).first()).toBeVisible();
+});
+
+test('what cannot be read says why, and the question is kept', async ({ page }) => {
+  await start(page);
+  for (const [url, why] of [['https://www.nseindia.com/a.pdf', /NSE does not allow/], ['https://ir.example.com/investors', /web page, not a PDF/], ['https://closed.example.com/a.pdf', /asks programs not to open/], ['https://ir.example.com/blocked.pdf', /did not let us open/], ['https://ir.example.com/scan.pdf', /no readable text/], ['https://localhost/a.pdf', /cannot be opened from here/]] as const) {
+    await box(page).fill(`${url} What about margins?`);
+    await box(page).press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: why })).toBeVisible();
+    await expect(box(page)).toHaveValue(`${url} What about margins?`);
+  }
+  await page.getByRole('button', { name: 'Upload the file' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add a document' })).toBeVisible();
+});
+
+test('the page of a document shows its own words, and what we got wrong can be corrected', async ({ page }) => {
+  await start(page, '/documents');
+  await link(page).fill('https://ir.example.com/q2-call.pdf');
+  await link(page).press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Example Pumps call transcript, period to 30 September 2026' })).toBeVisible();
+  await expect(page.getByText('Call transcript · Example Pumps Limited · period to 30 Sep 2026 · dated 21 Oct 2026')).toBeVisible();
+  await expect(page.getByText('We expect the operating margin to be in the range of 14% to 15% for the full year.')).toBeVisible();
+  await accessible(page);
+  await page.getByRole('button', { name: 'Correct the details' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Name', { exact: true }).fill('Pumps, second quarter');
+  await form.getByLabel('Kind').selectOption({ label: 'Other document' });
+  await form.getByLabel(/Or its name/).fill('Example Pumps and Motors');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Pumps, second quarter' })).toBeVisible();
+  await expect(page.getByText(/^Other document · Example Pumps and Motors/)).toBeVisible();
+  await page.getByRole('button', { name: 'Delete Pumps, second quarter' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Nothing uploaded yet.')).toBeVisible();
+});
+
+test('two calls are asked about together', async ({ page }) => {
+  await start(page, '/documents');
+  for (const file of ['q1-call.pdf', 'q2-call.pdf']) {
+    await link(page).fill(`https://ir.example.com/${file}`);
+    await link(page).press('Enter');
+    await expect(page.getByRole('heading', { name: 'What is in it' })).toBeVisible();
+    await page.goto('/documents', { waitUntil: 'networkidle' });
+  }
+  for (const quarter of ['30 June 2026', '30 September 2026']) await page.getByRole('checkbox', { name: `Choose Example Pumps call transcript, period to ${quarter}` }).press('Space');
+  await accessible(page);
+  await page.getByRole('link', { name: 'Ask about these 2 together' }).click();
+  await expect(page.getByRole('list', { name: 'What you ask about' }).getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'How has what they say about margins changed?' }).click();
+  const chat = page.getByRole('region', { name: 'Chat' });
+  await expect(chat.getByRole('heading', { name: /From Example Pumps call transcript, period to 30 June 2026/ })).toBeVisible();
+  await expect(chat.getByRole('heading', { name: /From Example Pumps call transcript, period to 30 September 2026/ })).toBeVisible();
+});
+
+test('an upload from the chat goes with the question at once', async ({ page }) => {
+  await start(page);
+  await page.context().setExtraHTTPHeaders({});
+  await page.getByRole('button', { name: 'Add a document' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a document' });
+  await dialog.getByLabel('Report', { exact: true }).setInputFiles({ name: 'q2fy27-call.pdf', mimeType: 'application/pdf', buffer: Buffer.from(FILES['ir.example.com/q2-call.pdf']) });
+  await dialog.getByRole('button', { name: 'Upload', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Stop asking about Example Pumps call transcript/ })).toBeVisible();
+  await page.getByRole('button', { name: 'What did management say about margins?' }).click();
+  await page.getByRole('button', { name: /^All sources/ }).click();
+  const href = await page.getByRole('dialog').getByRole('link', { name: /^Open page/ }).first().getAttribute('href');
+  expect(href).toMatch(/^\/api\/documents\/[^/]+\/file\?show=1#page=\d$/);
+  const file = await page.request.get(href!);
+  expect([file.status(), file.headers()['content-disposition'].split(';')[0]]).toEqual([200, 'inline']);
+});

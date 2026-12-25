@@ -66,7 +66,7 @@ export interface FilingService {
   search(input: { query: string; instrumentIds?: string[]; filingIds?: string[]; viewerId: string | null; limit?: number; allowEmbedding: boolean }): Promise<Passage[]>;
   listFilings(instrumentId: string, viewerId: string | null): Promise<FilingSummary[]>;
   getChunks(filingId: string, viewerId: string | null): Promise<Passage[]>;
-  ingestUpload(input: { userId: string; instrumentId: string | null; title: string; bytes: Uint8Array }): Promise<FilingSummary>;
+  ingestUpload(input: { userId: string; instrumentId: string | null; title: string; bytes: Uint8Array; /** The link it was read from. The file itself is then not kept. */ sourceUrl?: string }): Promise<FilingSummary>;
   deleteUpload(userId: string, filingId: string): Promise<void>;
 }
 

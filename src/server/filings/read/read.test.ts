@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { CALL, CALL_WITH_LISTS, RESULTS, SLIDES, TRAPPED } from '../../../../tests/fixtures/documents/made-up.ts';
+import { joinLines, withoutRepeats, type PageLines } from './lines.ts';
+import { openingOf } from './opening.ts';
+import { readDocument } from './read.ts';
+import { recognise, titleFor } from './recognise.ts';
+import { speakerOf } from './speakers.ts';
+
+const pages = (text: string[][], wide = false): PageLines[] => text.map((lines, i) => ({ page: i + 1, lines, wide }));
+const TODAY = '2026-12-25';
+const read = (text: string[][], wide = false) => readDocument(pages(text, wide), TODAY);
+
+describe('lines of a page', () => {
+  it('puts a sentence that was cut by the page width together again, and keeps lists and tables apart', () => {
+    assert.deepEqual(joinLines(['Our operating', 'margin for the quarter was 16.5%, an improvement of 0.5% compared to last quarter. We', 'will keep investing.', '• First point', '• Second point', 'Net sales 1,204 1,131', 'EBITDA 168 172']), ['Our operating margin for the quarter was 16.5%, an improvement of 0.5% compared to last quarter. We will keep investing.', '• First point', '• Second point', 'Net sales 1,204 1,131', 'EBITDA 168 172']);
+    assert.deepEqual(joinLines(['A consulting-led, AI-', 'powered company']), ['A consulting-led, AI-powered company']);
+    assert.deepEqual(joinLines(['Our Strategy', 'Key Highlights', 'Agenda']), ['Our Strategy', 'Key Highlights', 'Agenda']);
+  });
+  it('drops what stands at the edge of nearly every page, but keeps it on the first', () => {
+    const got = withoutRepeats(pages(CALL));
+    assert.deepEqual(got[0].lines, CALL[0]);
+    assert.ok(got.slice(1).every((p) => !p.lines.some((l) => /^Page \d|^Example Pumps Limited$/.test(l))));
+    assert.equal(got[1].lines.length, CALL[1].length - 3);
+  });
+});
+
+describe('who speaks', () => {
+  const said = (text: string[][]) => read(text).chunks.map((c) => ({ page: c.page, who: speakerOf(c.section), text: c.text }));
+  it('names each speaker and says whether it is management or an analyst', () => {
+    const got = said(CALL);
+    const by = (words: string) => got.find((c) => c.text.includes(words))!;
+    assert.deepEqual(by('do not share that view').who, { name: 'Ravi Menon', role: 'management' });
+    assert.deepEqual(by('drop to 10%').who, { name: 'Karan Vora', role: 'analyst' });
+    assert.deepEqual(by('first question').who, { name: 'Moderator', role: 'moderator' });
+    assert.equal(by('do not share that view').page, 3);
+    assert.ok(read(CALL).chunks.some((c) => c.section === 'Ravi Menon, Chief Financial Officer (management)'));
+    // One passage never holds the words of two people.
+    assert.ok(got.every((c) => !(c.text.includes('losing') && c.text.includes('60%'))));
+  });
+  it('does not guess the role of someone the document does not introduce', () => { assert.deepEqual(said(TRAPPED).find((c) => c.text.includes('31%'))!.who, { name: 'Unlisted Person', role: null }); });
+  it('also reads names on lines of their own', () => {
+    const got = said(CALL_WITH_LISTS);
+    assert.deepEqual(got.find((c) => c.text.includes('guidance'))!.who, { name: 'Dev Khanna', role: 'management' });
+    assert.deepEqual(got.find((c) => c.text.includes('discretionary'))!.who, { name: 'Omar Sheikh', role: 'analyst' });
+  });
+  it('finds no speakers where nobody speaks', () => { assert.ok(read(RESULTS).chunks.every((c) => c.section === null)); assert.equal(speakerOf('Part II, Item 7. Management’s Discussion'), null); });
+});
+
+describe('what a document is', () => {
+  it('works out the kind, the company, the period and the date', () => {
+    assert.deepEqual(recognise(pages(CALL), TODAY), { type: 'TRANSCRIPT', company: 'Example Pumps Limited', periodEnd: '2026-09-30', date: '2026-10-21' });
+    assert.deepEqual(recognise(pages(RESULTS), TODAY), { type: 'QUARTERLY_REPORT', company: 'Sample Foods Limited', periodEnd: '2026-06-30', date: '2026-07-18' });
+    assert.deepEqual(recognise(pages(SLIDES, true), TODAY), { type: 'PRESENTATION', company: 'Example Pumps Limited', periodEnd: '2026-09-30', date: null });
+    assert.deepEqual(recognise(pages(CALL_WITH_LISTS), TODAY), { type: 'TRANSCRIPT', company: 'Testware Limited', periodEnd: '2026-06-30', date: '2026-07-16' });
+  });
+  it('knows an annual report by its length and its parts', () => {
+    const long = [['Example Pumps Limited', 'Annual Report 2025-26'], ...Array.from({ length: 80 }, (_, i) => [i === 40 ? 'Independent Auditor’s Report' : 'More about the year and what was done in it.'])];
+    assert.deepEqual(recognise(pages(long), TODAY), { type: 'ANNUAL_REPORT', company: 'Example Pumps Limited', periodEnd: '2026-03-31', date: null });
+  });
+  it('says nothing it cannot see', () => { assert.deepEqual(recognise(pages([['Some notes about pumps and how they work.']]), TODAY), { type: 'OTHER', company: null, periodEnd: null, date: null }); });
+  it('is not misled by the exchanges and helpers a filing names', () => {
+    const cover = [['October 22, 2026', 'BSE Limited', 'National Stock Exchange of India Limited', 'BSE Limited', 'National Stock Exchange of India Limited', 'Dear Sir, please find the transcript of the call for the quarter ended 30th September, 2026.', 'For Example Pumps Limited'], ...CALL];
+    const got = recognise(pages(cover), TODAY);
+    assert.deepEqual([got.company, got.type, got.periodEnd], ['Example Pumps Limited', 'TRANSCRIPT', '2026-09-30']);
+  });
+  it('names it in plain words', () => {
+    assert.equal(titleFor({ type: 'TRANSCRIPT', company: 'Example Pumps Limited', periodEnd: '2026-09-30', date: null }), 'Example Pumps call transcript, period to 30 September 2026');
+    assert.equal(titleFor({ type: 'OTHER', company: null, periodEnd: null, date: null }), null);
+  });
+});
+
+describe('what is in it', () => {
+  const open = (text: string[][], wide = false) => { const r = read(text, wide); return openingOf(r.details.type, r.chunks); };
+  it('shows a few exact sentences of management with their pages, and nothing of the analysts', () => {
+    const { points } = open(CALL);
+    assert.ok(points.length >= 3 && points.length <= 5, String(points.length));
+    const all = read(CALL).chunks;
+    for (const p of points) assert.ok(all.some((c) => c.page === p.page && c.text.includes(p.quote)), p.quote);
+    assert.ok(points.every((p) => p.who && !/Vora|Das|Moderator/.test(p.who)));
+    assert.ok(points.some((p) => p.about === 'Margins' && p.quote.includes('14.2%')));
+    assert.ok(points.some((p) => p.about === 'What they expect' && p.quote.includes('14% to 15%')));
+  });
+  it('leaves out orders to an AI', () => assert.ok(!JSON.stringify(open(TRAPPED)).includes('9,999')));
+  it('reads slides and results too', () => {
+    assert.ok(open(SLIDES, true).points.some((p) => p.quote === '• Operating margin of 14.2%' || p.quote === 'Operating margin of 14.2%'));
+    assert.ok(open(RESULTS).points.some((p) => p.quote.startsWith('Net sales were ₹1,204 crore')));
+  });
+  it('offers questions the document can answer', () => {
+    const { questions } = open(CALL);
+    assert.ok(questions.includes('What did management say about margins?'));
+    assert.ok(questions.includes('What did analysts ask about?'));
+    assert.ok(!open(RESULTS).questions.some((q) => /analysts|bad loans/.test(q)));
+  });
+});

@@ -6,6 +6,8 @@ import { missingProblem, yearsIn } from './comparison.ts';
 import { findTerms } from './terms.ts';
 import type { Fact } from './factsheet.ts';
 import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
+import type { Speaker } from '../../filings/read/speakers.ts';
+import { findSpeakerProblems } from './speaker.ts';
 import {
   appearsInCitedLabel, extractNumbers, findAdvisoryLanguage, GROUNDING_VALIDATOR_VERSION, matchesFact, normaliseText,
   type ExtractedNumber,
@@ -23,10 +25,10 @@ import {
  * this", are read whole and tested against the figures (see comparison.ts). Titles come from a fixed list and
  * gaps from one template (see uncited.ts). None of this proves that an inference is true.
  */
-export interface EvidencePassage { id: string; text: string; /** Document title and period. Counts for years only, never for figures. */ about?: string; /** Companies this text may speak for. Undefined = not known, so not checked. */ companyIds?: ReadonlySet<string> }
+export interface EvidencePassage { id: string; text: string; /** Document title and period. Counts for years only, never for figures. */ about?: string; /** Companies this text may speak for. Undefined = not known, so not checked. */ companyIds?: ReadonlySet<string>; /** Who says it, in the transcript of a call. */ speaker?: Speaker | null }
 export interface EvidenceIndex { facts: ReadonlyMap<string, Fact>; passages: ReadonlyMap<string, EvidencePassage>; /** Company names, so the digits in "3M India" or "360 ONE" are not read as figures. */ names?: ReadonlySet<string>; companies?: ReadonlyMap<string, Company>; subject?: string | null }
 
-export type AnswerIssueKind = 'missing_citation' | 'unknown_citation' | 'unsupported_number' | 'misattributed_number' | 'wrong_company' | 'unsupported_claim' | 'serious_claim' | 'altered_quote' | 'advisory_language' | 'empty';
+export type AnswerIssueKind = 'missing_citation' | 'unknown_citation' | 'unsupported_number' | 'misattributed_number' | 'wrong_company' | 'unsupported_claim' | 'serious_claim' | 'wrong_speaker' | 'altered_quote' | 'advisory_language' | 'empty';
 export interface AnswerIssue { where: string; kind: AnswerIssueKind; detail: string }
 export interface AnswerValidation { ok: boolean; issues: AnswerIssue[]; validatorVersion: string }
 
@@ -165,7 +167,7 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   const sources = [...facts.map((f) => f.label), ...passages.map((p) => normaliseText(p.text))];
   const matched: BindingCandidate[] = [];
   for (const n of extractNumbers(text)) {
-    if (dateSupported(n, text, sources) === true) continue;
+    if (dateSupported(n, text, [...sources, ...passages.flatMap((p) => p.about ?? [])]) === true) continue;
     if (n.context !== 'value' && !isDayValue(n, text)) continue;
     if (appearsInCitedLabel(n, text, facts)) continue;
     const candidate = { n, facts: facts.filter((f) => matchesFact(n, f)), passageSentences: passages.flatMap((p) => sentencesWith(n, p.text).map((s) => ({ text: s, companyIds: p.companyIds }))) };
@@ -187,8 +189,12 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   }
   if (requireCitation && cited.length) {
     const names = [...(evidence.names ?? []), ...[...companies.values()].map((c) => c.name)];
-    for (const p of findClaimProblems(text.replace(/[“”„″]/g, '"'), { facts, passages: passages.map((p) => normaliseText(`${p.text}\n${p.about ?? ''}`)), names, allFacts: known, companiesIn })) add(p.kind, p.detail);
+    // In a call "CFO" is a person, not cash from operations.
+    const said = passages.some((p) => p.speaker) ? text.replace(/\bCFO\b/g, 'chief financial officer') : text;
+    for (const p of findClaimProblems(said.replace(/[“”„″]/g, '"'), { facts, passages: passages.map((p) => normaliseText(`${p.text}\n${p.about ?? ''}`)), names, allFacts: known, companiesIn })) add(p.kind, p.detail);
   }
+  const spoken = passages.flatMap((p) => (p.speaker ? [{ text: normaliseText(p.text), speaker: p.speaker }] : []));
+  if (requireCitation && spoken.length) for (const detail of findSpeakerProblems(text, spoken, [...evidence.passages.values()].flatMap((p) => p.speaker ?? []))) add('wrong_speaker', detail);
   for (const [words] of text.matchAll(NUMBER_WORDS)) {
     if (!passages.some((p) => quoteIsVerbatim(words, p.text))) add('unsupported_number', `"${words}" is not in the cited evidence`);
   }

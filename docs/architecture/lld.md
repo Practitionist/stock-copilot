@@ -125,6 +125,10 @@ States are drawn in [state-machines.md](../diagrams/state-machines.md#document-i
 
 **Uploads** (`uploads.ts`). PDF only, up to 50 MB and 1,000 pages, 100 documents per user. The file is read during the request. If it cannot be read, the user is told and nothing is stored. The same file from the same user is recognised by its hash.
 
+**Links** (`link/`, `documents.ts`). The same reading, from a web address. PDF by its first bytes, 50 MB, 90 seconds in all and 15 without a sign of life, counted in the transfer allowance.
+
+**Reading** (`read/`). Rules, no AI: page headings go, cut sentences are joined, and the kind, company, period and date are worked out. In the transcript of a call each passage holds one person's words, and `section` says who it is and whether that is management or an analyst. A role the document does not give is "not stated".
+
 In production the browser sends the file straight to a private bucket, in any store that speaks S3 (`storage.ts`). It first says how big the file is. Our server refuses more than 50 MB, then signs a link for one PDF of exactly that size at one address, which ends after 30 minutes. Until then the link could send the file again. That can only replace the person's own waiting file, and the nightly clean-up takes what is left. The server then reads the file itself, never more than 50 MB of it, and checks it again. `purgeExpired` deletes files that nobody finished within a day.
 
 **Reading the figures of a report** (`src/server/reports`). Code, not a model, finds the balance sheet, profit and loss and cash flow and copies each printed figure with its page, place, unit and accounts (group or company alone). AI is asked only for names of rows our own list does not know, and never sees a figure. What we are not sure of stays empty and is named on the screen. Worth knowing:

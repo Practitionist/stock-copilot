@@ -36,7 +36,7 @@ const TERMS: [string, string[]][] = [
   ['earnings\\s+per\\s+share|eps', ['x:eps']], ['profits?\\s+before\\s+tax|pbt', ['x:pbt']], ['other\\s+income', ['x:other_income']],
   // Returns
   ['roce|returns?\\s+on\\s+capital(?:\\s+employed)?', ['roce']], ['roe|returns?\\s+on\\s+(?:shareholders[’\']?\\s+)?equity', ['roe']], ['roic|returns?\\s+on\\s+invested\\s+(?:capital|money)', ['roic']], ['roa|returns?\\s+on\\s+(?:total\\s+)?assets', ['roa']],
-  ['returns?', ['roce', 'roe', 'roic', 'roa', 'x:returns']],
+  ['returns?(?!\\s+to\\b)', ['roce', 'roe', 'roic', 'roa', 'x:returns']],
   // Cash
   ['free\\s+cash\\s*flows?\\s+yield|fcf\\s+yield', ['fcf_yield']], ['free\\s+cash(?:\\s*flows?)?|fcf', ['fcf', 'fcf_yield']], ['operating\\s+cash(?:\\s*flows?)?|cash\\s*flows?\\s+from\\s+operati(?:ons|ng(?:\\s+activities)?)|cash\\s+from\\s+operations|ocf|cfo', ['ocf', ...CASH_RATIOS]],
   ['cash\\s+conversion', CASH_RATIOS], ['cash\\s+(?:balance|and\\s+(?:cash\\s+)?equivalents|in\\s+hand|on\\s+hand|pile|reserves?)|cash\\s+and\\s+bank\\s+balances?', ['x:cash_balance']], ['cash(?:\\s*flows?)?', ['ocf', 'fcf', ...CASH_RATIOS, 'x:cash_balance']],

@@ -1,16 +1,16 @@
 'use client';
-import { ArrowUp, BookOpen, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, BookOpen, FileText, Paperclip, Square, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useEarlyInput } from '@/components/shell/use-early-input';
 import { useHydrated } from '@/components/shell/use-hydrated';
-import { LinkButton } from '@/components/ui/button';
+import { Button, LinkButton } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
 import { LengthNote } from '@/components/ui/length-note';
 import { iconButton } from '@/components/ui/styles';
-import type { AllowanceView, InstrumentRef } from '@/contracts';
+import { MAX_ASKED_DOCUMENTS, type AllowanceView, type DocumentView, type InstrumentRef } from '@/contracts';
 import { shortName } from '@/features/company/name';
 import type { UploadConfig } from '@/features/documents/send';
 import { cn } from '@/lib/utils';
@@ -20,6 +20,7 @@ import { GuidePicker, type Guide } from './guide-picker';
 import { actionsFor, compareStart, replaceToken, SCREEN_EXAMPLE, SCREEN_START, tokenAt } from './composer-tokens';
 
 const UploadForm = dynamic(() => import('@/features/documents/documents').then((m) => m.UploadForm));
+const LinkForm = dynamic(() => import('@/features/documents/link-form').then((m) => m.LinkForm));
 export const MAX_COMPANIES = 5;
 export const MAX_QUESTION = 2000;
 
@@ -43,7 +44,15 @@ export interface ComposerProps {
   factsOnly: boolean;
   /** Companies with figures from this person's own report. */
   ownFigures: readonly string[];
-  /** Null when documents cannot be uploaded on this site. */
+  /** The person's own documents every question goes to, until they are taken off. */
+  documents: readonly { id: string; title: string }[];
+  onDocument: (document: DocumentView) => void;
+  onRemoveDocument: (id: string) => void;
+  /** The site a link in the question is being read from. */
+  readingFrom: string | null;
+  /** Why that link could not be read. */
+  linkProblem: string | null;
+  /** Null when files cannot be uploaded on this site. Links still can be read. */
   uploads: UploadConfig | null;
   /** Live guides. Empty when there are none, or when no AI will write. */
   guides: readonly Guide[];
@@ -67,11 +76,12 @@ export function Composer(p: ComposerProps) {
   const [closed, setClosed] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const own = p.documents.length > 0;
   const blocked = !p.factsOnly && p.allowance !== null && !canAfford(p.allowance, p.depth);
   // Sent by the browser itself, a question would end up in the address.
   const hydrated = useHydrated();
   const length = question.trim().length;
-  const ready = hydrated && length >= 3 && length <= MAX_QUESTION && !blocked && !p.running;
+  const ready = hydrated && length >= 3 && length <= MAX_QUESTION && !blocked && !p.running && !p.readingFrom;
 
   const typed = tokenAt(question, caret);
   // Escape closes the list for this word only.
@@ -126,12 +136,20 @@ export function Composer(p: ComposerProps) {
   const chip = 'inline-flex min-h-7 max-w-full items-center rounded-md bg-sunken text-[13px] text-ink-soft';
   const describe = `${listId}-hint`;
 
+  const added = (d: DocumentView) => { setUploading(false); p.onDocument(d); };
   return (
+    <>
     <form ref={early} onSubmit={submit} className="relative">
       {token ? <OptionList id={listId} label={token.kind === 'company' ? 'Companies' : 'Actions'} options={options} status={status} active={at} above={!large} onHover={setActive} onPick={pick} /> : null}
       <div className={cn('rounded-xl border border-rule-strong bg-surface transition-colors focus-within:border-pen focus-within:outline-1 focus-within:outline-pen', large ? 'p-3 sm:p-4' : 'p-2.5')}>
-        {p.onBoard.length || p.companies.length || p.guide ? (
-          <ul aria-label="What the question is about" className="mb-1.5 flex flex-wrap gap-1.5">
+        {p.onBoard.length || p.companies.length || p.guide || own ? (
+          <ul aria-label="What the question is about" className={cn('mb-1.5 flex flex-wrap gap-1.5', p.documents.length > 1 && 'max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:*:max-w-[80%] max-sm:*:shrink-0')}>
+            {p.documents.map((d) => (
+              <li key={d.id} className={cn(chip, 'bg-pen-wash pl-2 text-ink')}>
+                <FileText aria-hidden className="mr-1 size-3.5 shrink-0 text-pen" /><span className="truncate" title={d.title}>{d.title}</span>
+                <button type="button" aria-label={`Stop asking about ${d.title}`} onClick={() => p.onRemoveDocument(d.id)} className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-md after:absolute after:-inset-1.5 hover:text-pen"><X aria-hidden className="size-3.5" /></button>
+              </li>
+            ))}
             {p.onBoard.map((c) => <li key={c.id} className={cn(chip, 'px-2')}>{c.short}</li>)}
             {p.companies.map((c) => (
               <li key={c.id} className={cn(chip, 'bg-pen-wash pl-2 text-ink')}>
@@ -152,12 +170,13 @@ export function Composer(p: ComposerProps) {
           id="question" name="question" data-enter-sends ref={inputRef} rows={large ? 2 : 1} aria-invalid={length > MAX_QUESTION || undefined} enterKeyHint="send" value={question}
           onChange={(e) => { p.onQuestion(e.target.value); setCaret(e.target.selectionStart); setActive(0); if (!e.target.value) setClosed(null); }} onKeyDown={onKeyDown} onSelect={readCaret}
           aria-autocomplete="list" aria-controls={token && options.length ? listId : undefined} aria-activedescendant={token && options.length ? `${listId}-${at}` : undefined} aria-describedby={describe}
-          placeholder={large ? 'What do you want to know?' : 'Ask, or change the board'}
+          placeholder={own ? (p.documents.length > 1 ? 'Ask about these documents' : 'Ask about this document') : large ? 'What do you want to know? You can also paste the link of a PDF' : 'Ask, or change the board'}
           className={cn('block w-full resize-none overflow-y-auto bg-transparent px-1 outline-none placeholder:text-ink-faint', large ? 'min-h-16 text-lg sm:text-xl' : 'min-h-7 text-base')}
         />
         <div className="mt-2 flex flex-wrap items-center gap-1 sm:gap-1.5">
-          {p.uploads ? <button type="button" onClick={() => setUploading(true)} aria-label="Upload a report" title="Upload a report" className={cn(iconButton, '-ml-1')}><Paperclip aria-hidden className="size-4.5" /></button> : null}
-          {p.factsOnly || !p.allowance ? null : (
+          {p.documents.length < MAX_ASKED_DOCUMENTS ? <button type="button" onClick={() => setUploading(true)} aria-label="Add a document" title="Add a document" className={cn(iconButton, '-ml-1')}><Paperclip aria-hidden className="size-4.5" /></button> : null}
+          {/* A full report is about a company and its accounts, so a document gets quick answers. */}
+          {p.factsOnly || !p.allowance || own ? null : (
             <fieldset className="inline-flex rounded-md bg-sunken p-0.5 text-sm">
               <legend className="sr-only">Kind of answer</legend>
               {([['quick', 'Quick answer'], ['deep', 'Full report']] as const).map(([value, label]) => (
@@ -173,6 +192,8 @@ export function Composer(p: ComposerProps) {
             : <button type="submit" disabled={!ready} aria-label="Ask" title="Ask" className="ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-pen text-on-pen hover:bg-pen-hover disabled:bg-sunken disabled:text-ink-faint sm:size-9"><ArrowUp aria-hidden className="size-5" /></button>}
         </div>
       </div>
+      {p.readingFrom ? <p role="status" className="mt-2 rounded-lg bg-sunken px-3 py-2 text-sm">Reading the document from {p.readingFrom}. A long report takes up to a minute.</p> : null}
+      {p.linkProblem ? <div role="alert" className="mt-2 flex flex-wrap items-center gap-3 rounded-lg bg-warn-wash px-3 py-2 text-sm"><p className="min-w-0 flex-1 basis-56">{p.linkProblem}</p>{p.uploads ? <Button variant="secondary" size="sm" onClick={() => setUploading(true)}>Upload the file</Button> : null}</div> : null}
       <LengthNote length={length} max={MAX_QUESTION} then="to send it" />
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-[13px] text-ink-faint">
         <p id={describe}><kbd className="font-sans font-semibold text-ink-soft">@</kbd> names a company, <kbd className="font-sans font-semibold text-ink-soft">/</kbd> shows actions</p>
@@ -185,7 +206,14 @@ export function Composer(p: ComposerProps) {
           <LinkButton href="/billing" variant="secondary" size="sm">See plans and top-ups</LinkButton>
         </div>
       ) : null}
-      {p.uploads && uploading ? <Dialog open onOpenChange={setUploading} title="Upload a report" description="Only you can see it. When it has been read you can ask about it here."><UploadForm company={p.companies[0] ?? null} config={p.uploads} inDialog /></Dialog> : null}
     </form>
+    {/* Outside the form: these are forms of their own. */}
+    {uploading ? (
+      <Dialog open onOpenChange={setUploading} title="Add a document" description="Results, a call transcript, a presentation or an annual report. Only you can see it.">
+        <LinkForm companyId={p.companies[0]?.id ?? null} onRead={added} />
+        {p.uploads ? <div className="mt-6 border-t border-rule pt-5"><h3 className="mb-3 text-base">Or upload the file</h3><UploadForm company={p.companies[0] ?? null} config={p.uploads} onAdded={added} /></div> : <p className="mt-4 text-sm text-ink-soft">Files cannot be uploaded on this site yet.</p>}
+      </Dialog>
+    ) : null}
+    </>
   );
 }

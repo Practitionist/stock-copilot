@@ -7,15 +7,22 @@ import { QuoteText } from './quote-text';
 import { externalUrl } from './safe-url';
 
 const LICENCE_NOTE: Partial<Record<Citation['provenance']['licence'], string>> = {
-  TEST: 'Test data, not a real figure.', USER: 'From a document you uploaded.', UNLICENSED: 'Unlicensed source, for development only.',
+  TEST: 'Test data, not a real figure.', USER: 'From your own document.', UNLICENSED: 'Unlicensed source, for development only.',
 };
 
-function SourceLink({ url }: { url: string | null }) {
-  const safe = externalUrl(url);
+/** A document read from a link opens at that page on the company's site. One that was uploaded opens from the person's own file. */
+const pageLink = (c: Citation): string | null => {
+  const { sourceUrl, licence } = c.provenance;
+  if (c.type !== 'passage' || licence !== 'USER' || c.filingId === 'deleted') return sourceUrl;
+  const page = c.page === null ? '' : `#page=${c.page}`;
+  return sourceUrl ? `${sourceUrl}${page}` : `/api/documents/${encodeURIComponent(c.filingId)}/file?show=1${page}`;
+};
+function SourceLink({ url, page }: { url: string | null; page: number | null }) {
+  const safe = url?.startsWith('/api/') ? url : externalUrl(url);
   if (!safe) return null;
   return (
     <a href={safe} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 text-pen underline underline-offset-4 sm:min-h-8">
-      Open the source<span className="sr-only"> in a new tab</span> <ExternalLink aria-hidden className="size-4" />
+      {page === null ? 'Open the source' : `Open page ${page}`}<span className="sr-only"> in a new tab</span> <ExternalLink aria-hidden className="size-4" />
     </a>
   );
 }
@@ -48,7 +55,7 @@ export function EvidenceList({ citations, numbers, activeId }: { citations: read
           )}
           <p className="mt-2 text-[13px] text-ink-soft">{sourceLabel(c.provenance.source)}, as of {formatDate(c.provenance.asOf)}</p>
           {LICENCE_NOTE[c.provenance.licence] ? <p className="text-[13px] text-warn">{LICENCE_NOTE[c.provenance.licence]}</p> : null}
-          <SourceLink url={c.provenance.sourceUrl} />
+          <SourceLink url={pageLink(c)} page={c.type === 'passage' && c.provenance.licence === 'USER' ? c.page : null} />
         </li>
       ))}
     </ol>

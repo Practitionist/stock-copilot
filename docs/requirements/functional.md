@@ -160,6 +160,8 @@ The user uploads an annual report and asks about it.
 | FR-DOC-02 | An upload is visible only to its owner. | Must | R1 | Search, list, chunk and citation calls by another user return nothing. This has a dedicated test. |
 | FR-DOC-03 | Uploading an identical file again does not duplicate it. | Should | R1 | The match is by content hash, per owner. |
 | FR-DOC-04 | The user can delete an upload. | Must | R1 | The file, its chunks and embeddings are removed. |
+| FR-DOC-05 | The user can paste the link of a PDF instead of uploading it. | Must | R1 | Only public https addresses are opened, robots.txt is followed, and a refusal says why. |
+| FR-DOC-06 | A question can go to one or several documents. | Must | R1 | The answer rests on them, with pages. In a transcript an analyst's words are never given as the company's. Our own figures are named when they are used. |
 | FR-DOC-05 | Text inside a document is treated as data, not instructions. | Must | R1 | Prompt-injection cases in the eval set pass. |
 
 ## Sign-in and accounts

@@ -130,6 +130,8 @@ No row says Covered yet.
 | **FR-DOC-02** An upload is visible only to its owner | `src/server/filings/list.ts` | Exists | `tests/integration/filings.test.ts` | Exists |
 | **FR-DOC-03** Uploading an identical file again does not duplicate it | `src/server/filings/uploads.ts` | Exists | `tests/integration/filings.test.ts` | Exists |
 | **FR-DOC-04** The user can delete an upload | `src/server/filings/uploads.ts` | Exists | `tests/integration/filings.test.ts` | Exists |
+| **FR-DOC-05** The user can paste the link of a PDF | `src/server/filings/link` | Exists | `src/server/filings/link/open.test.ts`, `tests/integration/documents.test.ts` | Exists |
+| **FR-DOC-06** A question can go to one or several documents | `src/server/ai/agents/documents.ts` | Exists | `evals/cases/document.json`, `tests/e2e/documents.spec.ts` | Exists |
 | **FR-DOC-05** Text inside a document is treated as data, not instructions | `src/server/ai/evidence/untrusted.ts` | Exists | `src/server/ai/evidence/evidence.test.ts`<br>`evals/` | Exists<br>Exists |
 
 ## Sign-in and accounts

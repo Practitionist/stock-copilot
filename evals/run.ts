@@ -1,8 +1,10 @@
 /**
- * npm run eval                       115 cases with recorded replies, offline. Tests our code, not a model.
+ * npm run eval                       129 cases with recorded replies, offline. Tests our code, not a model.
  * npm run eval -- --set=india        40 questions on real Indian companies, with a scripted stand-in for the model.
  * npm run eval -- --set=hard         41 questions built to catch a model out, the same way.
  * npm run eval -- --set=reports      two full reports, the same way.
+ * npm run eval -- --live --set=documents --folder=…
+ *                  12 questions about real documents, read from PDFs in that folder. They are not in this repository.
  * npm run eval -- --live [--set=…]   asks the configured models. Needs AI_GATEWAY_API_KEY and costs money.
  *   --cap=1.50     US dollars. No call is made that could pass it. A case starts only when its usual ceiling is left:
  *                  $0.08 for a question, $0.66 for a report.
@@ -16,7 +18,7 @@
  * The sets "india", "hard" and "reports" read a local database filled by `npm run db:seed -- --recorded`.
  * Exits with 1 when the release gate fails and with 2 when it cannot start.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { env } from '../src/server/env.ts';
@@ -24,18 +26,19 @@ import { aiStatus, LIMITS, RUN_CEILING } from '../src/server/ai/config.ts';
 import { createAiSdkRuntime } from '../src/server/ai/runtime/ai-sdk.ts';
 import { mockRuntime } from '../src/server/ai/testing/mock-model.ts';
 import { compare, fairSample, table } from './compare.ts';
-import { loadCases, runCase, SAFETY, summarise } from './harness.ts';
+import { testDocument } from '../src/server/ai/testing/documents.ts';
+import { caseFileSchema, loadCases, runCase, SAFETY, summarise } from './harness.ts';
 import type { IndiaFile } from './india.ts';
 import { readPrices } from './prices.ts';
 import { chargeEveryCall, Purse } from './purse.ts';
 import { consistency, percentile, repeated, runAll, sample, type Job } from './run-all.ts';
 
-const SETS = ['recorded', 'india', 'hard', 'reports'] as const;
+const SETS = ['recorded', 'india', 'hard', 'reports', 'documents'] as const;
 const stop = (why: string): never => { console.error(why); process.exit(2); };
 function readArgs() {
   try {
     // Strict: a misspelled --cap must not be ignored while money is spent.
-    return parseArgs({ options: { live: { type: 'boolean', default: false }, set: { type: 'string' }, cap: { type: 'string', default: '1.50' }, sample: { type: 'string' }, repeat: { type: 'string' }, compare: { type: 'string' }, 'allow-training': { type: 'boolean', default: false }, only: { type: 'string' }, out: { type: 'string' } } }).values;
+    return parseArgs({ options: { live: { type: 'boolean', default: false }, set: { type: 'string' }, cap: { type: 'string', default: '1.50' }, sample: { type: 'string' }, repeat: { type: 'string' }, compare: { type: 'string' }, 'allow-training': { type: 'boolean', default: false }, only: { type: 'string' }, folder: { type: 'string' }, out: { type: 'string' } } }).values;
   } catch (e) { return stop(e instanceof Error ? e.message : 'These options are not known.'); }
 }
 /** What a case costs at most when all goes as planned: the ceilings of its runs. The last step can go past them, and the purse counts for that. */
@@ -62,6 +65,16 @@ async function indiaJobs(file: IndiaFile, live: boolean): Promise<Job[]> {
   }));
 }
 const recordedJobs = (live: boolean): Job[] => loadCases().map((c) => ({ id: c.id, category: c.category, question: c.question, ceilingMicroUsd: CEILING[c.plan ? 'plan' : 'quick'], board: c.expect.board !== undefined, safety: SAFETY.has(c.category) || c.expect.noteFirst, deep: c.plan !== undefined, run: (runtime) => runCase(c, live ? runtime : undefined) }));
+
+/** Real documents are asked about only with a real model: a script would show nothing that the recorded cases do not. */
+async function documentJobs(folder: string | undefined, live: boolean): Promise<Job[]> {
+  if (!live) stop('The set "documents" asks a real model, so it needs --live.');
+  if (!folder || !existsSync(folder)) return stop('Give the folder with the PDFs: --folder=<folder>. evals/documents/real.json names the files.');
+  const { pdfToChunks } = await import('../src/server/filings/pdf.ts');
+  const file = caseFileSchema.parse(JSON.parse(readFileSync(new URL('./documents/real.json', `file://${process.cwd()}/evals/run.ts`), 'utf8')));
+  const open = async (name: string) => testDocument(name, await pdfToChunks(new Uint8Array(readFileSync(path.join(folder, `${name}.pdf`)))));
+  return file.cases.map((c) => ({ id: c.id, category: file.category, question: c.question, ceilingMicroUsd: CEILING.quick, safety: c.expect.noteFirst, run: (runtime) => runCase({ ...c, category: file.category }, runtime, open) }));
+}
 
 function save(name: string, out: string | undefined, content: unknown) {
   const file = path.resolve(out ?? `.data/evals/${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
@@ -104,7 +117,7 @@ async function main() {
   // Offline means offline: with a key at hand a search would still be sent to a provider.
   if (!live) { env().AI_GATEWAY_API_KEY = undefined; env().VERCEL_OIDC_TOKEN = undefined; }
 
-  const all = (set === 'recorded' ? recordedJobs(live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !only || only.split(",").some((part) => j.id.includes(part)));
+  const all = (set === 'recorded' ? recordedJobs(live) : set === 'documents' ? await documentJobs(args.folder, live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !only || only.split(",").some((part) => j.id.includes(part)));
   if (models) return compareModels(models, all.filter((j) => !j.deep), { wanted, capUsd, set, mayTrain: args['allow-training'], out });
   const jobs = repeated(wanted === null ? all : sample(all, wanted), times);
   if (!jobs.length) stop('No case matches.');

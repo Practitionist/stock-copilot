@@ -5,12 +5,14 @@ import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log, requestContext } from '@/server/lib/log';
 import { boardCompanies } from '@/server/boards/companies';
+import { documentsToAsk } from '@/server/filings';
 import { viewerMarket } from '@/server/reports/viewer-market';
 import { changesOfRun } from '@/server/boards/store';
 import { shortName } from '@/features/company/name';
 import { list } from '@/lib/board/rules';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
+import { asksWhatWasSaid } from './agents/documents';
 import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents/copilot';
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
@@ -173,12 +175,14 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     const request = approved?.request ?? input.request;
     const [found, instruments, lens] = await Promise.all([existing, resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug, approved !== null) : null]);
     if (found) return replay(found, input);
+    const documents = await documentsToAsk(userId, request.documentIds ?? []);
+    if (documents.length && request.depth === 'deep') throw new AppError('INVALID_INPUT', 'A full report is about a company and its accounts. Ask about a document with a quick answer, or take the document off the question.');
     const conversationId = await openConversation(userId, request);
     let run: AiRun;
     try {
       run = await db.aiRun.create({ data: {
         userId, kind: approved ? 'DEEP_MEMO' : request.depth === 'deep' ? 'DEEP_PLAN' : 'QUICK_ANSWER', status: 'RUNNING', instrumentId: instruments[0]?.id ?? null, conversationId, idempotencyKey,
-        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null, ...(approved ? { plan: { id: approved.id, steps: approved.steps } } : {}) },
+        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null, ...(documents.length ? { documentIds: documents.map((d) => d.id) } : {}), ...(approved ? { plan: { id: approved.id, steps: approved.steps } } : {}) },
         requestId: requestContext.getStore()?.requestId,
       } });
     } catch (e) {
@@ -218,24 +222,25 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       }
 
       const [scope, blocked, earlier, board] = await Promise.all([
-        companiesAsked(instruments, request.question, deps),
+        // Whose document it is counts as named. "They" is then that company.
+        resolveInstruments(deps, documents.flatMap((d) => d.instrumentId ?? [])).then((own) => companiesAsked([...instruments, ...own.filter((o) => !instruments.some((i) => i.id === o.id))], request.question, deps)),
         blockedReason(userId, runId, request.depth), history(conversationId, runId), BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send),
       ]);
       desk = board;
       // An approved plan has been past here: its question is not an order.
-      const edited = gate.action === 'ALLOW' && !approved ? await runCommand(request.question, board, deps, instruments) : null;
+      const edited = gate.action === 'ALLOW' && !approved && !documents.length ? await runCommand(request.question, board, deps, instruments) : null;
       if (edited) {
         await complete(ref, conversationId, edited, { status: 'SUCCEEDED', output: asJson({ message: edited }), validation: { outcome: 'BOARD_EDIT' }, latencyMs: Date.now() - started });
         send({ type: 'done', runId, message: edited });
         return;
       }
       const copilot: CopilotInput = {
-        allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME',
-        history: earlier, named: scope.companies, ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, board, ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
+        allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments: documents.length ? scope.companies : instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME' && !(documents.length > 0 && asksWhatWasSaid(request.question)),
+        history: earlier, named: scope.companies, ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, ...(documents.length ? { documents } : { board }), ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
       // Nothing to answer from: said at once, before a model or the allowance is used.
-      const plain = blocked || approved ? null : await answerWithoutAsking(copilot, deps, scope.companies);
+      const plain = blocked || approved || documents.length ? null : await answerWithoutAsking(copilot, deps, scope.companies);
       if (!plain && !blocked && request.depth === 'deep' && !approved) {
         await assertDeepLeft(userId);
         const { companies: named } = scope;
@@ -259,16 +264,16 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       let outcome: CopilotOutcome;
       if (plain) outcome = plain;
       else if (blocked) {
-        send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });
+        send({ type: 'progress', stage: 'reading', label: documents.length ? 'Looking through what you asked about' : 'Collecting reported figures and filing passages' });
         const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
         outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
-        outcome = await drawWithoutAi(named, outcome, board, request.question);
+        if (!documents.length) outcome = await drawWithoutAi(named, outcome, board, request.question);
       } else {
         await billingService.debitForRun({ userId, runId, depth: request.depth });
         outcome = await runCopilot(copilot, deps);
         // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question);
+        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question);
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };
@@ -281,7 +286,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       const charged = !blocked && outcome.chargeable;
-      const message = { ...toMessage(withAsked(outcome, scope), charged, board.change), ...lacking(scope) };
+      const message = { ...toMessage(withAsked(outcome, scope), charged, board.change), ...(documents.length ? {} : lacking(scope)) };
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),

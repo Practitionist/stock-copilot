@@ -52,7 +52,13 @@ export function redactSource<T>(value: T, source: DeletedSource): T {
     if (typeof v.headline === 'string' && restsOn(v.headlineCitationIds)) v = { ...v, headline: SOURCE_DELETED };
     if (v.filingId === source.filingId) {
       // A citation keeps its shape so the answer still opens. An audit entry keeps only its place in the list.
-      if (v.type === 'passage') return { ...v, filingId: 'deleted', filingTitle: 'Deleted document', page: null, section: null, quote: SOURCE_DELETED };
+      if (v.type === 'passage') {
+        const kept = { ...v };
+        // The words around the quote, and the other marked parts, are the document's too. So is the link it came from.
+        delete kept.context;
+        delete kept.marks;
+        return { ...kept, filingId: 'deleted', filingTitle: 'Deleted document', page: null, section: null, quote: SOURCE_DELETED, ...(isRecord(v.provenance) ? { provenance: { ...v.provenance, sourceUrl: null } } : {}) };
+      }
       return { ...('id' in v ? { id: v.id } : {}), deleted: true };
     }
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));

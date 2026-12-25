@@ -34,7 +34,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /notifications': 'session', 'PATCH /notifications': 'session', 'PATCH /notifications/[id]': 'session',
   // Anyone signed in sees the live lenses; ?scope=admin is refused for others and is covered in lenses.test.ts.
   'GET /lenses': 'session', 'POST /lenses': 'business', 'POST /lenses/samples': 'business', 'GET /lenses/[id]': 'business', 'POST /lenses/[id]/deactivate': 'business', 'POST /lenses/[id]/versions': 'business', 'POST /lenses/[id]/versions/[versionId]/test': 'business', 'POST /lenses/[id]/versions/[versionId]/activate': 'business',
-  'GET /documents': 'session', 'POST /documents': 'session', 'DELETE /documents/[id]': 'session', 'GET /documents/[id]/file': 'session', 'GET /documents/[id]/figures': 'session', 'POST /documents/[id]/figures': 'session', 'PUT /documents/[id]/figures': 'session', 'DELETE /documents/[id]/figures': 'session', 'POST /documents/[id]/figures/confirm': 'session', 'POST /documents/upload-token': 'session', 'POST /documents/complete': 'session',
+  'GET /documents': 'session', 'POST /documents': 'session', 'DELETE /documents/[id]': 'session', 'GET /documents/[id]': 'session', 'PATCH /documents/[id]': 'session', 'POST /documents/link': 'session', 'GET /documents/[id]/file': 'session', 'GET /documents/[id]/figures': 'session', 'POST /documents/[id]/figures': 'session', 'PUT /documents/[id]/figures': 'session', 'DELETE /documents/[id]/figures': 'session', 'POST /documents/[id]/figures/confirm': 'session', 'POST /documents/upload-token': 'session', 'POST /documents/complete': 'session',
 };
 
 const who = ['anon', 'investor', 'business_admin', 'staff_engineer'] as const;

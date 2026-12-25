@@ -58,8 +58,8 @@ export function markSections(blocks: Block[]): Block[] {
   return out;
 }
 
-function splitLong(text: string): string[] {
-  const max = TARGET_TOKENS * 4;
+function splitLong(text: string, target: number): string[] {
+  const max = target * 4;
   if (text.length <= max) return [text];
   const pieces: string[] = [];
   let current = '';
@@ -74,7 +74,7 @@ function splitLong(text: string): string[] {
   return pieces;
 }
 
-export function chunkBlocks(blocks: Block[]): Chunk[] {
+export function chunkBlocks(blocks: Block[], target = TARGET_TOKENS): Chunk[] {
   const chunks: Chunk[] = [];
   let held: Block[] = [];
   let fresh = 0; // blocks added since the last passage was written (the rest are overlap)
@@ -99,7 +99,7 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
 
   for (const original of blocks) {
     // A table row is never split, even when it is longer than the target.
-    const parts = original.kind === 'row' ? [original] : splitLong(original.text).map((text) => ({ ...original, text }));
+    const parts = original.kind === 'row' ? [original] : splitLong(original.text, target).map((text) => ({ ...original, text }));
     for (const block of parts) {
       if (block.kind === 'row') {
         if (header.table !== block.table) header = { table: block.table, rows: [] };
@@ -107,7 +107,7 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
       }
       const first = held[0];
       if (first && (first.section !== block.section || first.page !== block.page)) { write(); held = []; }
-      else if (fresh > 0 && size() + estimateTokens(block.text) > TARGET_TOKENS) { const repeat = overlap(block); write(); held = [...repeat]; }
+      else if (fresh > 0 && size() + estimateTokens(block.text) > target) { const repeat = overlap(block); write(); held = [...repeat]; }
       held.push(block);
       fresh += 1;
     }

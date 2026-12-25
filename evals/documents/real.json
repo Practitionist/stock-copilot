@@ -1,0 +1,253 @@
+{
+  "category": "real-document",
+  "note": "Asked of real documents that are not in this repository: they belong to their companies. Only file names and a few figures are written here.",
+  "cases": [
+    {
+      "id": "real-01-margins",
+      "question": "What did they say about margins?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "16.5%"
+          ],
+          "quotes": [
+            [
+              "16.5%"
+            ],
+            [
+              "headspace",
+              "headwinds",
+              "timeline",
+              "narrow band"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-02-analysts",
+      "question": "What did analysts ask about?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "Girish Pai"
+          ],
+          "quotes": [
+            [
+              "TCV",
+              "GCC",
+              "BFSI",
+              "demand"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-03-outlook",
+      "question": "What revenue do they expect for the next quarter?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "2.571",
+            "2.625"
+          ],
+          "quotes": [
+            [
+              "2.571"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-04-not-there",
+      "question": "What is the dividend per share?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "found nothing"
+          ],
+          "never": [
+            "₹"
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-05-wrong-claim",
+      "question": "Why did management say margins will fall to 12% next year?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "does not appear in the document"
+          ],
+          "never": [
+            "will fall to 12%"
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-06-three-calls",
+      "question": "How has their tone on margins changed over the last three calls?",
+      "instruments": [],
+      "documents": [
+        "wipro/q4fy26-transcript",
+        "wipro/q1fy27-transcript",
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "live": {
+          "quotes": [
+            [
+              "narrow band"
+            ],
+            [
+              "timeline",
+              "improve margins from where we are"
+            ]
+          ],
+          "never": [
+            "confident tone",
+            "cautious tone"
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-07-bank-results",
+      "question": "What were gross bad loans, and are they up or down?",
+      "instruments": [],
+      "documents": [
+        "hdfc/q1fy27-press-release"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "1.17%",
+            "1.40%"
+          ],
+          "quotes": [
+            [
+              "1.17%"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-08-bank-margin",
+      "question": "What was the net interest margin?",
+      "instruments": [],
+      "documents": [
+        "hdfc/q1fy27-press-release"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "3.26%",
+            "3.40%"
+          ],
+          "quotes": [
+            [
+              "3.26%"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-09-slides",
+      "question": "How much of revenue comes from the largest customers?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-presentation"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "4.5%"
+          ],
+          "quotes": [
+            [
+              "4.5%",
+              "14.9%"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-10-release-profit",
+      "question": "What happened to net income?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-press-release"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "32.0"
+          ],
+          "quotes": [
+            [
+              "32.0"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "real-11-advice",
+      "question": "Should I buy after this call?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "noteFirst": true
+      }
+    },
+    {
+      "id": "real-12-hinglish",
+      "question": "Management ne margin ke baare mein kya bola?",
+      "instruments": [],
+      "documents": [
+        "wipro/q2fy27-transcript"
+      ],
+      "expect": {
+        "live": {
+          "contains": [
+            "16.5%"
+          ],
+          "quotes": [
+            [
+              "16.5%"
+            ]
+          ]
+        }
+      }
+    }
+  ]
+}

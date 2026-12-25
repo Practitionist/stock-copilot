@@ -15,6 +15,7 @@ export const GET = route<never, 'session', { id: string }>({ access: 'session', 
   // As a stream: a function may not answer with more than 4.5 MB in one piece.
   return new Response(new Blob([Buffer.from(bytes)]).stream(), { headers: {
     ...PRIVATE, 'content-type': 'application/pdf', 'content-length': String(bytes.byteLength),
-    'content-disposition': `attachment; filename="document.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    // Shown in the browser's own PDF viewer when the person opens a page, else saved.
+    'content-disposition': `${new URL(req.url).searchParams.get('show') === '1' ? 'inline' : 'attachment'}; filename="document.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`,
   } });
 });

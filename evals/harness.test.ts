@@ -51,7 +51,7 @@ describe('live mode', () => {
   });
   it('is the only mode that reads the meaning, and names real figures', async () => {
     const own = cases.filter((c) => c.expect.live);
-    assert.equal(own.length, 21);
+    assert.equal(own.length, 35);
     for (const c of own) assert.deepEqual((await runCase(c)).failures, [], c.id);
   });
 });

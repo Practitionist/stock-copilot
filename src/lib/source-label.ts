@@ -1,7 +1,7 @@
 /** Machine names of our sources and what people see instead. Add a source here and every screen follows. */
 const NAMES: readonly (readonly [RegExp, string])[] = [
   [/^sec-edgar(?::companyfacts)?/, 'SEC filings (EDGAR)'],
-  [/^upload\b/, 'Your upload'],
+  [/^upload\b/, 'Your document'],
   [/^your-report(?::[\w,-]+)?/, 'From your report'],
   [/^india-vendor\b/, 'Licensed Indian market data'],
   [/^computed(?::[\w-]+)?/, 'Calculated from the figures we hold'],

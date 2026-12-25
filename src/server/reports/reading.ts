@@ -5,6 +5,7 @@ import { openByRange, type RangeSource } from '@/lib/pdf-ranges';
 import { Prisma } from '@/generated/prisma/client';
 import { MAX_UPLOAD_BYTES } from '@/lib/upload-limit';
 import { db, type Tx } from '@/server/db';
+import { keepFile } from '@/server/filings/documents';
 import { MAX_PDF_PAGES } from '@/server/filings/pdf';
 import { documentStorage } from '@/server/filings/storage';
 import { AppError } from '@/server/lib/errors';
@@ -70,7 +71,7 @@ const finish = (filingId: string, attempts: number, data: Prisma.ReportReadUpdat
  */
 export async function startReading(userId: string, filingId: string, instrumentId?: string): Promise<void> {
   const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId, source: 'upload' }, include: { instrument: true } });
-  if (!filing?.storageKey) throw new AppError('NOT_FOUND', 'We could not find that document.');
+  if (!filing || (!filing.storageKey && !filing.sourceUrl)) throw new AppError('NOT_FOUND', 'We could not find that document.');
   let company = filing.instrument;
   if (!company) {
     if (!instrumentId) throw say('Choose the company this report belongs to first.');
@@ -92,7 +93,8 @@ export async function startReading(userId: string, filingId: string, instrumentI
     const pages = [...Map.groupBy(chunks, (c) => c.page!)].map(([page, list]) => ({ page, text: list.map((c) => c.text).join('\n') }));
     const wanted = pagesToRead(pages);
     if (!wanted.length) throw say(NOT_FOUND_TEXT);
-    const key = filing.storageKey, gone = () => say('The file is no longer in our storage. Please upload it again.');
+    // The page is shown beside each figure, so from here on the file of a linked document is kept.
+    const key = filing.storageKey ?? await keepFile(userId, filing), gone = () => say('The file is no longer in our storage. Please upload it again.');
     const part = async (from: number, to: number) => { const bytes = await documentStorage().getPart(key, from, to); if (!bytes) throw gone(); return bytes; };
     let file: Uint8Array | RangeSource | null = filing.byteSize ? { size: filing.byteSize, read: part } : null;
     file ??= await documentStorage().get(key, MAX_UPLOAD_BYTES);

@@ -28,7 +28,7 @@ export const CODE_GAPS = {
 const CODE = new Set<string>(Object.values(CODE_GAPS));
 export const isCodeGap = (gap: string) => CODE.has(gap);
 
-const MISSING = /^(?:there\s+(?:is|are)\s+)?(?:(?:no|not\s+enough)\s+([^.;:]{3,80}?)(?:\s+(?:is|are|was|were)\s+(?:available|given|found|reported|disclosed)(?:\s+in\s+the\s+(?:sources|filings|evidence))?|\s+in\s+the\s+(?:sources|filings|evidence))?|([^.;:]{3,80}?)\s+(?:is|are|was|were)\s+(?:not|unavailable|missing)(?:\s+(?:available|given|found|reported|disclosed|covered|mentioned|split\s+out|included))?(?:\s+(?:in|by|from)\s+the\s+(?:sources|filings|evidence|company|reports?))?(?:\s+we\s+have)?)\.?$/i;
+const MISSING = /^(?:there\s+(?:is|are)\s+)?(?:(?:no|not\s+enough)\s+([^.;:]{3,80}?)(?:\s+(?:is|are|was|were)\s+(?:available|given|found|reported|disclosed)(?:\s+in\s+the\s+(?:sources|filings|evidence|documents?|call|transcript|release|presentation))?|\s+in\s+the\s+(?:sources|filings|evidence|documents?|call|transcript|release|presentation))?|([^.;:]{3,80}?)\s+(?:is|are|was|were)\s+(?:not|unavailable|missing)(?:\s+(?:available|given|found|reported|disclosed|covered|mentioned|split\s+out|included))?(?:\s+(?:in|by|from)\s+the\s+(?:sources|filings|evidence|company|reports?|documents?|call|transcript|release|presentation))?(?:\s+we\s+have)?)\.?$/i;
 /** Reads "<thing> is not in the sources" and returns the thing. Null when the sentence says anything more. */
 export function gapSubject(gap: string): string | null {
   const m = MISSING.exec(gap.trim());

@@ -202,9 +202,11 @@ model Filing {
   title        String
   periodEnd    DateTime?         @map("period_end") @db.Date
   filedAt      DateTime?         @map("filed_at") @db.Timestamptz(6)
-  sourceUrl    String?           @map("source_url")
+  sourceUrl    String?           @map("source_url") // for an upload: the link it was read from
   externalId   String?           @map("external_id") // SEC accession number
-  storageKey   String?           @map("storage_key")
+  storageKey   String?           @map("storage_key") // null for a document read from a link: its text is kept, not the file
+  companyName  String?           @map("company_name") // as the document or its owner gives it, also when it is not in our list
+  opening      Json? // Opening in src/contracts/document.ts: a few exact sentences with pages, and questions
   contentHash  String?           @map("content_hash")
   byteSize     Int?              @map("byte_size")
   source       String
