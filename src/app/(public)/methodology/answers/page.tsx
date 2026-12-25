@@ -57,6 +57,7 @@ export default function HowWeCheckPage() {
         { title: 'Leave out', text: 'What still does not match is removed, and the answer says so.' },
       ]} />
       <p className="mt-5 max-w-prose text-ink-soft">If nothing is left, you get the figures and passages without the AI’s words, and it does not use your allowance.</p>
+      <p className="mt-3 max-w-prose text-ink-soft">This is what happens to the copilot’s answers. The short AI comments on what changed between two filings go through the code checks only. There is no correction and no second AI. A comment that fails is not shown.</p>
 
       <h2 className={H2}>What code checks</h2>
       <List items={CHECKED} />
