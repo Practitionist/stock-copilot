@@ -7,6 +7,7 @@ import { EvidenceLedger } from '@/server/ai/evidence/ledger';
 import { boardCompanies, measuresWithFigures } from '@/server/boards/companies';
 import { resolveBoard } from '@/server/boards/resolve';
 import { marketService } from '@/server/market';
+import { plainMarket } from '@/server/market/kept';
 
 /** Nobody is signed in, so only what everyone may see is read. */
 const STRANGER = null;
@@ -37,6 +38,6 @@ export async function answerOnBoard(question: string, on: OpenBoard | null = nul
   if (!reply) await layOut({ question, companies: await companiesInQuestion(question, marketService), citations: [], evidence: new EvidenceLedger().toAudit() }, desk);
   const open = await port.load();
   if (!desk.change || !open?.board.blocks.length) return null;
-  const board = await resolveBoard({ ...open, conversationId: 'example', canUndo: false, canRedo: false, updatedAt: new Date() }, STRANGER);
+  const board = await resolveBoard({ ...open, conversationId: 'example', canUndo: false, canRedo: false, updatedAt: new Date() }, STRANGER, plainMarket);
   return { answer: { question, changes: desk.change.changes.filter((c) => !c.startsWith('Named the board')), notes: reply?.answer.gaps ?? [], board }, open };
 }

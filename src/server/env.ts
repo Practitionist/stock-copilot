@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { appDatabaseUrl } from '@/lib/database-url';
 import { siteUrl } from '@/lib/site-url';
+import { missingStorage } from '@/lib/storage-settings';
 
 /** Every environment read goes through here. A blank variable counts as unset. No secret has a fallback. */
 const blank = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
@@ -9,7 +10,7 @@ const flag = z.preprocess(blank, z.enum(['true', 'false']).default('false')).tra
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  /** Or one of the names Vercel's Supabase integration sets. See src/lib/database-url.ts. */
+  /** Or one of the names Vercel's Neon or Supabase integration sets. See src/lib/database-url.ts. */
   DATABASE_URL: z.preprocess(blank, z.string().min(1)),
   BETTER_AUTH_SECRET: z.preprocess(blank, z.string().min(32)),
   NEXT_PUBLIC_APP_URL: z.preprocess(blank, z.url().default('http://localhost:3000')),
@@ -24,8 +25,9 @@ const schema = z.object({
   AI_DAILY_BUDGET_USD: z.preprocess(blank, z.coerce.number().positive().default(10)),
   AI_USER_DAILY_BUDGET_USD: z.preprocess(blank, z.coerce.number().positive().default(1)),
   RAZORPAY_KEY_ID: optional, RAZORPAY_SECRET: optional, RAZORPAY_WEBHOOK_SECRET: optional,
-  /** Uploaded files. Both, or they are kept on this machine (never in production). The secret key opens everything: server only. */
-  SUPABASE_URL: z.preprocess(blank, z.url().optional()), SUPABASE_SECRET_KEY: optional,
+  /** Uploaded files, in any store that speaks S3. All five, or none: then they are kept on this machine (never in production). The secret key opens every file: server only. */
+  STORAGE_ENDPOINT: z.preprocess(blank, z.url().refine((v) => /^https:|^http:\/\/(?:localhost|127\.0\.0\.1)[:/]/.test(v), 'must start with https://').optional()),
+  STORAGE_REGION: optional, STORAGE_BUCKET: optional, STORAGE_ACCESS_KEY_ID: optional, STORAGE_SECRET_ACCESS_KEY: optional,
   CRON_SECRET: optional,
   LANGFUSE_PUBLIC_KEY: optional, LANGFUSE_SECRET_KEY: optional, LANGFUSE_BASE_URL: optional, SENTRY_DSN: optional,
   INDIA_VENDOR_BASE_URL: optional, INDIA_VENDOR_API_KEY: optional, INDIA_VENDOR_LICENCE_REF: optional,
@@ -33,6 +35,8 @@ const schema = z.object({
   SEBI_RA_REGISTRATION: optional,
   /** A private company list: a file path or an https address. See src/server/market/company-list.ts. */
   INSTRUMENT_LIST_SOURCE: optional, SEC_USER_AGENT: z.preprocess(blank, z.string().default('equity-research-client/1.0')),
+}).superRefine((vars, context) => {
+  for (const name of missingStorage(vars)) context.addIssue({ code: 'custom', path: [name], message: 'missing: file storage needs all five STORAGE_ settings, or none' });
 });
 export type Env = z.infer<typeof schema>;
 let cached: Env | undefined;

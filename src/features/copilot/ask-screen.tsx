@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import type { AllowanceView, CompanyView, InstrumentRef, ResolvedBoard } from '@/contracts';
+import type { AllowanceView, InstrumentRef, ResolvedBoard } from '@/contracts';
 import { blockAnchor } from '@/features/boards/block-frame';
 import { BoardPane } from '@/features/boards/board-pane';
 import { blockOfChange } from '@/features/boards/changes';
@@ -18,7 +18,6 @@ import type { Guide } from './guide-picker';
 import { errorText, request } from './http';
 import { FollowUps } from './message';
 import type { Split } from './split';
-import { suggestQuestions } from './suggestions';
 import { Thread } from './thread';
 import { useAsk } from './use-ask';
 import { useKeyboardInset } from './use-keyboard-inset';
@@ -233,7 +232,7 @@ function Suggestions({ company, own, uploads, uploaded, initial, onPick }: { com
   useEffect(() => {
     if (initial || own) return;
     const abort = new AbortController();
-    request<CompanyView>(`/api/companies/${encodeURIComponent(id)}`, { signal: abort.signal }).then((view) => setLoaded({ id, items: suggestQuestions(view) })).catch(() => { if (!abort.signal.aborted) setLoaded({ id, items: [] }); });
+    request<{ questions: string[] }>(`/api/companies/${encodeURIComponent(id)}/questions`, { signal: abort.signal }).then(({ questions }) => setLoaded({ id, items: questions })).catch(() => { if (!abort.signal.aborted) setLoaded({ id, items: [] }); });
     return () => abort.abort();
   }, [id, initial, own]);
   if (own) return <FollowUps title="From the figures you confirmed" headingLevel={2} items={[...OWN_QUESTIONS, ...UPLOAD_QUESTIONS]} onPick={onPick} />;

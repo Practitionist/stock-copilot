@@ -6,6 +6,7 @@ import { NotAvailable } from '@/components/data/not-available';
 import { EmptyState } from '@/components/data/notes';
 import { Money, Percent } from '@/components/data/numbers';
 import { PageHeader } from '@/components/shell/page-header';
+import { TooManyViews } from '@/components/shell/too-many-views';
 import { SkeletonText } from '@/components/ui/skeleton';
 import { textLink } from '@/components/ui/styles';
 import { METRIC_BY_KEY } from '@/contracts';
@@ -19,6 +20,7 @@ import { COMPARED } from '@/features/watchlists/compared';
 import { applies, latestFacts, type CompanyFacts } from '@/features/watchlists/facts';
 import { formatMetric, formatDate } from '@/lib/format';
 import { requireUser } from '@/server/auth/session';
+import { tooManyViews } from '@/server/lib/rate-limit';
 import { listWatchlists, type WatchlistView } from '@/server/portfolio/watchlists';
 
 export const metadata: Metadata = { title: 'Watchlists' };
@@ -70,6 +72,8 @@ function Company({ listId, listName, item, facts, trend }: { listId: string; lis
 
 export default async function WatchlistsPage() {
   const user = await requireUser();
+  const wait = await tooManyViews(user.id);
+  if (wait) return <TooManyViews title="Watchlists" wait={wait} />;
   return (
     <>
       <PageHeader title="Watchlists" description="Companies you are keeping an eye on, with the same latest reported figures for each." />

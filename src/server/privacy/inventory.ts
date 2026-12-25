@@ -89,6 +89,18 @@ export async function countTables(d: Db, s: Subject): Promise<Map<UserTable, num
   return new Map((await d.$queryRaw<{ name: UserTable; n: number }[]>`${Prisma.join(parts, ' UNION ALL ')}`).map((r) => [r.name, r.n]));
 }
 
+/** The columns that hold most of what is written about a person, by the names COUNT_FROM gives the tables. */
+const LONG: Partial<Record<UserTable, string>> = {
+  Message: 'x.content::text', AiRun: 'input::text, output::text, evidence::text, validation::text', AiRunStep: 'x.input::text, x.output::text', BoardVersion: 'x.state::text, x.operations::text', BoardShare: 'x.state::text',
+  DocumentChunk: 'x.text', StatementPeriod: 'x.items::text', ReportRead: 'x.read::text, x.edits::text', ReportStatement: 'x.items::text, x.places::text', GuidanceItem: 'x.quote',
+};
+const ROW_BYTES = 400;
+/** About how large the download is, worked out in the database so that nothing has to be sent to know it. */
+export async function exportBytes(d: Db, s: Subject): Promise<number> {
+  const parts = (Object.keys(COUNT_FROM) as UserTable[]).map((name) => Prisma.sql`SELECT count(*) * ${ROW_BYTES} + coalesce(sum(octet_length(concat(${Prisma.raw(LONG[name] ?? "''")}))), 0) AS n FROM ${COUNT_FROM[name](s)}`);
+  return (await d.$queryRaw<{ n: number }[]>`SELECT sum(n)::float8 AS n FROM (${Prisma.join(parts, ' UNION ALL ')}) t`)[0].n;
+}
+
 /** Tables of shared content that staff write. That is company work, not the person's own data. */
 export const STAFF_AUTHORED: Partial<Record<Prisma.ModelName, string>> = {
   LensVersion: 'Internal id of the staff member who wrote a shared guide.',

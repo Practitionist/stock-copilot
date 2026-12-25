@@ -11,7 +11,8 @@ import type { MessageContent, ReportFiguresView, ResolvedBoard, ShareView } from
 import * as boards from '@/app/api/boards/route';
 import * as boardRoute from '@/app/api/boards/[id]/route';
 import * as operations from '@/app/api/boards/[id]/operations/route';
-import * as companyRoute from '@/app/api/companies/[id]/route';
+import * as measuresRoute from '@/app/api/companies/[id]/measures/route';
+import * as questionsRoute from '@/app/api/companies/[id]/questions/route';
 import * as documentsRoute from '@/app/api/documents/route';
 import * as documentRoute from '@/app/api/documents/[id]/route';
 import * as figuresRoute from '@/app/api/documents/[id]/figures/route';
@@ -30,6 +31,7 @@ import { db } from '@/server/db';
 import { getCustomer } from '@/server/admin/customers';
 import { listUploads } from '@/server/filings';
 import { marketService } from '@/server/market';
+import { companyFacts, keptMarket } from '@/server/market/kept';
 import { getHistory, getLatestAnnual, recomputeMetrics } from '@/server/market/metrics';
 import { suggestLabels } from '@/server/reports/label-help';
 import { ownFigures } from '@/server/reports/private-figures';
@@ -231,7 +233,9 @@ describe('nobody else can get at them', () => {
       ['screen', await marketService.runScreen({ country: 'IN', sectors: [], filters: [{ metricKey: 'revenue', operator: 'GTE', value: 1 }], sort: { metricKey: 'revenue', direction: 'desc' }, page: 1, pageSize: 50 })], ['screen without filters', await marketService.runScreen({ country: 'IN', sectors: [], filters: [], page: 1, pageSize: 100 })],
       ['history', await getHistory([company], ['revenue', 'net_income'])], ['latest', [...(await getLatestAnnual([instrument], ['revenue'])).values()]], ['search', await marketService.searchInstruments(instrument.symbol)],
       ['board companies', [...(await boardCompanies([company], null)).values()]], ['measures', [...(await measuresWithFigures([company], null)).values()].map((s) => [...s])], ['for nobody', [...(await ownFigures(null, [company])).values()]],
-      ['company api', (await call(companyRoute.GET, other.browser.request('/x'), { id: company })).body], ['company api for the owner', (await call(companyRoute.GET, owner.browser.request('/x'), { id: company })).body], ['search api', (await call(searchRoute.GET, other.browser.request(`/x?q=${instrument.symbol}`))).body],
+      ['kept company', await companyFacts(company)], ['kept history', await keptMarket.getHistory([company], ['revenue', 'net_income'])],
+      ...(await Promise.all([other, owner].flatMap((p) => [measuresRoute.GET, questionsRoute.GET].map(async (GET): Promise<[string, unknown]> => ['company answers', (await call(GET, p.browser.request('/x'), { id: company })).body])))),
+      ['search api', (await call(searchRoute.GET, other.browser.request(`/x?q=${instrument.symbol}`))).body],
       ['uploads', await listUploads(other.id)], ['other person’s download', (await call(exportRoute.GET, other.browser.request('/x/export'))).body],
     ];
     for (const [what, value] of shared) safe(what, value);

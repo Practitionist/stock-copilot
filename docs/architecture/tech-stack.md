@@ -5,15 +5,15 @@ What we chose, why, what we rejected, and what would change our mind. Versions a
 | Concern | Choice | Why | Rejected | Look again when |
 | --- | --- | --- | --- | --- |
 | App framework | Next.js 16, React 19, strict TypeScript | One language for screens and server. Public pages render on the server, which helps search | Separate API and front end: two deploys | A second client, such as a mobile app, needs its own API |
-| Hosting | Vercel | Best support for this Next.js version, streaming, and built-in durable jobs | Hosts with short scheduled functions: weaker support for long AI runs. Own servers: more to run | Indian data residency is required |
-| Database | Supabase Postgres, in Mumbai | One store for facts, text, vectors, ledger and limits, held in India. We use its database and files, not its sign-in or web API | Neon: no Mumbai region. A separate vector database, Redis, MongoDB: more systems to keep in step | Vector search misses its target with millions of passages |
+| Hosting | Vercel | Best support for this Next.js version, streaming, and built-in durable jobs | Hosts with short scheduled functions: weaker support for long AI runs. Own servers: more to run | A rule or a customer needs hosting in India |
+| Database | Neon Postgres, in Singapore, until real customers join. Then Supabase, in Mumbai ([ADR-0009](../adr/ADR-0009-neon-now-supabase-before-customers.md)) | One store for facts, text, vectors, ledger and limits. Plain Postgres, so it can move | A separate vector database, Redis, MongoDB: more systems to keep in step | Vector search misses its target with millions of passages |
 | Data access | Prisma 7 | Typed queries, one migration history | Drizzle: fine, but no reason to switch. Raw SQL everywhere: loses types | Better Auth or Next.js stops supporting it |
 | Search | Postgres full text plus pgvector, joined by rank fusion | Exact words and meaning both matter in filings | Vector only: misses exact terms. Elastic: another service | Retrieval tests fall under target |
 | AI library | AI SDK 7 | Typed tools, structured output, easy model swaps | LangGraph and others. See [why-not.md](../ai/why-not.md) | A measured trial shows a clear gain |
 | Model access | Vercel AI Gateway | One key, fallback, model ids in config | Direct vendor SDKs: more code per vendor | Data terms or price become a problem |
 | Models | Haiku for quick, Sonnet for deep, Gemini Flash as fallback | Low cost for short answers, stronger reading for memos | One big model for everything: too costly | Each time evals run on new models |
 | Long jobs | Vercel Workflow and Schedules | Steps survive restarts, and we run no queue | A queue vendor, Temporal: more to operate | A job needs features it lacks |
-| Files | Supabase Storage, in Mumbai | Private, next to the database, same account | Vercel Blob: a second place for people's data. S3: another account | We leave Supabase |
+| Files | Neon Object Storage, through S3 | Private, next to the database, same account. Any S3 store works | The AWS SDK: megabytes for five kinds of request. Vercel Blob: its own API | With the database |
 | Sign-in | Better Auth | Sessions in our own database, two-factor, no per-user fee | Clerk, Auth0: cost and data outside our database | We need enterprise sign-on |
 | Payments | Razorpay | UPI, cards and subscriptions in India | Stripe: limited for new Indian businesses (unverified). Cashfree: a fair second choice | We sell outside India |
 | UI | Tailwind 4, Base UI primitives, our own components | Accessible behaviour, our own look | A full component kit: looks generic and is hard to change | The component set grows beyond what we can maintain |

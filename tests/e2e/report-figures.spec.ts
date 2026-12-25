@@ -8,7 +8,7 @@ import { withServer } from './server.support';
  * starts the same build once more in development mode, which keeps them on this machine.
  */
 const test = base.extend<object, { site: string }>({
-  site: [async ({}, provide) => withServer({ NODE_ENV: 'development', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '' }, provide), { scope: 'worker', timeout: 60_000 }],
+  site: [async ({}, provide) => withServer({ NODE_ENV: 'development', STORAGE_ENDPOINT: '', STORAGE_REGION: '', STORAGE_BUCKET: '', STORAGE_ACCESS_KEY_ID: '', STORAGE_SECRET_ACCESS_KEY: '' }, provide), { scope: 'worker', timeout: 60_000 }],
   baseURL: async ({ site }, provide) => provide(site),
 });
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
@@ -102,7 +102,11 @@ test('upload a report, compare it with the page, correct it, confirm it, and see
   expect(await other.content()).not.toMatch(/Annual report 2025|3,25,535/);
   for (const path of ['figures', 'file']) expect((await other.request.get(`/api/documents/${documentId}/${path}`)).status()).toBe(404);
   expect((await other.request.get(`/api/boards/${id}`)).status()).toBe(404);
-  expect(await (await other.request.get(`/api/companies/${encodeURIComponent(COMPANY)}`)).text()).not.toMatch(/325535/);
+  for (const what of ['measures', 'questions']) {
+    const answer = await other.request.get(`/api/companies/${encodeURIComponent(COMPANY)}/${what}`);
+    expect(answer.status()).toBe(200);
+    expect(await answer.text()).not.toMatch(/325535/);
+  }
   await stranger.close();
 
   // Deleting the document empties the board and leaves it standing.

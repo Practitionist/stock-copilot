@@ -14,7 +14,10 @@ describe('the check before publishing', () => {
       [join('write to someone', '@gmail.com'), 'an email address'], [join('https://x.', 'netlify', '.app'), 'a private web address'], [join('see https://www.', 'notion', '.so/abc'), 'a private web address'],
       [join('http://192', '.168.1.4/'), 'a private network address'], [join('"/', 'home/someone/app"'), 'a folder on someone’s computer'],
       [join('sb', '_secret_', 'a'.repeat(31)), 'an API key'],
-      [join('https://', 'a'.repeat(20), '.supabase', '.co'), 'a private web address'],
+      [join('https://', 'a'.repeat(20), '.supabase', '.co'), 'a private web address'], [join('https://', 'a'.repeat(20), '.storage.supabase', '.co/storage/v1/s3'), 'a private web address'],
+      ...['npg', 'napi', 'nsk_live', 'nak_live', 'nt_live'].map((kind): [string, string] => [join(kind, '_', 'a1'.repeat(16)), 'an API key']),
+      [join('https://br-cool-name-', 'a1b2c3d4.storage.c-2.ap-southeast-1.aws.neon', '.tech'), 'a private web address'], [join('branch br-cool-name-', 'a1b2c3d4 of ours'), 'a private web address'], [join('ep-cool-name-', 'a1b2c3d4-pooler'), 'a private web address'],
+      [join('https://', 'a1'.repeat(16), '.r2.cloudflarestorage', '.com'), 'a private web address'],
     ];
     for (const [text, problem] of cases) assert.ok(what(`first line\n${text}`).includes(problem), problem);
     assert.deepEqual(problemsIn('a.md', `ok\n${cases[6][0]}`, []), [[2, 'an email address']]);

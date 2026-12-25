@@ -14,17 +14,18 @@ const isSharedPooler = ({ hostname }: URL) => hostname.endsWith('.pooler.supabas
 /** The project and database: "db.<project>.supabase.co" on its own server, "<role>.<project>" as the user of the shared pooler. */
 const target = (url: URL) => `${/^db\.([^.]+)\.supabase\.co$/.exec(url.hostname)?.[1] ?? decodeURIComponent(url.username).split('.')[1]}${url.pathname}`;
 
-/** For the app. DATABASE_URL wins; the others are the shared addresses that Vercel's Supabase integration sets. */
+/** For the app. DATABASE_URL wins, and is what Vercel's Neon integration sets; the others are the shared addresses its Supabase integration sets. */
 export const appDatabaseUrl = (vars: Vars) => first(vars, ['DATABASE_URL', 'POSTGRES_PRISMA_URL', 'POSTGRES_URL']);
 
 /**
- * For changing tables, which needs one connection from start to end. Supabase's shared pooler gives that on port 5432,
- * not 6543. Its direct address answers only over IPv6 on the free plan, and Vercel has none, so the pooler replaces it.
+ * For changing tables, which needs one connection from start to end. Neon's pooler never gives that; its direct address is
+ * the same without "-pooler". Supabase's shared pooler gives it on port 5432, not 6543. Its direct address answers only over IPv6 on the free plan, and Vercel has none, so the pooler replaces it.
  */
 export function migrationDatabaseUrl(vars: Vars): string | undefined {
   const address = first(vars, ['DATABASE_URL_UNPOOLED', 'DIRECT_URL', 'DATABASE_URL', 'POSTGRES_URL_NON_POOLING']);
   if (!address) return undefined;
   const chosen = parse(address);
+  if (/-pooler\.(?:.+\.)?neon\.tech$/.test(chosen.hostname)) { chosen.hostname = chosen.hostname.replace('-pooler.', '.'); return chosen.toString(); }
   if (!isSupabase(chosen)) return address;
   // Only the same database will do: another project's address may be set as well.
   const others = [vars.POSTGRES_URL_NON_POOLING, vars.POSTGRES_PRISMA_URL, vars.POSTGRES_URL].flatMap((a) => (a && URL.canParse(a.trim()) ? [new URL(a.trim())] : []));

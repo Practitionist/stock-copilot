@@ -29,7 +29,7 @@ export async function getSystemHealth(now = new Date()): Promise<SystemHealth> {
       { id: 'ai', label: 'AI models', status: ai === 'on' ? 'ok' : ai === 'off' ? 'attention' : 'not_configured', detail: ai === 'on' ? `Quick: ${e.AI_MODEL_QUICK}. Deep: ${e.AI_MODEL_DEEP}. Key present; not tested here.` : ai === 'off' ? 'Switched off by AI_ENABLED' : 'Not configured' },
       { id: 'payments', label: 'Payments', status: razorpay === 'off' ? 'not_configured' : razorpay === 'refused' || !e.RAZORPAY_WEBHOOK_SECRET ? 'attention' : 'ok', detail: razorpay === 'off' ? 'Not configured' : razorpay === 'refused' ? 'A live key is set but is refused until registration is on file' : !e.RAZORPAY_WEBHOOK_SECRET ? 'Webhook secret is missing, so no purchase can be completed' : razorpay === 'test' ? 'Test mode' : 'Live mode' },
       { id: 'registration', label: 'SEBI registration', status: policy().registered ? 'ok' : 'not_configured', detail: policy().registered ? 'On file' : 'Not configured. Selling is blocked in production.' },
-      configured('email', 'Email', emailEnabled()), configured('files', 'File storage', uploadMode().mode === 'storage'),
+      configured('email', 'Email', emailEnabled()), configured('files', 'File storage', uploadMode().mode === 'storage', 'Settings present; not tested here.'),
       configured('india-data', 'India data vendor', Boolean(e.INDIA_VENDOR_BASE_URL && e.INDIA_VENDOR_API_KEY && e.INDIA_VENDOR_LICENCE_REF)),
       configured('sentry', 'Error tracking (Sentry)', Boolean(e.SENTRY_DSN)), configured('langfuse', 'AI tracing (Langfuse)', Boolean(e.LANGFUSE_PUBLIC_KEY && e.LANGFUSE_SECRET_KEY)),
     ],

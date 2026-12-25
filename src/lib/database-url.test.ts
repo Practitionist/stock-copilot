@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, Socket, type AddressInfo } from 'node:net';
@@ -13,11 +13,17 @@ import { SUPABASE_CA } from './supabase-ca.ts';
 
 const HOST = 'aws-1-ap-south-1.pooler.supabase.com';
 // Made up in the shape Vercel's integration sets. Not one line, so it does not look like a real address with a password.
-const login = 'postgres.projectref:secret';
+const login = 'postgres.projectref:secret', neonLogin = 'owner:secret';
 const POOLED = `postgres://${login}@${HOST}:6543/postgres?sslmode=require&pgbouncer=true`;
 const SESSION = `postgres://${login}@${HOST}:5432/postgres?sslmode=require`;
 const DIRECT = `postgres://${login}@db.projectref.supabase.co:5432/postgres?sslmode=require`;
 const LOCAL = 'postgresql://u:p@localhost:5432/x';
+/** What Vercel's Neon integration sets: neon.com/docs/guides/vercel-managed-integration#environment-variables. In pieces for the same reason. */
+const neon = (pooler: '' | '-pooler', query = '?channel_binding=require&sslmode=require') => `postgresql://${neonLogin}@${['ep-cool-name-a1', `${pooler}.c-2.ap-southeast-1.aws.neon`, '.tech'].join('')}/neondb${query}`;
+const NEON = {
+  DATABASE_URL: neon('-pooler'), DATABASE_URL_UNPOOLED: neon(''), POSTGRES_URL: neon('-pooler'), POSTGRES_URL_NON_POOLING: neon(''),
+  POSTGRES_PRISMA_URL: neon('-pooler', '?channel_binding=require&connect_timeout=15&sslmode=require'), POSTGRES_URL_NO_SSL: neon('-pooler', ''),
+};
 
 describe('which address is used', () => {
   it('the app takes DATABASE_URL, then what the integration sets. Blank counts as unset', () => {
@@ -43,6 +49,29 @@ describe('which address is used', () => {
     assert.equal(migrationDatabaseUrl({ DATABASE_URL_UNPOOLED: DIRECT, POSTGRES_PRISMA_URL: other, POSTGRES_URL: POOLED }), SESSION);
     for (const wrong of [other, POOLED.replace('/postgres?', '/another?')]) assert.throws(() => migrationDatabaseUrl({ DATABASE_URL_UNPOOLED: DIRECT, POSTGRES_PRISMA_URL: wrong }), /IPv6/);
     assert.throws(() => migrationDatabaseUrl({ DATABASE_URL: '//secret' }), (e: Error) => /not valid/.test(e.message) && !/secret/.test(String(e.stack)));
+  });
+});
+
+describe('Neon', () => {
+  it('the app takes the pooled address and table changes the direct one, from any of the names it sets', () => {
+    assert.equal(appDatabaseUrl(NEON), NEON.DATABASE_URL);
+    assert.equal(migrationDatabaseUrl(NEON), NEON.DATABASE_URL_UNPOOLED);
+    const { POSTGRES_URL, POSTGRES_URL_NON_POOLING, POSTGRES_PRISMA_URL } = NEON;
+    assert.equal(appDatabaseUrl({ POSTGRES_URL, POSTGRES_PRISMA_URL }), POSTGRES_PRISMA_URL);
+    assert.equal(migrationDatabaseUrl({ POSTGRES_URL, POSTGRES_URL_NON_POOLING }), NEON.DATABASE_URL_UNPOOLED);
+  });
+  it('table changes never go through the pooler, whichever setting names it', () => {
+    for (const name of ['DATABASE_URL', 'DATABASE_URL_UNPOOLED', 'DIRECT_URL', 'POSTGRES_URL_NON_POOLING']) assert.equal(migrationDatabaseUrl({ [name]: NEON.DATABASE_URL }), NEON.DATABASE_URL_UNPOOLED, name);
+  });
+  it('is checked against the public certificates, by the app and by the migration engine', () => {
+    for (const address of Object.values(NEON)) {
+      const { connectionString, ssl } = connectionSettings(address);
+      assert.deepEqual(ssl, { rejectUnauthorized: true });
+      const client = new pg.Client({ connectionString, ssl }) as pg.Client & { ssl: unknown };
+      assert.deepEqual([client.ssl, client.user, client.password, client.database, client.host], [ssl, 'owner', 'secret', 'neondb', new URL(address).hostname]);
+      const engine = engineSettings(address), query = new URL(engine.url).searchParams;
+      assert.deepEqual([query.get('sslmode'), query.get('sslaccept'), query.get('sslcert'), engine.SSL_CERT_FILE], ['require', 'strict', null, undefined]);
+    }
   });
 });
 
@@ -91,9 +120,9 @@ describe('connecting', () => {
   before(async () => {
     openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'root.key', '-out', 'root.pem', '-days', '2', '-subj', '/CN=Test Root', '-addext', 'keyUsage=critical,keyCertSign');
     openssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server.key', '-out', 'server.csr', '-subj', '/CN=pooler');
-    writeFileSync(at('names'), 'subjectAltName=DNS:*.pooler.supabase.com\n');
+    writeFileSync(at('names'), 'subjectAltName=DNS:*.pooler.supabase.com,IP:127.0.0.2\n');
     openssl('x509', '-req', '-in', 'server.csr', '-CA', 'root.pem', '-CAkey', 'root.key', '-CAcreateserial', '-days', '2', '-extfile', 'names', '-out', 'server.pem');
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    await new Promise<void>((done) => server.listen(0, done));
   });
   after(() => { server.close(); rmSync(dir, { recursive: true }); });
 
@@ -114,5 +143,21 @@ describe('connecting', () => {
     const elsewhere = await attempt(DIRECT, [root]);
     assert.equal(elsewhere.reached, false);
     assert.match(elsewhere.error, /does not match certificate's altnames/);
+  });
+
+  /** The real engine, told to look at the server above. 127.0.0.2 is this machine too, but not one of the names that count as local. */
+  async function engine(roots?: string): Promise<{ reached: boolean; output: string }> {
+    const before = greeted;
+    const address = `postgresql://${neonLogin}@127.0.0.2:${(server.address() as AddressInfo).port}/neondb?channel_binding=require&sslmode=require`;
+    const output = await new Promise<string>((done) => {
+      execFile('npx', ['prisma', 'migrate', 'status'], { env: { ...process.env, DATABASE_URL_UNPOOLED: address, ALLOW_REMOTE_MIGRATION: 'true', SSL_CERT_FILE: roots } }, (_e, out, err) => done(out + err));
+    });
+    return { reached: greeted > before, output };
+  }
+  it('the migration engine gives a password only to a server with a public certificate', async () => {
+    const [stranger, known] = [await engine(), await engine(at('root.pem'))];
+    assert.equal(stranger.reached, false, stranger.output);
+    assert.match(stranger.output, /certificate/i);
+    assert.equal(known.reached, true, known.output);
   });
 });

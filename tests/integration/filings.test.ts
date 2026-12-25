@@ -13,11 +13,10 @@ import * as documentsRoute from '@/app/api/documents/route';
 import * as linkRoute from '@/app/api/documents/upload-token/route';
 import { db } from '@/server/db';
 import { env, resetEnvForTests } from '@/server/env';
-import { deleteAllUploads, filingService } from '@/server/filings';
+import { deleteAllUploads, filingService, uploadRequestSchema } from '@/server/filings';
 import { purgeExpiredRecords } from '@/server/privacy';
 import { setQueryEmbedderForTests } from '@/server/filings/embeddings';
 import { indexFiling } from '@/server/filings/process';
-import { documentStorage } from '@/server/filings/storage';
 import { secFetch, SecRefusedError, setSecFetcher } from '@/server/market/providers/sec/client';
 import { marketService } from '@/server/market';
 
@@ -95,13 +94,13 @@ describe('uploads', () => {
 
 describe('uploads straight to storage', () => {
   const store = new FakeStorage();
-  const useStore = (on: boolean) => { for (const [name, value] of [['SUPABASE_URL', store.url], ['SUPABASE_SECRET_KEY', FakeStorage.KEY]]) { if (on) process.env[name] = value; else delete process.env[name]; } resetEnvForTests(); };
+  const useStore = (on: boolean) => { for (const [name, value] of Object.entries(store.env())) { if (on) process.env[name] = value; else delete process.env[name]; } resetEnvForTests(); };
   before(() => store.start());
   after(() => store.stop());
-  beforeEach(() => { store.reset(); store.bucket = { public: false, file_size_limit: 20_971_520, allowed_mime_types: ['application/pdf'] }; useStore(true); });
+  beforeEach(() => { store.reset(); useStore(true); });
   afterEach(() => useStore(false));
   const pathFor = (p: Person) => `incoming/${p.id}/${randomUUID()}.pdf`;
-  const askLink = (p: Person, pathname: string) => call(linkRoute.POST, p.browser.request('/x', 'POST', { pathname }));
+  const askLink = (p: Person, pathname: string, size = 1000) => call(linkRoute.POST, p.browser.request('/x', 'POST', { pathname, size }));
   /** What the browser does with the link. */
   const send = (url: string, bytes: Uint8Array, type = 'application/pdf') => fetch(url, { method: 'PUT', headers: { 'content-type': type }, body: Buffer.from(bytes) });
   const complete = (p: Person, pathname: string, extra = {}) => call(completeRoute.POST, p.browser.request('/x', 'POST', { pathname, title: 'Annual report', ...extra }));
@@ -114,29 +113,30 @@ describe('uploads straight to storage', () => {
     assert.equal((await askLink(asha, pathFor(asha))).status, 503);
   });
 
-  it('gives a link for one PDF at one address in the caller’s own folder, once', async () => {
-    const pathname = pathFor(asha);
-    const link = await askLink(asha, pathname);
+  it('gives a link for one PDF of one size at one address in the caller’s own folder', async () => {
+    const pathname = pathFor(asha), bytes = pdf('first');
+    const link = await askLink(asha, pathname, bytes.byteLength);
     assert.equal(link.status, 200);
     const url = link.body.url as string;
-    assert.ok(url.startsWith(`${store.url}/storage/v1/object/upload/sign/documents/${pathname}?token=`));
-    assert.ok(!JSON.stringify(link.body).includes(FakeStorage.KEY));
-    assert.equal((await send(url.replace(pathname, pathFor(asha)), pdf('elsewhere'))).status, 400, 'another address');
-    assert.equal((await send(url, pdf('page'), 'text/html')).status, 400, 'another type');
-    assert.equal((await send(url, new Uint8Array(20_971_521))).status, 400, 'over 20 MB');
+    assert.ok(url.startsWith(`${store.url}/reports/${pathname}?`));
+    assert.ok(!JSON.stringify(link.body).includes(encodeURIComponent(FakeStorage.settings.STORAGE_SECRET_ACCESS_KEY)));
+    assert.equal((await send(url.replace(pathname, pathFor(asha)), bytes)).status, 403, 'another address');
+    assert.equal((await send(url, bytes, 'text/html')).status, 403, 'another type');
+    assert.equal((await send(url, new Uint8Array(20_971_521))).status, 403, 'another size');
     assert.deepEqual(store.keys(), []);
-    assert.equal((await send(url, pdf('first'))).status, 200);
-    assert.equal((await send(url, pdf('second'))).status, 400, 'a second file');
-    assert.deepEqual([...store.files.values()].map((f) => f.bytes.equals(Buffer.from(pdf('first')))), [true]);
-
-    const late = (await askLink(asha, pathFor(asha))).body.url as string;
-    store.expireLinks();
-    assert.equal((await send(late, pdf('late'))).status, 400, 'an expired link');
+    store.linkAge = 31;
+    assert.equal((await send(url, bytes)).status, 403, 'an old link');
+    store.linkAge = 0;
+    assert.equal((await send(url, bytes)).status, 200);
+    assert.deepEqual([...store.files.values()].map((f) => f.bytes.equals(Buffer.from(bytes))), [true]);
 
     const id = randomUUID();
     store.requests.length = 0;
     for (const bad of [pathFor(ravi), `uploads/${asha.id}/${id}.pdf`, `incoming/${asha.id}/../${ravi.id}/${id}.pdf`, `incoming/${asha.id}/sub/${id}.pdf`, `incoming/${asha.id}/${id}.html`, `incoming/${asha.id}x/${id}.pdf`, `/incoming/${asha.id}/${id}.pdf`]) assert.equal((await askLink(asha, bad)).status, 403, bad);
-    assert.deepEqual(store.requests, []);
+    for (const size of [0, -1, 1.5, '9', undefined]) assert.equal(uploadRequestSchema.safeParse({ pathname, size }).success, false, String(size));
+    assert.match((await askLink(asha, pathFor(asha), 20_971_521)).body.error!.message, /20 MB/);
+    assert.deepEqual(store.requests, [], 'refused before anything is signed');
+    assert.equal((await askLink(asha, pathFor(asha), 20_971_520)).status, 200);
   });
 
   it('says so when storage is down, and keeps the file for another try', async () => {
@@ -155,14 +155,12 @@ describe('uploads straight to storage', () => {
     assert.deepEqual(store.keys(), []);
   });
 
-  it('makes the private bucket again if someone deleted it, and never reports a file that was not stored', async () => {
-    const wiped = () => { store.files.clear(); store.bucket = null; };
-    wiped();
-    assert.equal((await askLink(asha, pathFor(asha))).status, 200);
-    wiped();
-    await documentStorage().put('uploads/x/a.pdf', pdf('kept'), 'application/pdf');
-    assert.deepEqual([store.keys(), store.bucket!.public], [['uploads/x/a.pdf'], false]);
-    await documentStorage().delete('uploads/x/a.pdf');
+  it('never reports a file as saved when the bucket is missing or refuses it', async () => {
+    const pathname = pathFor(asha);
+    store.hasBucket = false;
+    for (const r of [await askLink(ravi, pathFor(ravi)), await complete(asha, pathname)]) assert.equal(r.status, 503);
+    await assert.rejects(filingService.ingestUpload({ userId: asha.id, instrumentId: null, title: 't', bytes: pdf('unsaved') }), { code: 'UNAVAILABLE' });
+    assert.equal(await db.filing.count({ where: { ownerUserId: asha.id, title: 't' } }), 0);
   });
 
   it('turns a finished upload into one document, however often and however fast it is asked', async () => {
@@ -197,16 +195,16 @@ describe('uploads straight to storage', () => {
 
   it('checks size and content itself and throws away what it refuses', async () => {
     const huge = new Uint8Array(20_971_521); huge.set(new TextEncoder().encode('%PDF-'));
-    for (const [bytes, reported, message] of [[new TextEncoder().encode('<script>'), null, /not a PDF/], [huge, null, /20 MB/], [huge, 100, /20 MB/]] as const) {
+    for (const [bytes, hideSize, message] of [[new TextEncoder().encode('<script>'), false, /not a PDF/], [huge, false, /20 MB/], [huge, true, /20 MB/]] as const) {
       const pathname = pathFor(asha);
-      store.reportedSize = reported;
+      store.hideSize = hideSize;
       store.add(pathname, bytes);
       const r = await complete(asha, pathname);
       assert.equal(r.status, 400);
       assert.match(r.body.error!.message, message);
       assert.equal(store.files.size, 0);
     }
-    store.reportedSize = null;
+    store.hideSize = false;
     const pathname = pathFor(asha);
     store.add(pathname, pdf('keepme'));
     assert.equal((await complete(asha, pathname, { instrumentId: 'NSE:NOPE' })).status, 400);

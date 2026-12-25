@@ -5,6 +5,7 @@ import type { FilingSummary } from '@/contracts';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
+import { assertTransferLeft, spendTransfer } from '@/server/lib/rate-limit';
 import { toFilingSummary } from './list';
 import { documentStorage, FileTooLargeError } from './storage';
 import { incomingFolder, MAX_UPLOAD_BYTES, uploadMode } from './upload-mode';
@@ -19,18 +20,20 @@ export function isOwnIncomingPath(userId: string, pathname: string): boolean {
   return pathname.startsWith(folder) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$/.test(pathname.slice(folder.length));
 }
 
-export const uploadRequestSchema = z.object({ pathname: z.string().max(300) });
+export const uploadRequestSchema = z.object({ pathname: z.string().max(300), size: z.number().int().positive() });
 
 /**
- * A link that takes one PDF of up to 20 MB at this address. The store checks type and size as well, and ends the
- * link after two hours, which cannot be shortened. When the file has arrived, the browser calls /complete.
- * Reading a file frees its address, so until then the link could send one more. The nightly clean-up takes that one.
+ * A link that takes one PDF of exactly this size at this address for 30 minutes. The size is part of the signature, so the
+ * store refuses any other. When the file has arrived, the browser calls /complete. Until the link ends it could send the
+ * file again: before /complete that replaces only the person's own waiting file, and after it the nightly clean-up takes it.
  */
-export async function issueUploadUrl(userId: string, pathname: string): Promise<{ url: string }> {
+export async function issueUploadUrl(userId: string, { pathname, size }: z.infer<typeof uploadRequestSchema>): Promise<{ url: string }> {
   if (uploadMode().mode !== 'storage') throw new AppError('NOT_CONFIGURED', 'Direct uploads are not available here.');
   if (!isOwnIncomingPath(userId, pathname)) throw new AppError('FORBIDDEN', 'That upload address is not yours.');
+  if (size > MAX_UPLOAD_BYTES) throw new AppError('INVALID_INPUT', TOO_LARGE);
   await assertRoomForUpload(userId);
-  const url = await documentStorage().uploadUrl(pathname);
+  await assertTransferLeft(userId, size); // counted when it is read back
+  const url = await documentStorage().uploadUrl(pathname, size);
   if (!url) throw new Error('This store gives no upload links');
   return { url };
 }
@@ -56,9 +59,7 @@ export async function completeClientUpload(input: { userId: string; pathname: st
   await assertKnownCompany(instrumentId);
   let bytes: Uint8Array | null = null;
   try {
-    const size = await storage.size(pathname);
-    if (size !== null && size > MAX_UPLOAD_BYTES) throw new FileTooLargeError();
-    if (size !== null) bytes = await storage.get(pathname, MAX_UPLOAD_BYTES);
+    bytes = await storage.get(pathname, MAX_UPLOAD_BYTES, (size) => spendTransfer(userId, size));
   } catch (e) {
     if (!(e instanceof FileTooLargeError)) throw e;
     await discard();

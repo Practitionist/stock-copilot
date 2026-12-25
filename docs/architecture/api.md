@@ -95,7 +95,7 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
 | `GET /api/privacy` | Session | `PrivacyOverview` |
-| `GET /api/privacy/export` | Session, 5 per hour | Download as JSON |
+| `GET /api/privacy/export` | Session, 5 per hour, about 200 MB an hour | Download as JSON. Uploads and downloads of files do not count towards it |
 | `POST /api/privacy/consents` | Session | Give or withdraw one consent |
 | `POST /api/privacy/requests` | Session, 5 per hour | Correction or grievance |
 | `PUT`, `DELETE /api/privacy/nominee` | Session | Set or remove the nominee |
@@ -107,14 +107,14 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | --- | --- | --- |
 | `GET /api/health` | Public | Is the database reachable and current? 503 if not |
 | `GET /api/search?q=&country=&limit=` | Public, 120 per minute | `InstrumentRef[]` |
-| `GET /api/companies/[id]` | Public, 120 per minute | `CompanyView` |
+| `GET /api/companies/[id]/measures`, `GET /api/companies/[id]/questions` | Session, 60 per minute | What a reason can be built on, and questions the figures raise. The whole company is never sent |
 
 ### Documents: in code
 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
 | `GET`, `POST /api/documents` | Session, 20 uploads an hour | List, with how to upload. Upload a PDF as a form (local development) |
-| `POST /api/documents/upload-token`, `POST /api/documents/complete` | Session | Get a short-lived link that sends a PDF straight to private storage, then turn it into a document. `complete` is safe to repeat |
+| `POST /api/documents/upload-token`, `POST /api/documents/complete` | Session | Give the file's size and get a 30-minute link that sends one PDF of that size straight to private storage, then turn it into a document. `complete` is safe to repeat |
 | `GET /api/documents/[id]/file`, `DELETE /api/documents/[id]` | Session, own | Download the original, delete |
 | `GET`, `POST`, `PUT`, `DELETE /api/documents/[id]/figures` | Session, own | Figures read from an annual report: see them, start reading, save corrections, stop using them. Corrections name rows and printed text, never results |
 | `POST /api/documents/[id]/figures/confirm` | Session, own | Put the figures on screen into use, for this person only |

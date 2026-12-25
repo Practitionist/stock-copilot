@@ -138,7 +138,9 @@ export function latestPeriods(computed: Pick<ComputedMetric, 'key' | 'periodType
 const KIND_NAME: Record<EntityKind, string> = { GENERAL: 'this kind of company', BANK: 'banks', NBFC: 'lenders', INSURER: 'insurers' };
 const missingList = (json: Prisma.JsonValue): string[] => (Array.isArray(json) ? json.filter((x): x is string => typeof x === 'string') : []);
 
-function toPoint(row: MetricValue, instrument: { entityType: EntityKind; country: string }): MetricPoint | null {
+/** Without the columns nobody shows. */
+export type StoredMetric = Omit<MetricValue, 'id' | 'instrumentId' | 'computedAt'>;
+function toPoint(row: StoredMetric, instrument: { entityType: EntityKind; country: string }): MetricPoint | null {
   const lineage = lineageSchema.safeParse(row.inputs);
   return lineage.success && visibleLicences().includes(lineage.data.licence) ? pointOf(row, instrument, lineage.data) : null;
 }
@@ -167,17 +169,14 @@ export async function getMetrics(id: string, keys?: string[], opts: { periodType
   ]);
   return instrument ? pointsOf(instrument, rows, opts.limit) : [];
 }
+/** Periods of each measure and kind of period, unless more are asked for. */
+export const PERIODS = 12;
 /** Stored metrics, newest first, as screens see them. */
-export function pointsOf(instrument: { entityType: EntityKind; country: string }, rows: readonly MetricValue[], limit = 12): MetricPoint[] {
+export const pointsOf = (instrument: { entityType: EntityKind; country: string }, rows: readonly StoredMetric[], limit?: number): MetricPoint[] => newest(rows.flatMap((row) => toPoint(row, instrument) ?? []), limit);
+/** The first `limit` periods of each measure and kind of period. The points come newest first. */
+export function newest(points: readonly MetricPoint[], limit = PERIODS): MetricPoint[] {
   const seen = new Map<string, number>();
-  return rows.flatMap((row) => {
-    const point = toPoint(row, instrument);
-    const k = `${row.key}|${row.periodType}`;
-    const n = seen.get(k) ?? 0;
-    if (!point || n >= limit) return [];
-    seen.set(k, n + 1);
-    return [point];
-  });
+  return points.filter(({ key, periodType }) => { const k = `${key}|${periodType}`, n = seen.get(k) ?? 0; seen.set(k, n + 1); return n < limit; });
 }
 
 /** The latest yearly value of a few measures for many companies at once, in one query. */
@@ -186,12 +185,17 @@ export async function getLatestAnnual(instruments: readonly { id: string; entity
   return new Map(instruments.map((i) => [i.id, rows.filter((r) => r.instrumentId === i.id).flatMap((r) => toPoint(r, i) ?? [])]));
 }
 
-/** Every period of a few measures for many companies at once, newest first. Two queries side by side. */
-export async function getHistory(ids: readonly string[], keys: readonly string[], periodTypes?: readonly ('ANNUAL' | 'QUARTER')[]) {
+/** Every period of a few measures for many companies at once, newest first, or only the `latest` few of each. Two queries side by side. */
+export async function getHistory(ids: readonly string[], keys: readonly string[], periodTypes: readonly ('ANNUAL' | 'QUARTER')[] = ['ANNUAL', 'QUARTER'], latest = 1000) {
   if (ids.length === 0) return [];
   const [instruments, rows] = await Promise.all([
     db.instrument.findMany({ where: { id: { in: [...ids] } } }),
-    db.metricValue.findMany({ where: { instrumentId: { in: [...ids] }, key: { in: [...keys] }, ...(periodTypes ? { periodType: { in: [...periodTypes] } } : {}) }, orderBy: { periodEnd: 'desc' } }),
+    // Counted back from each company's own newest period, so one whose accounts are old keeps its history.
+    db.$queryRaw<(StoredMetric & { instrumentId: string })[]>`
+      SELECT instrument_id AS "instrumentId", key, period_type::text AS "periodType", period_end AS "periodEnd", value, status::text AS status, missing, formula_version AS "formulaVersion", inputs, is_latest AS "isLatest"
+      FROM (SELECT *, row_number() OVER (PARTITION BY instrument_id, key, period_type ORDER BY period_end DESC) AS place FROM metric_values
+        WHERE instrument_id = ANY(${[...ids]}::text[]) AND key = ANY(${[...keys]}::text[]) AND period_type::text = ANY(${[...periodTypes]}::text[])) m
+      WHERE place <= ${latest} ORDER BY period_end DESC`,
   ]);
   return instruments.map((instrument) => ({ instrument, points: rows.filter((r) => r.instrumentId === instrument.id).flatMap((r) => toPoint(r, instrument) ?? []) }));
 }
@@ -206,7 +210,7 @@ export async function getRedFlags(id: string): Promise<RedFlag[]> {
   return instrument ? flagsOf(instrument.entityType, rows, statements) : [];
 }
 /** Metrics oldest first; statements in every version, newest period first and oldest version first. */
-export function flagsOf(entityType: EntityKind, rows: readonly MetricValue[], statements: StatementPeriod[]): RedFlag[] {
+export function flagsOf(entityType: EntityKind, rows: readonly StoredMetric[], statements: StatementPeriod[]): RedFlag[] {
   const breaks = seriesBreaks(statements.filter((s) => s.supersededById === null));
   const visible = rows.flatMap((row): ComputedMetric[] => {
     const lineage = lineageSchema.safeParse(row.inputs);

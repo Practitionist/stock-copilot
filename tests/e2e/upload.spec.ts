@@ -7,7 +7,7 @@ import { withServer } from './server.support';
 /** As in production: the browser sends a report straight to the private file store, across sites, and our server reads it from there. */
 const test = base.extend<object, { store: FakeStorage; site: string }>({
   store: [async ({}, provide) => { const store = await new FakeStorage().start(); await provide(store); await store.stop(); }, { scope: 'worker' }],
-  site: [async ({ store }, provide) => withServer({ SUPABASE_URL: store.url, SUPABASE_SECRET_KEY: FakeStorage.KEY }, provide), { scope: 'worker', timeout: 60_000 }],
+  site: [async ({ store }, provide) => withServer(store.env(), provide), { scope: 'worker', timeout: 60_000 }],
   baseURL: async ({ site }, provide) => provide(site),
 });
 test.describe.configure({ mode: 'serial', timeout: 90_000 });
@@ -27,9 +27,10 @@ test('a report goes straight to storage, is read, downloaded and deleted', async
   await choose(page, REPORT);
   await upload(page);
   await expect(page.getByRole('link', { name: 'Download Annual report' })).toBeVisible();
-  const sent = store.requests.filter((r) => r.method === 'PUT' && r.path.startsWith('object/upload/sign/'));
+  const sent = store.requests.filter((r) => r.method === 'PUT' && r.path.startsWith('reports/incoming/'));
   expect(sent.map((r) => r.body.equals(REPORT))).toEqual([true]);
-  expect(sent[0].path).toMatch(/^object\/upload\/sign\/documents\/incoming\/[^/]+\/[0-9a-f-]{36}\.pdf$/);
+  expect(sent[0].path).toMatch(/^reports\/incoming\/[^/]+\/[0-9a-f-]{36}\.pdf$/);
+  expect(store.rules).toEqual([{ origins: [new URL(page.url()).origin], methods: ['PUT'], headers: ['content-type'] }]);
   expect(store.keys().map((k) => k.split('/')[0])).toEqual(['uploads']);
   const file = await page.request.get((await page.getByRole('link', { name: 'Download Annual report' }).getAttribute('href'))!);
   expect((await file.body()).equals(REPORT)).toBe(true);
@@ -50,10 +51,11 @@ test('says what went wrong, and the next try works', async ({ page, store }) => 
 
   await choose(page, REPORT);
   // The link ends between being given and being used.
-  await page.route('**/api/documents/upload-token', async (route) => { const response = await route.fetch(); store.expireLinks(); await route.fulfill({ response }); }, { times: 1 });
+  await page.route('**/api/documents/upload-token', async (route) => { const response = await route.fetch(); store.linkAge = 31; await route.fulfill({ response }); }, { times: 1 });
   await upload(page);
   await expect(page.getByText('The file could not be stored. Please try again.')).toBeVisible();
 
+  store.linkAge = 0;
   store.down = true;
   await upload(page);
   await expect(page.getByText(/could not reach the file store/)).toBeVisible();

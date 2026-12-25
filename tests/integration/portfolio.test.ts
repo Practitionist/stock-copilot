@@ -10,7 +10,9 @@ import { marketService, resolveInstrument } from '@/server/market';
 import { COMPARED } from '@/features/watchlists/compared';
 import { applies, latestFacts } from '@/features/watchlists/facts';
 import { trendOf } from '@/features/home/figures';
+import type { ThesisView } from '@/contracts';
 import { companyHistory } from '@/features/home/history';
+import { reasonHistory } from '@/features/thesis/history';
 import { thesisReasons } from '@/features/inbox/queries';
 import { addToWatchlist, createWatchlist, deleteWatchlist, followCompany, listWatchlists, removeFromWatchlist, renameWatchlist } from '@/server/portfolio/watchlists';
 
@@ -147,6 +149,15 @@ describe('figures for the small charts', () => {
     assert.deepEqual([trend.currency, trend.series[0]!.values], ['INR', [100, null, 120]]);
     assert.equal(trendOf(history.get('NASDAQ:MSFT')!.metrics), null);
     assert.equal((await companyHistory([])).size, 0);
+  });
+  it('counts back from a company’s own latest accounts, however old they are', async () => {
+    const { id } = await makeInstrument({ coverage: true });
+    for (let y = 1995; y <= 2010; y += 1) for (const periodType of ['ANNUAL', 'QUARTER'] as const) await makeMetric(id, 'revenue', y, { periodEnd: `${y}-12-31`, periodType, isLatest: y === 2010 });
+    assert.deepEqual(trendOf((await companyHistory([id])).get(id)!.metrics)!.series[0]!.values, [2005, 2006, 2007, 2008, 2009, 2010]);
+    const claims = [{ metricKey: 'revenue' }] as ThesisView['claims'];
+    const [measure] = (await reasonHistory([{ instrument: { id } as ThesisView['instrument'], claims }])).get(id)!;
+    assert.deepEqual(measure.points.filter((x) => x.periodType === 'ANNUAL').map((x) => x.value).slice(0, 8), [2010, 2009, 2008, 2007, 2006, 2005, 2004, 2003]);
+    assert.ok((await companyHistory([id], ['revenue'])).get(id)!.metrics[0].history.some((x) => x.periodType === 'QUARTER'));
   });
   it('counts a thesis with nothing to check yet as written, and keeps reasons to their owner', async () => {
     const p = await signUp('drafter');

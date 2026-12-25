@@ -7,7 +7,7 @@ import { db } from '@/server/db';
 import { listFilings, toFilingSummary } from '@/server/filings/list';
 import { visibleLicences } from '@/server/policy';
 import { toRef } from './instruments';
-import { basisOf, flagsOf, latestPeriods, pointsOf } from './metrics';
+import { basisOf, flagsOf, latestPeriods, PERIODS, pointsOf } from './metrics';
 import { lastBars, noQuoteReason, quoteOf } from './prices';
 import { resolveProvider } from './providers/router';
 import { filerOfUsListing, indianFiler, indianFilerGaps, isIndianFilerSource } from './providers/sec/india';
@@ -51,29 +51,41 @@ function latestAnnual(history: MetricPoint[]): MetricPoint | null {
 
 const FIFTEEN_MONTHS = 456 * 86_400_000;
 
+/** Everything we hold about a company that is the same for every reader. Newest first, and plain data, so it can be kept. */
+export interface CompanyFacts { about: Omit<CompanyView, 'metrics'>; /** Every period of every measure. */ points: MetricPoint[]; /** Every period of the accounts we show, yearly and quarterly. */ lines: StatementLines[] }
 export interface CompanyPage { company: CompanyView; /** Newest first, as far back as the charts go. */ annual: StatementLines[]; quarterly: StatementLines[] }
+export const loadCompany = async (id: string): Promise<CompanyPage | null> => pageOf(await loadFacts(id));
 export const getCompany = async (id: string): Promise<CompanyView | null> => (await loadCompany(id))?.company ?? null;
 
-/** `near`: what is already known about the company, so its peers need not wait for its row. */
-export async function loadCompany(id: string, near?: Omit<Near, 'id'>): Promise<CompanyPage | null> {
+/** The part of the facts that screens show. */
+export function pageOf(facts: CompanyFacts | null): CompanyPage | null {
+  if (!facts) return null;
+  const { about, points, lines } = facts;
+  const metrics = METRICS.filter((d) => (d.appliesTo as readonly string[]).includes(about.instrument.entityType)).map((definition): MetricSeries => {
+    const mine = points.filter((p) => p.key === definition.key);
+    const history = (['ANNUAL', 'QUARTER'] as const).flatMap((t) => mine.filter((p) => p.periodType === t).slice(0, PERIODS)).sort((a, b) => b.periodEnd.localeCompare(a.periodEnd));
+    return { definition, latest: latestAnnual(history), history };
+  });
+  const linesOf = (type: 'ANNUAL' | 'QUARTER', limit: number) => lines.filter((l) => l.periodType === type).slice(0, limit);
+  return { company: { ...about, metrics }, annual: linesOf('ANNUAL', 8), quarterly: linesOf('QUARTER', 13) };
+}
+
+/** `near`: what is already known about the company, so its peers need not wait for its row. Reads the better part of a megabyte: screens use kept.ts. */
+export async function loadFacts(id: string, near?: Omit<Near, 'id'>): Promise<CompanyFacts | null> {
   // Everything is asked for at once: the database is far away, so each question that waits for another is felt.
   const found = db.instrument.findUnique({ where: { id } }).then((r) => r);
   // Each table is read once: the same rows give the figures, the flags and the statements.
   const [row, bars, stored, statements, filings, events, guidance, peers, newestReport] = await Promise.all([
-    found, lastBars(id), db.metricValue.findMany({ where: { instrumentId: id }, orderBy: [{ periodEnd: 'desc' }, { key: 'asc' }] }),
+    found, lastBars(id), db.metricValue.findMany({ where: { instrumentId: id }, omit: { id: true, instrumentId: true, computedAt: true }, orderBy: [{ periodEnd: 'desc' }, { key: 'asc' }] }),
     db.statementPeriod.findMany({ where: { instrumentId: id, licence: { in: visibleLicences() } }, orderBy: [{ periodEnd: 'desc' }, { version: 'asc' }] }),
     listFilings(id, null), eventsOf(id), guidanceOf(id), near ? peersOf({ id, ...near }) : found.then((r) => (r ? peersOf(r) : [])),
     db.filing.findFirst({ where: { instrumentId: id, type: 'ANNUAL_REPORT', ownerUserId: null, licence: { in: visibleLicences() }, periodEnd: { not: null } }, orderBy: { periodEnd: 'desc' }, select: { periodEnd: true } }),
   ]);
   if (!row) return null;
-  const quote = quoteOf(row.currency, bars), points = pointsOf(row, stored), redFlags = flagsOf(row.entityType, stored.toReversed(), statements);
+  const quote = quoteOf(row.currency, bars), points = pointsOf(row, stored, Infinity), redFlags = flagsOf(row.entityType, stored.toReversed(), statements);
   const periods = statements.filter((s) => s.supersededById === null);
   const basis = basisOf(periods);
   const reason = quote ? null : noQuoteReason(row);
-  const metrics = METRICS.filter((d) => (d.appliesTo as readonly string[]).includes(row.entityType)).map((definition): MetricSeries => {
-    const history = points.filter((p) => p.key === definition.key);
-    return { definition, latest: latestAnnual(history), history };
-  });
 
   const gaps: string[] = [];
   if (reason) gaps.push(`Price: ${reason}`);
@@ -98,11 +110,10 @@ export async function loadCompany(id: string, near?: Omit<Near, 'id'>): Promise<
   if (row.country === 'IN' && !points.some((p) => p.key === 'promoter_holding' && p.value !== null)) gaps.push('Promoter holding and pledge data are not available.');
   if (filings.length > 0 && !filings.some((f) => f.status === 'INDEXED')) gaps.push('The text of this company’s filings has not been read yet, so it cannot be searched.');
 
-  const linesOf = (type: 'ANNUAL' | 'QUARTER', limit: number) => periods.filter((s) => s.basis === basis && s.periodType === type).slice(0, limit).map(toStatementLines);
-  const company: CompanyView = {
+  const about: CompanyFacts['about'] = {
     instrument: toRef(row),
     about: row.about && row.aboutSource ? { text: row.about, provenance: { source: row.aboutSource, sourceUrl: null, asOf: isoDay(row.updatedAt), licence: row.country === 'US' ? 'PUBLIC' : 'COMMERCIAL' } } : null,
-    quote, quoteUnavailableReason: reason, metrics, redFlags, filings, events, guidance, peers, dataGaps: gaps,
+    quote, quoteUnavailableReason: reason, redFlags, filings, events, guidance, peers, dataGaps: gaps,
   };
-  return { company, annual: linesOf('ANNUAL', 8), quarterly: linesOf('QUARTER', 13) };
+  return { about, points, lines: periods.filter((s) => s.basis === basis).map(toStatementLines) };
 }

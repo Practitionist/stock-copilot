@@ -1,5 +1,5 @@
 /** The browser's list of what a page may load and run. Pure, so the exact text is tested. */
-export interface CspOptions { nonce: string; development: boolean; https: boolean; /** Public address errors are sent to, when switched on at build time. */ sentryDsn?: string; /** Our Supabase project, when files go there. */ storageUrl?: string }
+export interface CspOptions { nonce: string; development: boolean; https: boolean; /** Public address errors are sent to, when switched on at build time. */ sentryDsn?: string; /** The file store, when uploads go there. */ storageUrl?: string }
 
 const RAZORPAY = ['https://checkout.razorpay.com', 'https://api.razorpay.com'];
 const originOf = (url: string | undefined): string[] => { try { return url ? [new URL(url).origin] : []; } catch { return []; } };

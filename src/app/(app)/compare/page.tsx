@@ -7,14 +7,14 @@ import { ComparePicker } from '@/features/compare/picker';
 import { buildGroups, differences } from '@/features/compare/rows';
 import { idsFromParam } from '@/features/compare/url';
 import { requireUser } from '@/server/auth/session';
-import { marketService } from '@/server/market';
+import { keptMarket } from '@/server/market/kept';
 
 export const metadata: Metadata = { title: 'Compare companies' };
 
 export default async function ComparePage({ searchParams }: { searchParams: Promise<{ ids?: string | string[] }> }) {
   await requireUser();
   const ids = idsFromParam((await searchParams).ids);
-  const companies = (await Promise.all(ids.map((id) => marketService.getCompany(id)))).filter((c) => c !== null);
+  const companies = (await Promise.all(ids.map((id) => keptMarket.getCompany(id)))).filter((c) => c !== null);
   const names = companies.map((c) => c.instrument.name);
   const question = `Compare ${names.join(', ')}: what differs in growth, profitability, cash and debt?`;
   return (
