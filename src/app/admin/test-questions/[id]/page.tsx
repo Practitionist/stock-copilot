@@ -19,7 +19,7 @@ export default async function TestQuestionPage({ params }: { params: Promise<{ i
   const q = await getTestQuestion((await params).id).catch((e: unknown) => { if (e instanceof AppError && e.code === 'NOT_FOUND') return notFound(); throw e; });
   return (
     <>
-      <PageHeader title={q.question} description={<>{q.company} · {q.guide ? `Guide: ${q.guide}` : 'No guide'} · <Link href="/admin/test-questions" className={textLink}>All test questions</Link></>} />
+      <PageHeader title={q.question} description={<>{q.company} · {q.guideId ? <>Guide: <Link href={`/admin/lenses/${q.guideId}`} className={textLink}>{q.guide}</Link></> : 'No guide'} · <Link href="/admin/test-questions" className={textLink}>All test questions</Link></>} />
       <div>
         <Section title="A good answer must cover"><p className="max-w-prose break-words whitespace-pre-wrap">{q.mustCover}</p></Section>
         <Section title="Answer" description={q.answeredAt ? `Written ${formatDateTime(q.answeredAt)}${q.answeredWith ? ` with the guide ${q.answeredWith}` : ' without a guide'}.` : 'Not run yet. The answer is a quick answer, checked the same way as a customer’s. The board is not drawn here.'}>

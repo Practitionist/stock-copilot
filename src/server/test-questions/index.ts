@@ -25,7 +25,7 @@ import type { judgeSchema, testQuestionSchema, Verdict } from './schemas';
  */
 type Answer = Extract<MessageContent, { type: 'answer' }>;
 export interface TestQuestionView {
-  id: string; question: string; mustCover: string; company: string; guide: string | null;
+  id: string; question: string; mustCover: string; company: string; guide: string | null; guideId: string | null;
   /** Null until it has been run. */
   answer: Answer | null; answeredAt: string | null;
   /** The guide and version the answer was written with. */
@@ -42,7 +42,7 @@ function toView(q: Row): TestQuestionView {
   const { id, question, mustCover, answeredWith, runId, note, previousNote } = q;
   const saved = messageContentSchema.safeParse(q.answer);
   return {
-    id, question, mustCover, answeredWith, runId, note, previousNote, company: q.instrument.name, guide: q.lens?.title ?? null, running: isRunning(q.runningSince), answeredAt: q.answeredAt?.toISOString() ?? null,
+    id, question, mustCover, answeredWith, runId, note, previousNote, company: q.instrument.name, guide: q.lens?.title ?? null, guideId: q.lensId, running: isRunning(q.runningSince), answeredAt: q.answeredAt?.toISOString() ?? null,
     answer: saved.success && saved.data.type === 'answer' ? saved.data : null, verdict: q.verdict as Verdict | null, previousVerdict: q.previousVerdict as Verdict | null,
   };
 }
