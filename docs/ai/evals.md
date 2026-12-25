@@ -81,11 +81,13 @@ One wrong word turns these round, so every word in them must be one the checker 
 
 A draft is also tidied before it is checked. "Yes," and "No," are taken out, because they answer the question and not the figure. Sentences about the board go too: our own code says what changed, that a what-if is no forecast, and that a bank's deposits are not its debt. Tidying only takes words out.
 
+**Every word that says something moved** ("improved", "raised its", "slid", "a rise in", "better") is compared with the year before, cited or not, and also beside a passage. "Improved" means down for bad loans, debt and days. With no earlier figure in the run, nothing may be said to have moved.
+
 A figure on its own supports no forecast ("will", "likely to") and no verdict ("a good sign", "well run").
 
 ## What the checker still cannot see
 
-The checker (`grounding@6`) tests each figure for value, unit, source, measure, period, company and direction. Rounding may move a figure by at most 1%. Statements in words are compared with the words of the cited passages. It reads sentences with rules, not with understanding, so the answer says that numbers, quotes and sources were checked, not that every conclusion is right. It can miss these:
+The checker (`grounding@7`) tests each figure for value, unit, source, measure, period, company and direction. Rounding may move a figure by at most 1%. Statements in words are compared with the words of the cited passages. It reads sentences with rules, not with understanding, so the answer says that numbers, quotes and sources were checked, not that every conclusion is right. It can miss these:
 
 - **Unnamed subjects.** If a sentence names no measure ("It stood at 21.4%"), only the value, unit and source are checked. The same goes for a sentence that names no year.
 - **Words outside our list.** A measure we do not know by name, such as "wallet share", is not compared with the cited fact. The list is in `src/server/ai/validation/terms.ts`.

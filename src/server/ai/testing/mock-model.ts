@@ -6,6 +6,9 @@ export type Reply = { json: unknown } | { text: string } | { tools: { name: stri
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4['doGenerate']>>;
 const usage = (input: number, output: number): GenerateResult['usage'] => ({ inputTokens: { total: input, noCache: input, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: output, text: output, reasoning: undefined } });
 
+/** A draft has to say whether advice was asked for. Scripts that are not about that need not write it. */
+const withVerdict = (json: unknown) => (typeof json === 'object' && json !== null && 'headline' in json ? { asksForAdvice: false, ...json } : json);
+
 export function scriptedModel(replies: Reply[] | ((call: number, prompt: string) => Reply), tokens = { input: 1000, output: 200 }) {
   let call = 0;
   const seen: string[] = [];
@@ -17,7 +20,7 @@ export function scriptedModel(replies: Reply[] | ((call: number, prompt: string)
       call += 1;
       if ('error' in reply) throw reply.error;
       if ('tools' in reply) return { content: reply.tools.map((t, i) => ({ type: 'tool-call' as const, toolCallId: `c${call}-${i}`, toolName: t.name, input: JSON.stringify(t.input) })), finishReason: { unified: 'tool-calls', raw: undefined }, usage: usage(tokens.input, tokens.output), warnings: [] };
-      return { content: [{ type: 'text' as const, text: 'json' in reply ? JSON.stringify(reply.json) : reply.text }], finishReason: { unified: 'stop', raw: undefined }, usage: usage(tokens.input, tokens.output), warnings: [] };
+      return { content: [{ type: 'text' as const, text: 'json' in reply ? JSON.stringify(withVerdict(reply.json)) : reply.text }], finishReason: { unified: 'stop', raw: undefined }, usage: usage(tokens.input, tokens.output), warnings: [] };
     },
   });
   return { model, seen, calls: () => call };

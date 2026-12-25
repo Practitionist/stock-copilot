@@ -1,7 +1,8 @@
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { comparisonProblem, missingProblem, type CompanySpot } from './comparison.ts';
+import { directionProblem } from './direction.ts';
 import type { Fact } from './factsheet.ts';
-import { baseKey, findTerms, GROWTH_KEYS, shareKey } from './terms.ts';
+import { baseKey, findTerms, shareKey, type Term } from './terms.ts';
 
 /**
  * Checks what a sentence says in words. A figure can only support a statement about that figure, so
@@ -91,34 +92,6 @@ function contentWords(sentence: string, names: Iterable<string>): string[] {
   return [...new Set(tokens(s).filter((w) => w.length > 2 && !isGlue(w)))];
 }
 
-const UP = /\b(?:rose|risen|rising|grew|grown|growing|increas(?:ed|ing)|higher|climb(?:ed|ing)|jumped|widened|up)\b/i;
-const DOWN = /\b(?:fell|fallen|falling|declin(?:ed|ing)|decreas(?:ed|ing)|lower|dropp(?:ed|ing)|slipp(?:ed|ing)|narrowed|shrank|shrunk|down)\b/i;
-const DENIED_MOVE = new RegExp(String.raw`(?:\b(?:not|never)|n['’]t)\s+(?:been\s+)?(?:rising|growing|increasing|falling|declining|decreasing|dropping|risen|grown|increased|fallen|declined|decreased)\b`, 'i');
-/** "Debt is falling" needs two figures that show it. Compares the two latest values the run holds. */
-function directionProblem(sentence: string, facts: readonly Fact[], all: readonly Fact[]): string | null {
-  const denied = DENIED_MOVE.exec(sentence);
-  if (denied) {
-    // "Is not falling" is wrong when it fell.
-    const rest = sentence.replace(denied[0], ' '), said = UP.test(denied[0]);
-    return !UP.test(rest) && !DOWN.test(rest) && !NEGATION.test(rest) && moveProblem(rest, said, facts, all) === null ? `says it did not go ${said ? 'up' : 'down'}, but the figures say it did` : null;
-  }
-  const [up, down] = [UP.test(sentence), DOWN.test(sentence)];
-  if (up === down || NEGATION.test(sentence)) return null;
-  return moveProblem(sentence, up, facts, all);
-}
-function moveProblem(sentence: string, up: boolean, facts: readonly Fact[], all: readonly Fact[]): string | null {
-  const terms = findTerms(sentence);
-  if (terms.length !== 1 || /growth|cagr/i.test(terms[0].text)) return null;
-  const about = facts.filter((f) => f.value !== null && !f.derived && f.metricKeys?.length === 1 && terms[0].keys.has(f.metricKeys[0]));
-  const growth = about.find((f) => GROWTH_KEYS.has(f.metricKeys![0]));
-  if (growth) return Math.sign(growth.value!) === (up ? 1 : -1) || growth.value === 0 ? null : `says "${terms[0].text}" went ${up ? 'up' : 'down'}, but the cited growth figure says the opposite`;
-  const f = about.sort((a, b) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? ''))[0];
-  if (!f) return null;
-  const before = all.filter((o) => o.value !== null && o.periodType === f.periodType && o.company?.id === f.company?.id && o.metricKeys?.[0] === f.metricKeys![0] && !o.derived && (o.periodEnd ?? '') < (f.periodEnd ?? '')).sort((a, b) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? ''))[0];
-  if (!before) return `says "${terms[0].text}" went ${up ? 'up' : 'down'}, but there is no earlier figure to compare with`;
-  return Math.sign(f.value! - before.value!) === (up ? 1 : -1) ? null : `says "${terms[0].text}" went ${up ? 'up' : 'down'}, but the figures do not`;
-}
-
 /**
  * At most this share of a sentence's own words may be missing from the passages it cites. One missing
  * word is let through when the rest is there, except where the sentence gives a reason or is sweeping.
@@ -137,6 +110,7 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
   const passageTerms = src.passages.flatMap((p) => findTerms(p));
   const metricBases = new Set([...metrics].map(baseKey));
 
+  let before: Term[] = [];
   for (const sentence of sentencesOf(text)) {
     // Quotations of three words or more are checked word for word elsewhere. "No, it rose" says that it rose.
     const own = sentence.replace(/"([^"]*)"/g, (_, q: string) => (q.trim().split(/\s+/).length >= 3 ? ' ' : ` ${q} `)).replace(/^\s*no\s*[,:;]/i, ' ');
@@ -179,7 +153,9 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
     const oneVerb = !strict && missing.length === 1 && /(?:ing|ed|ly)$/.test(missing[0]);
     const allowed = !src.passages.length ? (oneVerb ? 1 : 0) : Math.max(Math.floor(content.length * MISSING_SHARE), anchored && !strict ? 1 : 0);
     if (missing.length > allowed) add('unsupported_claim', `uses words the cited ${src.passages.length ? 'sources do' : 'figures do'} not support: ${missing.slice(0, 5).join(', ')}`);
-    const direction = !src.passages.length && compared === null ? directionProblem(own, src.facts, src.allFacts) : null;
+    // Also beside a passage: whatever the words of a filing are, our figure moved the way it moved.
+    const direction = compared === null ? directionProblem(own, src, before) : null;
+    before = findTerms(own);
     if (direction) add('unsupported_claim', direction);
   }
   return problems;

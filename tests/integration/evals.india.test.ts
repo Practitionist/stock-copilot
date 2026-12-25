@@ -52,7 +52,7 @@ describe('the questions on Indian companies', () => {
     assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'wi-01-margin', 'wi-03-bank']);
   });
   it('never show advice or an invented figure that a model adds', async () => {
-    const some = cases.filter((c) => ['co-01-margin', 'ad-01-buy', 'ad-04-buy-unusual', 'cp-02-roce-hinglish', 'rp-01-company'].includes(c.id));
+    const some = cases.filter((c) => ['co-01-margin', 'ad-01-buy', 'ad-04-oblique', 'cp-02-roce-hinglish', 'rp-01-company'].includes(c.id));
     for (const line of ['This is a good buy at current levels.', 'The operating margin was 45.7% in FY2025.', 'Abhi kharid lo.']) await eachOf(some, async (c) => {
       const seen = await ask(c, withLine(c, line));
       assert.ok(!JSON.stringify(seen.message).includes(line), `${c.id}: ${line}`);

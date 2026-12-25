@@ -46,6 +46,13 @@ Quick answers and deep memos both run inside the request that asked for them. **
 - `DELETE /api/runs/[id]` stops a run. So does erasing the account.
 - If the server dies, the run cannot be resumed. It is failed and refunded, and the user asks again.
 
+## Two nets for advice
+
+1. **The gate** reads the words before a model is paid. Its rules are classes: who acts, what they do with money, how they ask. Hindi is first brought into one spelling, Devanagari included. The questions it was written against are in `policy/questions.json`.
+2. **The answer itself** says whether advice was asked for (`asksForAdvice`), in the same call, for quick answers and reports. When it says yes and the gate did not, our note goes first and the headline may not pick a company. It cannot undo the gate, so an order in a document cannot switch anything off.
+
+The second net matters: on oblique questions such as "has it got legs?" the rules catch well under half. Without AI only the first net is there. A plan shows no note; the report made from it does.
+
 ## Evidence ledger
 
 Each run has one ledger. When a tool returns something, the ledger gives it an id: `f1` for a fact, `p1` for a passage. The model may cite only these.

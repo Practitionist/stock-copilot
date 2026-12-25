@@ -31,7 +31,7 @@ import { indexFacts } from './factsheet.ts';
  * 1900-2100), sign and unit checks, currency prefixes, strict digit grouping,
  * a narrower guarantee rule and a wider advisory deny-list.
  */
-export const GROUNDING_VALIDATOR_VERSION = 'grounding@6';
+export const GROUNDING_VALIDATOR_VERSION = 'grounding@7';
 
 export interface NarrativeParagraph {
   text: string;

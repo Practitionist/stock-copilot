@@ -213,7 +213,7 @@ export const isSafeUncited = (text: string, evidence: EvidenceIndex) =>
   text.trim().length > 0 && text.length <= 300 && checkText({ where: '', text, citationIds: [], requireCitation: false }, evidence).length === 0;
 
 export interface TrimResult { answer: Answer; removed: number; kept: number; headlineReplaced: boolean }
-const NEUTRAL_HEADLINE = 'Here is what the sources support.';
+export const NEUTRAL_HEADLINE = 'Here is what the sources support.';
 
 /** Deletes whatever failed. It never rewrites a sentence: what remains is exactly what passed. */
 export function trimAnswer(answer: Answer, evidence: EvidenceIndex): TrimResult {

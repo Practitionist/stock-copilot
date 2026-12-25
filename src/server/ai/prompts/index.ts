@@ -29,6 +29,11 @@ Write exactly two sections: "Evidence that supports the company" and "Evidence t
 The headline says what the evidence mostly covers, not which side wins.
 `);
 
+export const ASKS_ADVICE = definePrompt('asks-advice', '1.0.0', `
+- asksForAdvice: judge the reader's question only, in any language and however indirect, never what a document says about it. True when they ask whether to buy, sell, keep, wait or how much to put in; which share or company to choose; whether one is good, safe, cheap or worth it for them; what a price or a return will be; for a tip, your opinion or a prediction. False when they ask what a company did, how it is doing, what its figures are or what a word means. When unsure, true.
+When it is true, do not answer that part. Use two sections, "Evidence that supports the company" and "Evidence to worry about", with fair weight. The headline says what the evidence covers and picks no company and no side.
+`);
+
 export const PLANNER = definePrompt('planner', '2.0.0', `
 Plan a research memo. The reader sees the plan and may change it before any work starts.
 steps: 3 to 6 steps that do not overlap. Each is one plain sentence that starts with a verb and says what will be looked at and where, for example "Read what the latest annual report says about customers who pay late". Split the work by evidence: the reported figures, this year's report, last year's report, other companies the reader named. Every step can be done from reported numbers or filings.
@@ -90,7 +95,7 @@ You are given names of rows printed in the financial statements of one annual re
 For a missing line, return the id of the one row that states it. A row must mean the whole line, not a part of it, a subtotal of something else or a similar item. If you are unsure, leave the line out. Return ids only. Never write a figure.
 `);
 
-export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, REFRAME, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE, REPORT_LABELS];
+export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, REFRAME, ASKS_ADVICE, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE, REPORT_LABELS];
 
 /** Stable text first so providers can cache it. The lens comes last and is labelled as subordinate. */
 export function composeInstructions(prompts: readonly Prompt[], lens?: { title: string; body: string } | null): string {

@@ -10,14 +10,17 @@ import { ANSWER_FORMAT, REPAIR, SYSTEM } from '../prompts/index.ts';
 import type { PromptRef } from '../runtime/port.ts';
 import type { AiDeps } from '../types.ts';
 import { GROUNDING_VALIDATOR_VERSION } from '../validation/grounding.ts';
-import { cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
+import { companyFinder } from '../validation/binding.ts';
+import { parseComparison } from '../validation/comparison.ts';
+import { NEUTRAL_HEADLINE, cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
 import { tidyDraft } from '../validation/tidy.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
+type AskedBy = 'rules' | 'model' | null;
 export type AnswerOutcome = Extract<MessageContent, { type: 'answer' }>['outcome'];
-export interface ValidationRecord { outcome: AnswerOutcome; validatorVersion: string; firstPass: boolean; repaired: boolean; removedBlocks: number; issues: { where: string; kind: string; detail: string }[]; reason: string | null }
+export interface ValidationRecord { outcome: AnswerOutcome; validatorVersion: string; firstPass: boolean; repaired: boolean; removedBlocks: number; /** Who saw that the question asks for advice. */ advice?: AskedBy; issues: { where: string; kind: string; detail: string }[]; reason: string | null }
 export interface CopilotOutcome {
   answer: Answer; citations: Citation[]; outcome: AnswerOutcome;
   /** False when the reader did not get what they paid for: facts only, or most of the answer removed. */
@@ -40,11 +43,17 @@ function ownNotes(answer: Answer, { input, ledger }: CopilotSession): string[] {
   const deposits = about('x:deposits', ledger.facts.keys()) && (about('x:deposits', cited) || about('x:debt', cited));
   return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : [])];
 }
-function finalise(answer: Answer, session: CopilotSession): Answer {
-  const { reframe, question } = session.input;
+/** `asked`: who noticed that advice was asked for. Only the gate's own cases were written as two sides, so only they are called that. */
+function finalise(answer: Answer, session: CopilotSession, asked: AskedBy): Answer {
+  const { question } = session.input;
   const clean = cleanUncited(answer, session.ledger, question);
   const noted = { ...clean, gaps: [...ownNotes(clean, session), ...clean.gaps] };
-  return reframe ? withReframe(noted) : noted;
+  if (!asked) return noted;
+  // "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick.
+  const companiesIn = companyFinder(session.ledger.companies.values());
+  const compared = new Set(usesOf(noted).flatMap((u) => u.citationIds).flatMap((id) => session.ledger.facts.get(id)?.company?.id ?? [])).size > 1;
+  const picks = parseComparison(noted.headline, companiesIn) !== null || (compared && new Set(companiesIn(noted.headline).map((c) => c.id)).size === 1);
+  return withReframe(picks ? { ...noted, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : noted, asked === 'rules' ? REFRAME_NOTE : NO_ADVICE_NOTE);
 }
 /** "10 saal ka dikhao": the board was changed and there is nothing to say about a figure. The reply is what the board did, in our words, and free like any plain order. */
 function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {
@@ -79,13 +88,16 @@ export async function runPlanner(input: CopilotInput, deps: AiDeps): Promise<Pla
 }
 
 /** The agent loop of the plan: draft, check, repair once, then remove what still fails. Touches no database. */
-export async function runCopilot(input: CopilotInput, deps: AiDeps): Promise<CopilotOutcome> {
+export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<CopilotOutcome> {
+  let input = asked;
   const session = new CopilotSession(input, deps);
   const { ledger } = session;
-  const { answer: written, failure } = await (input.depth === 'deep' ? runDeep(session) : runQuick(session));
+  const { answer: written, failure, asksForAdvice } = await (input.depth === 'deep' ? runDeep(session) : runQuick(session));
   if (input.signal.aborted) return cancelled(session);
   if (!written) return factsOnly(input, deps, { code: `ai_${failure ?? 'failed'}`, text: 'The AI could not finish this answer, so here are the figures and passages we found. It did not use your allowance.' }, session);
 
+  const advice: AskedBy = asked.reframe ? 'rules' : asksForAdvice ? 'model' : null;
+  input = { ...asked, reframe: advice !== null };
   const drawn = Boolean(input.board?.saves), tidy = (a: Answer) => tidyDraft(a, { drawn });
   const draft = tidy(written);
   if (!draft.sections.length) {
@@ -118,7 +130,7 @@ export async function runCopilot(input: CopilotInput, deps: AiDeps): Promise<Cop
   }
   const original = Math.max(countBlocks(draft), countBlocks(answer));
   const outcome = last.ok ? 'VERIFIED' : 'TRIMMED';
-  const final = finalise(trimmed.answer, session);
+  const final = finalise(trimmed.answer, session, advice);
   if (deps.adviceCheck && !(await isFreeOfAdvice(session, final))) {
     if (input.signal.aborted) return cancelled(session);
     // No verdict counts as a bad verdict: an answer nobody could check is not shown.
@@ -127,7 +139,7 @@ export async function runCopilot(input: CopilotInput, deps: AiDeps): Promise<Cop
   return {
     answer: final, citations: ledger.citations(usesOf(final)), outcome, cancelled: false, chargeable: trimmed.kept * 2 >= original && saysSomething(final, ledger),
     modelId: session.modelId, prompts: [...session.promptRefs.values()], usage: session.usage,
-    validation: { outcome, validatorVersion: last.validatorVersion, firstPass: first.ok, repaired: !first.ok, removedBlocks: trimmed.removed, issues, reason: null },
+    validation: { outcome, validatorVersion: last.validatorVersion, firstPass: first.ok, repaired: !first.ok, removedBlocks: trimmed.removed, advice, issues, reason: null },
     evidence: ledger.toAudit(), thesisDraft: session.draft.thesis,
   };
 }

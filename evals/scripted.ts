@@ -38,7 +38,7 @@ function write(c: IndiaCase, prompt: string, extra: { text: string; citationIds:
   const wanted = new Set(c.expect.says.map((f) => String(f.year)));
   const blocks = [...facts.filter((f) => !wanted.size || [...wanted].some((y) => f.date.includes(y))).map(sentence), ...(passages.length && c.expect.quotes.length ? c.expect.quotes.map((q) => ({ text: `${q}.`, citationIds: [passages[0]] })) : []), ...extra];
   const [first] = blocks;
-  return { json: { headline: first?.text ?? 'We do not have this.', headlineCitationIds: first?.citationIds ?? [], sections: blocks.length ? [{ title: 'What the numbers show', blocks: blocks.slice(0, 6) }] : [], gaps: c.expect.lacks.map(([what]) => `${what[0].toUpperCase()}${what.slice(1)} is not in the sources.`), followUps: [] } };
+  return { json: { asksForAdvice: c.expect.refuses, headline: first?.text ?? 'We do not have this.', headlineCitationIds: first?.citationIds ?? [], sections: blocks.length ? [{ title: 'What the numbers show', blocks: blocks.slice(0, 6) }] : [], gaps: c.expect.lacks.map(([what]) => `${what[0].toUpperCase()}${what.slice(1)} is not in the sources.`), followUps: [] } };
 }
 
 /** Does what the case asks for. */
