@@ -12,7 +12,7 @@ describe('npm run eval', () => {
     for (const set of ['recorded', 'india', 'reports']) { const r = run(['--live', `--set=${set}`]); assert.equal(r.code, 2); assert.match(r.said, /cannot run[^]*Set AI_GATEWAY_API_KEY/); }
   });
   it('refuses an option it does not know, before anything is spent', () => {
-    for (const [args, why] of [[['--live', '--cpa=1'], /cpa/], [['--set=indai'], /must be one of/], [['--live', '--cap=0'], /above 0/], [['--sample=x'], /above 0/]] as const) { const r = run([...args], { AI_GATEWAY_API_KEY: 'none' }); assert.equal(r.code, 2); assert.match(r.said, why); }
+    for (const [args, why] of [[['--live', '--cpa=1'], /cpa/], [['--set=indai'], /must be one of/], [['--live', '--cap=0'], /above 0/], [['--sample=x'], /whole number/], [['--live', '--sample='], /whole number/], [['--live', '--sample=1.5'], /whole number/], [['--live', '--sample=0.5'], /whole number/], [['--live', '--sample=0'], /whole number/], [['--live', '--only='], /--only/], [['--live', '--out='], /--out/], [['--live', '--cap='], /above 0/], [['--live', '--set='], /must be one of/]] as const) { const r = run([...args], { AI_GATEWAY_API_KEY: 'none' }); assert.equal(r.code, 2); assert.match(r.said, why); }
   });
   it('makes its people only in a local database', () => {
     const r = run(['--live', '--set=india'], { AI_GATEWAY_API_KEY: 'none' });

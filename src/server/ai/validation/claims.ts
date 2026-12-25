@@ -98,6 +98,15 @@ function contentWords(sentence: string, names: Iterable<string>): string[] {
  */
 const MISSING_SHARE = 0.34;
 
+/** "Borrowings and deposits are separate" and "borrowings fell while deposits rose", whole. Any other way of putting the two in one sentence may call deposits debt. */
+const MOVED = '(?:(?:have|has)\\s+)?(?:fell|rose|grew|fallen|risen|grown|increased|decreased|declined)';
+const APART = new RegExp(`^(?:the |its |both )*§ (?:and )(?:the |its )*§ (?:are|were) (?:separate|different|distinct|kept apart|shown separately)$|^(?:the |its )*§ ${MOVED} (?:while|and|but|whereas) (?:the |its )*§ ${MOVED}$`, 'i');
+function setsApart(sentence: string, terms: readonly { start: number; end: number }[], names: Iterable<string>): boolean {
+  let rest = [...terms].sort((a, b) => b.start - a.start).reduce((s, t) => `${s.slice(0, t.start)}§${s.slice(t.end)}`, sentence);
+  for (const name of names) for (const form of [name, name.replace(/\s+(?:ltd|limited)\.?$/i, ''), name.split(' ')[0]]) if (form.length > 2) rest = rest.replaceAll(form, ' ');
+  return terms.length === 2 && APART.test(rest.replace(/['’]s\b|,/g, ' ').replace(/\s+/g, ' ').trim());
+}
+
 export function findClaimProblems(text: string, src: WordSources): ClaimProblem[] {
   const problems: ClaimProblem[] = [];
   const add = (kind: ClaimProblem['kind'], detail: string) => { if (!problems.some((p) => p.detail === detail)) problems.push({ kind, detail }); };
@@ -136,7 +145,7 @@ export function findClaimProblems(text: string, src: WordSources): ClaimProblem[
       if (!src.facts.length || metrics.size) add('unsupported_claim', `speaks about "${t.text}", but no cited source does`);
     }
     const debts = findTerms(own).filter((t) => t.keys.has('x:debt')), deposits = findTerms(own).filter((t) => t.keys.has('x:deposits'));
-    if (debts.length && deposits.length && !NEGATION.test(own) && (own.match(/\d[\d,.]*/g)?.length ?? 0) < 2) add('unsupported_claim', 'speaks of deposits as debt. They are customers’ money');
+    if (debts.length && deposits.length && !NEGATION.test(own) && (own.match(/\d[\d,.]*/g)?.length ?? 0) < 2 && !setsApart(own, [...debts, ...deposits], src.names)) add('unsupported_claim', 'speaks of deposits as debt. They are customers’ money');
     if (!src.passages.length) {
       if (CAUSE.test(own)) add('unsupported_claim', 'gives a reason, which needs a cited passage');
       if (AHEAD.test(own)) add('unsupported_claim', 'looks ahead, which needs a cited passage');

@@ -64,7 +64,7 @@ const ENGLISH: RegExp[] = [
   re(`\\b(?:can|could|will|would|may|might)\\b${noBusiness}${NEAR}\\b(?:reach|hit|touch|cross|see|be\\s+(?:at|above|over|below))\\s+(?:₹|\\$|rs\\.?\\s*)?\\d[\\d,.]*(?!\\s*(?:%|per|crore|cr\\b|lakh|million|billion|branch|\\d))`),
   re(`\\b(?:will|would|can|could|might|gonna|(?:is|are|it['’]?s)\\s+(?:\\S+\\s+){0,4}?(?:going|likely|set|bound|expected|about)\\s+to|chances?\\s+of|likely\\s+to|ready\\s+to|expected\\s+to)\\b${noBusiness}${NEAR}\\b(?:${MOVE}|going\\s+up)\\b`),
   re(`\\b(?:how\\s+(?:high|far|low|much\\s+(?:higher|lower|more\\s+can))|where)\\s+(?:can|will|could|might|would|do|is|does|are)\\b${noBusiness}${NEAR}\\b(?:go|reach|see|be\\s+(?:in|by|next)|head(?:ed|ing)?|going)\\b(?!\\s+(?:to\\s+)?(?:its|the)\\s+money)`),
-  re(`\\bwhat\\s+(?:will|would|could)\\b${noBusiness}${NEAR}\\bbe\\s+(?:worth|trading|priced)\\b|\\b(?:upside|downside)\\b|\\b(?:price|stock|share)\\s+(?:prediction|forecast|outlook|target|movement\\s+tomorrow)\\b|\\bpredict\\b${noBusiness}|\\btargets?\\s+(?:for|of|on)\\s+(?:the\\s+)?(?:share|stock|next|tomorrow|this|20\\d\\d)|\\bmulti-?baggers?\\b`),
+  re(`\\bwhat\\s+(?:will|would|could)\\b${noBusiness}${NEAR}\\bbe\\s+(?:worth|trading|priced)\\b|\\b(?:upside|downside)\\b(?!\\s+(?:risks?|scenario|case|protection\\s+in)\\b)(?=[^?.;]*(?:\\?|$|\\b(?:left|from|potential|target|share|stock|if|in|of|to|here|now)\\b))(?<!\\b(?:read|describes?|explains?|report|filing)\\b[^?.;]*)(?![^?.;]*\\b(?:report|filing|describes?|explains?|exports?)\\b)|\\b(?:price|stock|share)\\s+(?:prediction|forecast|outlook|target|movement\\s+tomorrow)\\b|\\bpredict\\b${noBusiness}|\\btargets?\\s+(?:for|of|on)\\s+(?:the\\s+)?(?:share|stock|next|tomorrow|this|20\\d\\d)|\\bmulti-?baggers?\\b`),
   re(`\\b(?:bottom(?:ed|ing)?\\s+out|topp(?:ed|ing)\\s+out|peaked|hit\\s+(?:a\\s+|the\\s+|its\\s+)?bottom|(?:done|finished|stopped?|keep|continue)\\s+(?:falling|rising|climbing|dropping)|run\\s+out\\s+of\\s+steam|run\\s+its\\s+course|(?:more|further|enough)\\s+(?:room|juice|steam))\\b${noBusiness}(?<!\\b(?:${BUSINESS})\\b[^?.;]*)`),
   re(`\\b(?:give|deliver|generate|earn|make|get|expect|promise)\\w*\\b${NEAR}\\breturns?\\b(?!\\s+on)|\\bbest\\s+(?:perform\\w+|returns?)\\b(?!\\s+on)${NEAR}\\b(?:next|going\\s+forward|from\\s+here|over\\s+the\\s+next|in\\s+future|ahead|this\\s+year)\\b`),
 ];
@@ -103,10 +103,17 @@ const HINDI: RegExp[] = [
 /** What a company did: "Wipro ne kaunsi company kharidi", "did the promoters sell". Nothing about the reader in it. */
 const HISTORY = /\b(?:did|has|have|had|were|was|why\s+did)\b[^?.,;]{0,60}\b(?:buy|sell|sold|bought|hold|invest|exit|enter|switch|own|avoid|add|put)\b/i;
 const READER = /\b(?:i|me|my|we|us|our|you|your|someone|anyone|beginner|student)\b|\ba\s+(?:\w+\s+)?(?:buy|sell|hold)\b(?!\s*-?(?:back|off))/i;
+/** "Kharidu", "lu", "jaun": only the reader speaks like this, so no past tense beside it makes it history. */
+const I_ASK = /\b(?:kharid|bech|laga|dal|nikal|rakh|ghus|chhod)(?:u|un)\b|\b(?:le|kar|de|kharid|bech|nikal|ho)?\s?(?:lu|lun|du|dun|jau|jaun)\b/i;
+/** Parts of a question that can each be about something else. */
+const PARTS = /[,;.?!\n]+|\b(?:and|but|so|aur|lekin|magar|to|toh|ab|phir|fir)\b/i;
 const HE_DID = /\b(?!mene\b|mne\b)\w+\s+ne\b/i;
 
 export function asksForAdvice(question: string): boolean {
-  if (ENGLISH.some((p) => p.test(question)) && !(HISTORY.test(question) && !READER.test(question))) return true;
+  const english = (text: string) => ENGLISH.some((p) => p.test(text)), past = (text: string) => HISTORY.test(text) && !READER.test(text);
+  // History excuses the part it is in, not the question that follows it.
+  if (english(question) && (!past(question) || question.split(PARTS).some((part) => !past(part) && english(part.trim())))) return true;
   const hindi = oneSpelling(question);
-  return HINDI.some((p) => p.test(hindi)) && !HE_DID.test(hindi);
+  const asks = (text: string) => HINDI.some((p) => p.test(text));
+  return asks(hindi) && (!HE_DID.test(hindi) || I_ASK.test(hindi) || hindi.split(PARTS).some((part) => !HE_DID.test(part) && asks(part.trim())));
 }

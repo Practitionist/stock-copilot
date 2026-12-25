@@ -51,7 +51,7 @@ function finalise(answer: Answer, session: CopilotSession, asked: AskedBy): Answ
   if (!asked) return noted;
   // "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick.
   const companiesIn = companyFinder(session.ledger.companies.values());
-  const compared = new Set(usesOf(noted).flatMap((u) => u.citationIds).flatMap((id) => session.ledger.facts.get(id)?.company?.id ?? [])).size > 1;
+  const compared = new Set(usesOf(noted).flatMap((u) => u.citationIds).flatMap((id) => [session.ledger.facts.get(id)?.company?.id ?? [], ...(session.ledger.passages.get(id)?.companyIds ?? [])].flat())).size > 1;
   const picks = parseComparison(noted.headline, companiesIn) !== null || (compared && new Set(companiesIn(noted.headline).map((c) => c.id)).size === 1);
   return withReframe(picks ? { ...noted, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : noted, asked === 'rules' ? REFRAME_NOTE : NO_ADVICE_NOTE);
 }
@@ -70,6 +70,8 @@ function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {
 export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { code: string; text: string }, session?: CopilotSession): Promise<CopilotOutcome> {
   const { answer, ledger } = await buildFactsOnly({ question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
   // Written entirely by code, so it skips the clean-up meant for model text.
+  // A what-if that the model put on the board stays there, so what it is gets said here too.
+  if (input.board?.whatIf) answer.gaps.splice(1, 0, WHAT_IF_NOTE);
   const final = input.reframe ? withReframe(answer, answer.sections.some((s) => s.title.startsWith('Went ')) ? FACTS_REFRAME_NOTE : NO_ADVICE_NOTE, FACTS_FOLLOW_UPS) : answer;
   return {
     answer: final, citations: ledger.citations(usesOf(final)), outcome: 'FACTS_ONLY', chargeable: false, cancelled: false,

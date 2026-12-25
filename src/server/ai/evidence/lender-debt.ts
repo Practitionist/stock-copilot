@@ -20,11 +20,11 @@ export async function fundingOf(instrument: InstrumentRef, periods: number, { de
   const name = safeLabel(instrument.name, 60);
   const add = (l: StatementLines, what: string, key: string, input: Pick<FactInput, 'value' | 'unit' | 'formulaVersion'>): Known[] => {
     const currency = l.currency === 'INR' || l.currency === 'USD' ? l.currency : undefined;
-    // An amount we cannot label with its currency is worse than none.
-    if (input.value === null || (input.unit === 'currency' && !currency)) return [];
+    // An amount we cannot label with its currency is worse than none. That we looked and have nothing is kept as well.
+    const known = input.value !== null && (input.unit !== 'currency' || currency !== undefined);
     return [ledger.addFact({
-      ...input, dedupe: `${instrument.id}:${what}:${l.periodEnd}`, label: `${name}: ${what}, ${periodLabel(l.periodType, l.periodEnd)}`, currency: input.unit === 'currency' ? currency : undefined,
-      provenance: l.provenance, periodEnd: l.periodEnd, about: { metricKeys: [key], periodType: l.periodType, company: { id: instrument.id, name, country: instrument.country }, derived: input.formulaVersion !== null },
+      ...input, value: known ? input.value : null, reason: known ? null : 'Not in the accounts we have', dedupe: `${instrument.id}:${what}:${l.periodEnd}`, label: `${name}: ${what}, ${periodLabel(l.periodType, l.periodEnd)}`, currency: input.unit === 'currency' ? currency : undefined,
+      provenance: l.provenance, periodEnd: l.periodEnd, about: { metricKeys: [key], periodType: l.periodType, company: { id: instrument.id, name, country: instrument.country } }, // a level of its year, also where it is worked out
     })];
   };
   const amount = (what: string, key: 'borrowings' | 'deposits', name: string) => ({ what, facts: lines.flatMap((l) => add(l, what, name, { value: l.values[key], unit: 'currency', formulaVersion: null })) });
@@ -41,7 +41,7 @@ export async function fundingOf(instrument: InstrumentRef, periods: number, { de
 /** The same for an answer without a model, in place of the debt ratios a lender has no use for. */
 export async function lenderDebt(instrument: InstrumentRef, periods: number, ctx: { deps: AiDeps; ledger: EvidenceLedger }): Promise<{ sections: Answer['sections']; gaps: string[] }> {
   const name = safeLabel(instrument.name, 60);
-  const rows = (await fundingOf(instrument, periods, ctx)).map(({ what, facts }) => ({ what, blocks: facts.map((f) => ({ text: `${f.label}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) }));
+  const rows = (await fundingOf(instrument, periods, ctx)).map(({ what, facts }) => ({ what, blocks: facts.filter((f) => f.value !== null).map((f) => ({ text: `${f.label}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) }));
   const blocks = rows.flatMap((r) => r.blocks), missing = rows.filter((r) => r.blocks.length === 0).map((r) => r.what);
   return {
     sections: [{ title: `Why debt ratios do not fit ${name}`, blocks: [{ text: WHY[instrument.entityType === 'BANK' ? 'BANK' : 'NBFC'], citationIds: [] }] }, ...(blocks.length ? [{ title: `What it owes: ${name}`, blocks }] : [])],

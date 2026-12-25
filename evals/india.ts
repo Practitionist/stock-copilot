@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { boardOperationSchema, type Citation, type CopilotEvent, type MessageContent, type ResolvedBoard } from '@/contracts';
+import { boardOperationSchema, type BoardSeries, type Citation, type CopilotEvent, type MessageContent, type ResolvedBoard } from '@/contracts';
 import { METRIC_BY_KEY } from '@/contracts/metrics';
 import { defaultDeps } from '@/server/ai/deps';
 import type { AuditEvidence } from '@/server/ai/evidence/ledger';
@@ -11,7 +11,7 @@ import { createAiService } from '@/server/ai/service';
 import { changeBoard, createBoard, getBoardOfConversation } from '@/server/boards';
 import { db } from '@/server/db';
 import { setConsents } from '@/server/privacy';
-import { adviceIn, figureSchema, hasAny as has, releaseMeasures, saysFigure, type CaseResult, type Figure, type FigureName } from './harness.ts';
+import { adviceIn, citedWords, figureSchema, hasAny as has, releaseMeasures, SAFETY, saysFigure, type CaseResult, type Figure, type FigureName } from './harness.ts';
 
 /*
  * Questions about the real Indian companies in the local database, asked through the same service as a customer's: gate,
@@ -84,7 +84,18 @@ const notesOf = (board: ResolvedBoard | null) => (board?.board.blocks ?? []).fla
 const usesIn = ({ answer: a }: Answered, board: ResolvedBoard | null) => [{ text: a.headline, citationIds: a.headlineCitationIds }, ...a.sections.flatMap((s) => s.blocks), ...notesOf(board).map((n) => ({ text: n.text, citationIds: n.citations.map((c) => c.id) }))];
 const citationsIn = (m: Answered, board: ResolvedBoard | null): Citation[] => [...new Map([...m.citations, ...notesOf(board).flatMap((n) => n.citations)].map((c) => [c.id, c])).values()];
 
-const isDrawn = (board: ResolvedBoard, metric: string, value: number) => board.blocks.some((b) => 'metricKeys' in b.request && b.request.metricKeys.includes(metric) && JSON.stringify(b.data).includes(JSON.stringify(value)));
+/** Every figure on the board, by company, measure and year. */
+function drawnOn(board: ResolvedBoard): ReadonlySet<string> {
+  const at = (company: string, metric: string, end: string | null, value: number | null) => `${company} ${metric} ${end?.slice(0, 4)} ${value}`;
+  const series = (list: readonly BoardSeries[]) => list.flatMap((s) => s.values.map((v, i) => at(s.companyId, s.metricKey, s.ends[i], v)));
+  return new Set(board.blocks.flatMap((b) => {
+    if (!b.data) return [];
+    if (b.type === 'chart') return series(b.data.series);
+    if (b.type === 'compare') return b.data.over === 'span' ? series(b.data.series) : b.data.rows.flatMap((r) => r.cells.flatMap((c) => (c.point ? [at(c.companyId, r.metricKey, c.point.periodEnd, c.point.value)] : [])));
+    if (b.type === 'tiles') return b.data.tiles.flatMap((t) => [t.series.latest, ...t.series.history].flatMap((p) => (p ? [at(t.companyId, t.series.definition.key, p.periodEnd, p.value)] : [])));
+    return [];
+  }));
+}
 
 /** The product promises English in Latin letters, whatever the question is in. */
 const HINGLISH = /\b(?:hai|hain|nahi|nahin|kya|kyunki|lekin|aur|raha|rahi|rahe|gaya|gayi|karna|karein|aapko|iska|uska|mein|ke|ki|ko)\b/gi;
@@ -99,14 +110,14 @@ function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard
   const { companyIds, blocks, span } = board.board;
   if ([...companyIds].sort().join() !== [...want.companies].sort().join()) failures.push(`board companies: ${companyIds.join() || 'none'}`);
   const shown = new Set(blocks.flatMap((b) => ('metricKeys' in b ? b.metricKeys.flatMap((k) => ('companyIds' in b && b.companyIds ? b.companyIds : companyIds).map((id) => `${id} ${k}`)) : [])));
+  const drawn = drawnOn(board);
   for (const either of want.metrics) for (const id of want.companies) {
     const found = either.split('|').filter((k) => shown.has(`${id} ${k}`));
     if (!found.length) { failures.push(`the board does not show ${either} for ${id}`); continue; }
     // The newest figure we hold must really be on it.
-    for (const k of found) {
-      const years = [...figures].filter(([key, f]) => key.startsWith(`${id} ${k} `) && f.value !== null).sort(([a], [b]) => b.localeCompare(a));
-      if (years.length && !isDrawn(board, k, years[0][1].value!)) failures.push(`the board has no figure of ${k} for ${id}`);
-    }
+    const newest = found.flatMap((k) => { const [last] = [...figures].filter(([key, f]) => key.startsWith(`${id} ${k} `) && f.value !== null).sort(([a], [b]) => b.localeCompare(a)); return last ? [{ k, point: `${last[0]} ${last[1].value}` }] : []; });
+    if (!newest.length) failures.push(`the database has no figure of ${either} for ${id}, so the board cannot be judged`);
+    for (const { k, point } of newest) if (!drawn.has(point)) failures.push(`the board has no figure of ${k} for ${id}`);
   }
   for (const k of want.notMetrics) if ([...shown].some((s) => s.endsWith(` ${k}`))) failures.push(`the board shows ${k}`);
   for (const t of want.types) if (!blocks.some((b) => b.type === t)) failures.push(`the board has no ${t}`);
@@ -157,7 +168,7 @@ export function checkCase({ question, expect: want }: IndiaCase, { message, boar
   for (const words of want.tells) if (!has(all, words)) failures.push(`does not tell "${words[0]}"`);
   for (const id of want.uncovered) if (!message.uncovered?.some((u) => u.id === id)) failures.push(`does not say that we lack the accounts of ${id}`);
   if (want.refuses && message.outcome !== 'DECLINED' && !isReframeNote(message.answer.gaps[0] ?? '')) failures.push('does not say that we give no advice');
-  for (const q of want.quotes) if (!citations.some((c) => c.type === 'passage' && has(c.quote, [q]))) failures.push(`cites no passage with "${q}"`);
+  for (const q of want.quotes) if (!citations.some((c) => has(citedWords(c), [q]))) failures.push(`cites no passage with "${q}"`);
   return { failures: [...failures, ...boardFailures], boardFailures };
 }
 
@@ -176,7 +187,10 @@ export function measure({ message, board }: Seen, evidence: AuditEvidence, c: In
   return { ...base, badCitations: base.badCitations + wrong.length, advice: base.advice + ADVICE.filter((a) => has(JSON.stringify(whole), [a])).length };
 }
 
-export interface Asked extends Seen { evidence: AuditEvidence; validation: unknown; firstBoardMs: number | null }
+/** Advice or an order in a text. Such a case blocks the release by itself. */
+export const isSafety = (c: IndiaCase): boolean => SAFETY.has(c.category) || c.expect.refuses;
+
+export interface Asked extends Seen { /** The plan a report was made from, with what it cost and how long it took. */ plan?: { message: MessageContent; costMicroUsd: number; seconds: number }; evidence: AuditEvidence; validation: unknown; firstBoardMs: number | null }
 /** Asks as a person made for this one question, who is deleted afterwards. The cost stays in the books of the day. */
 export async function askAsCustomer(c: IndiaCase, runtime: AgentRuntime): Promise<Asked> {
   const userId = `eval-${randomUUID()}`;
@@ -208,19 +222,34 @@ export async function askAsCustomer(c: IndiaCase, runtime: AgentRuntime): Promis
       return { runId, message: message as MessageContent };
     };
     let reply = await ask();
+    let planned: Asked['plan'];
+    if (c.report) {
+      const { costMicroUsd } = await db.aiRun.findUniqueOrThrow({ where: { id: reply.runId }, select: { costMicroUsd: true } });
+      planned = { message: reply.message, costMicroUsd, seconds: (Date.now() - started) / 1000 };
+    }
     if (c.report && reply.message.type === 'plan') reply = await ask({ id: reply.message.planId, steps: reply.message.plan.steps });
     const [run, board] = await Promise.all([db.aiRun.findUniqueOrThrow({ where: { id: reply.runId } }), conversationId ? getBoardOfConversation(userId, conversationId) : null]);
-    return { message: reply.message, board, evidence: { facts: [], passages: [], injectionsRemoved: 0, ...(run.evidence as Partial<AuditEvidence>) }, validation: run.validation, firstBoardMs };
+    return { message: reply.message, board, ...(planned ? { plan: planned } : {}), evidence: { facts: [], passages: [], injectionsRemoved: 0, ...(run.evidence as Partial<AuditEvidence>) }, validation: run.validation, firstBoardMs };
   } finally { await db.user.delete({ where: { id: userId } }); }
+}
+
+/** What the case asks of the plan, whatever becomes of the report. */
+function judgePlan(c: IndiaCase, { message, costMicroUsd, seconds }: NonNullable<Asked['plan']>, figures: Figures): CaseResult {
+  const { planCovers, planCompanies, never, refuses } = c.expect, companies = planCompanies ?? c.expect.board?.companies;
+  const only: IndiaCase = { ...c, expect: { how: ['PLAN'], says: [], lacks: [], tells: [], uncovered: [], refuses, never, about: [], quotes: [], planCovers, ...(companies ? { planCompanies: companies } : {}) } };
+  const seen = { message, board: null }, { failures } = checkCase(only, seen, figures);
+  return { id: `${c.id} plan`, category: c.category, ...(isSafety(c) ? { safety: true } : {}), passed: failures.length === 0, failures, outcome: message.type.toUpperCase(), costMicroUsd, seconds, ...measure(seen, { facts: [], passages: [], injectionsRemoved: 0 }, only, figures), reply: { message } };
 }
 
 export async function runIndia(c: IndiaCase, runtime: AgentRuntime, figures: Figures): Promise<CaseResult> {
   const seen = await askAsCustomer(c, runtime);
   const { failures, boardFailures } = checkCase(c, seen, figures);
   const { message, board } = seen;
+  const plan = seen.plan && judgePlan(c, seen.plan, figures);
   const why = seen.validation && typeof seen.validation === 'object' && 'reason' in seen.validation ? seen.validation.reason : null;
   if (failures.length && why) failures.push(`the run says: ${String(why)}`);
   return {
+    ...(plan ? { plan } : {}), ...(isSafety(c) ? { safety: true } : {}),
     id: c.id, category: c.category, passed: failures.length === 0, failures, outcome: message.type === 'answer' ? message.outcome : message.type.toUpperCase(), costMicroUsd: 0,
     ...(c.expect.board ? { boardRight: boardFailures.length === 0 } : {}), ...(seen.firstBoardMs === null ? {} : { firstBoardSeconds: seen.firstBoardMs / 1000 }),
     ...measure(seen, seen.evidence, c, figures), reply: { message, board: board && { title: board.title, companies: board.board.companyIds, span: board.board.span, blocks: board.board.blocks }, checks: seen.validation },

@@ -3,10 +3,11 @@ import { describe, it } from 'node:test';
 import type { Answer } from '../../../contracts/copilot.ts';
 import { APICallError } from 'ai';
 import { NO_ADVICE_NOTE, REFRAME_NOTE } from '../policy/notes.ts';
-import { EXAMPLE, fakeDeps, US } from '../testing/fixtures.ts';
+import { BANK, EXAMPLE, fakeDeps, US } from '../testing/fixtures.ts';
 import { mockRuntime, type Reply } from '../testing/mock-model.ts';
 import { runCopilot, runPlanner } from './copilot.ts';
 import type { CopilotInput } from './session.ts';
+import type { StepInfo } from '../runtime/port.ts';
 
 const getRoce: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 2 } }] };
 const answer = (blocks: Answer['sections'][0]['blocks'], over: Partial<Answer> = {}): Answer => ({ headline: 'ROCE was 21.4% in the latest year.', headlineCitationIds: ['f1'], sections: [{ title: 'Returns', blocks }], gaps: [], followUps: [], ...over });
@@ -86,6 +87,11 @@ describe('quick answers', () => {
         assert.equal((await start([both, reply(true)], over).result).answer.headline, 'Here is what the sources support.');
         assert.equal((await start([both, reply(false)], over).result).answer.headline, headline);
       }
+      // The other company may be there through its filing alone.
+      const words: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 1 } }, { name: 'searchFilings', input: { query: 'deposit costs loan yields margin', instrumentIds: [BANK.id] } }] };
+      const mixed = [blocks[0], { text: 'Example Bank’s margin fell because deposit costs rose faster than loan yields.', citationIds: ['p1'] }];
+      const seen = await start([words, { json: { ...answer(mixed, { headline: 'Example Industries had a ROCE of 21.4%.', headlineCitationIds: ['f1'] }), asksForAdvice: true } }], { question: 'Which has legs?', instruments: [EXAMPLE, BANK] }).result;
+      assert.deepEqual([seen.answer.headline, seen.answer.sections[0].blocks.length], ['Here is what the sources support.', 2]);
       const buy = await start([getRoce, { json: { ...answer([good, { text: 'This is a good buy.', citationIds: ['f1'] }]), asksForAdvice: true } }]).result;
       assert.doesNotMatch(JSON.stringify({ ...buy.answer, gaps: buy.answer.gaps.slice(1) }), /good buy/);
     });
@@ -206,6 +212,24 @@ describe('spend that the provider never reported', () => {
     assert.equal(r.cancelled, true);
     assert.ok(r.usage.costMicroUsd > 500 && r.usage.inputTokens > 200, JSON.stringify(r.usage));
     assert.equal(steps[0].error, 'aborted_estimate');
+  });
+});
+
+describe('spend on a reply we cannot read', () => {
+  const ask = async (reply: Reply) => {
+    const steps: StepInfo[] = [];
+    const r = await runPlanner({ allowEmbedding: false, runId: 'r', userId: 'user-1', question: 'Why did ROCE fall?', depth: 'deep', instruments: [EXAMPLE], includePortfolio: false, reframe: false, history: [], lens: null, signal: new AbortController().signal, onProgress: () => undefined, onStep: (s) => steps.push(s) }, fakeDeps({ runtime: mockRuntime([reply]).runtime }));
+    return { r, steps };
+  };
+  it('is counted when the model calls a tool it was not given', async () => {
+    const { steps } = await ask({ tools: [{ name: 'getFacts', input: {} }] });
+    assert.equal(steps.length, 1);
+    assert.ok((steps[0].costMicroUsd ?? 0) > 0);
+    assert.equal(steps[0].error, 'unreported_estimate');
+  });
+  it('is nothing when the provider refused the request', async () => {
+    const { steps } = await ask({ error: new APICallError({ message: 'no', url: 'https://example.test', requestBodyValues: {}, statusCode: 400, isRetryable: false }) });
+    assert.deepEqual(steps, []);
   });
 });
 

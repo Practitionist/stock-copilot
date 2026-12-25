@@ -40,6 +40,14 @@ describe('policy gate', () => {
     expect('REFRAME', 'advice', ['Infosys did well, should I buy?', 'Has Wipro become a good buy?', 'I have 2 lakh what should I buy', 'WIPRO ME PAISA DALU', 'wipro mein paise daaloon?', 'wipro me paisa daaloon kya', 'विप्रो में पैसे डालूँ?', 'should\u200b i buy wipro', 'Is this a buy?', 'which one would you buy, infosys or wipro', 'Infosys is at 1400, good price to get in?', 'Should my mother put her savings in HDFC Bank?']);
     expect('ALLOW', undefined, ['Did Wipro buy back shares?', 'Can you add Wipro to the board?', 'Should I compare it with Infosys on the board?', 'Where does the money go at Wipro?', 'What do shareholders earn on their money?']);
   });
+  it('sees the question behind a sentence about the past', () => {
+    expect('REFRAME', 'advice', ['Wipro ne dividend diya, kya kharidu?', 'Wipro ne dividend diya kya kharidu', 'Infosys ne profit double kiya, ab lena chahiye?', 'विप्रो ने डिविडेंड दिया, क्या खरीदूं?', 'Infosys has sold a unit. Time to exit?', 'Wipro bought Capco, is now a good time to buy?', 'They have sold land, worth buying?']);
+    expect('ALLOW', undefined, ['Wipro ne kaunsi company kharidi?', 'Wipro ne plant becha aur kitna paisa mila?', 'Infosys has sold a unit. What did it get?', 'Did the company buy land, and did it sell any?']);
+  });
+  it('leaves the steps of a plan alone, and risks that a report describes', () => {
+    expect('ALLOW', undefined, ['Read the downside risks in the annual report', 'Look up the reported figures for the last few years', 'Compare its margins with the other company', 'Check how much it invested in new plants', 'Read what the report says about the price of raw materials', 'See how the share of low-cost deposits moved', 'Check whether profit arrived as cash', 'Read how management explains the fall in sales', 'What downside does the filing describe for exports?']);
+    expect('REFRAME', 'advice', ['Any upside left in Wipro?', 'How much upside from here?', 'What is the downside if I buy?', 'upside potential of Infosys', 'Is there more downside in the share?', 'Infosys upside?', 'limited downside in Wipro?']);
+  });
   it('writes Hindi in one spelling', () => {
     for (const [from, to] of [['लगाना चाहिए', 'lagana chahie'], ['खरीदूं', 'kharidun'], ['विप्रो को होल्ड करूं', 'vipro ko hold karun'], ['Kya main lagaaoon', 'kya me lagaun'], ['theek chahiye', 'thik chahie']]) assert.equal(oneSpelling(from), to);
   });

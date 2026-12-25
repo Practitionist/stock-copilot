@@ -10,8 +10,9 @@ import { findTerms, GROWTH_KEYS, type Term } from './terms.ts';
 export interface CompanySpot { start: number; end: number; id: string; text: string }
 type Finder = (text: string) => CompanySpot[];
 
-const YEAR = /\bfy\s?'?(20\d\d|\d\d)(?!\d)|(?<![\d.,])(20\d\d)(?![\d%])/gi;
-export const yearsIn = (text: string): number[] => [...text.matchAll(YEAR)].map((m) => Number(m[1] ?? m[2])).map((y) => (y < 100 ? 2000 + y : y));
+/** "FY2024-25" is the year that ends in 2025, as everywhere in India. "2027 crore" and "₹2027" are amounts, and "2027 machines" is a count. */
+const YEAR = /\bfy\s?'?(20\d\d|\d\d)(?:\s?[-–/]\s?(\d\d))?(?![\d%])|(?<![\d.,₹$]|₹\s|\brs\.?\s|\binr\s)(20\d\d)(?:[-–/](\d\d))?(?![\d%]|[.,]\d|\s?(?:%|x\b|crores?|cr\b|lakhs?|million|billion|thousand|rupees?|dollars?|rs\b|inr\b|usd\b|times|days|machines|units|people|employees|branches|shares|customers|clients|stores|plants))/gi;
+export const yearsIn = (text: string): number[] => [...text.matchAll(YEAR)].map((m) => Number(m[2] ?? m[1] ?? m[4] ?? m[3])).map((y) => (y < 100 ? 2000 + y : y));
 const yearOf = (f: Fact) => Number(f.periodEnd?.slice(0, 4));
 const words = (list: string) => new Set(list.trim().split(/\s+/));
 const cut = (text: string, spots: readonly { start: number; end: number }[]) => [...spots].sort((a, b) => b.start - a.start).reduce((s, { start, end }) => `${s.slice(0, start)} ${s.slice(end)}`, text);

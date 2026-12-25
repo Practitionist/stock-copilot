@@ -95,6 +95,11 @@ describe('numbers a model writes', () => {
     // A change is not a level: "3% less" does not mean a margin of 3%.
     for (const t of ['agar margin 3% kam ho jaye', 'margin 3% gir jaye toh', 'agar margin 3% badh jaye', 'margin 3% se ghat jaye', 'if margins are 3% lower']) assert.match(check(t, { operatingMargin: 3 })!, /not in the reader/, t);
   });
+  it('are levels, not limits or ranges', () => {
+    for (const [t, a] of [['What if revenue growth 10% se kam ho?', { revenueGrowth: -10 }], ['What if revenue growth 10% se kam ho?', { revenueGrowth: 10 }], ['sales growth 10% se zyada ho', { revenueGrowth: 10 }], ['what if growth is less than 10%', { revenueGrowth: 10 }], ['what if growth is less than 10%', { revenueGrowth: -10 }], ['what if margins are above 18%', { operatingMargin: 18 }], ['kam se kam 10% growth ho', { revenueGrowth: 10 }],
+      ['What if revenue growth 10% aur 18% ke beech rahe?', { operatingMargin: 18 }], ['What if revenue growth 10% aur 18% ke beech rahe?', { revenueGrowth: 18 }], ['what if margins stay between 10% and 18%', { operatingMargin: 10 }], ['what if revenue growth is 10% and 18%', { operatingMargin: 18 }]] as const) assert.match(check(t, a) ?? 'accepted', /not in the reader/, `${t} ${JSON.stringify(a)}`);
+    for (const [t, a] of [['revenue growth 10% aur operating margin 18%', { revenueGrowth: 10, operatingMargin: 18 }], ['agar margin 15% ho aur sales 10% badhe', { operatingMargin: 15, revenueGrowth: 10 }], ['margins slip to 18% and it grows 12%', { operatingMargin: 18, revenueGrowth: 12 }], ['sales 10% gir jaye', { revenueGrowth: -10 }]] as const) assert.equal(check(t, a), null, t);
+  });
   it('are not taken from years, money or multiples', () => {
     for (const q of ['what if this goes on for 3 years', 'what if it earns ₹3 crore', 'what if it trades at 3x']) assert.match(check(q, { revenueGrowth: 3 })!, /not in the reader/, q);
   });

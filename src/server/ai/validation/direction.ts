@@ -60,6 +60,7 @@ export interface DirectionSources { facts: readonly Fact[]; /** Every fact of th
 /** What is wrong with the movement a sentence claims, or null. `carried` are the measures of the sentence before, for "It improved". */
 export function directionProblem(sentence: string, src: DirectionSources, carried: readonly Term[] = []): string | null {
   const terms = findTerms(sentence).filter((t) => !/^earned$/i.test(t.text));
+  const today = sentence.replace(OLDER, ' '), years = [...new Set(yearsIn(today))];
   const usable = src.facts.filter((f) => f.value !== null && !f.derived && f.metricKeys?.length === 1);
   const named = src.companiesIn?.(sentence) ?? [];
   for (const part of partsOf(sentence, terms)) {
@@ -81,7 +82,7 @@ export function directionProblem(sentence: string, src: DirectionSources, carrie
       // Beside figures of two companies and no name, the one whose figure is written is meant.
       const given = new Set(g.facts.filter((f) => holds(text, f)).map((f) => f.company?.id));
       const about = [...(given.size ? given : new Set(g.facts.map((f) => f.company?.id)))];
-      const found = about.map((company) => moved(sentence, { ...g, facts: g.facts.filter((f) => f.company?.id === company) }, hits, flat, src.allFacts));
+      const found = about.map((company) => moved(text, today, years.length === 1 ? years[0] : null, { ...g, facts: g.facts.filter((f) => f.company?.id === company) }, hits, flat, src.allFacts));
       const why = found.find((w) => w !== null && w !== alone(g.what)) ?? (found.every((w) => w === alone(g.what)) ? found[0] : null);
       if (why) return why;
     }
@@ -89,9 +90,12 @@ export function directionProblem(sentence: string, src: DirectionSources, carrie
   return null;
 }
 
+/** The figure something is compared with, and its year: "down from 23.1%", "lower than the 3.61% of FY25". Not what the sentence says of now. */
+const OLDER = /\b(?:from|than|against|versus|vs\.?|compared\s+(?:with|to))\s+(?:the\s+|about\s+)*[₹$]?\s?\d[\d,.]*\d?\s*(?:%|(?:lakh\s+)?crore\b|lakh\b|billion\b|million\b|days\b)?(?:\s+(?:in|of|for)\s+(?:the\s+year\s+to\s+march\s+)?(?:fy\s?'?)?(?:20)?\d\d\b)?/gi;
 const alone = (what: string) => `says "${what}" moved, but there is no earlier figure to compare with`;
 const FROM = /\b(?:since|from|between)\s+(?:the\s+year\s+to\s+march\s+)?(?:fy\s?'?)?(20\d\d|\d\d)\b(?!\s*%|[.,]\d)/i;
-function moved(sentence: string, { what, growth, facts }: { what: string; growth: boolean; facts: readonly Fact[] }, hits: readonly Hit[], flat: boolean, all: readonly Fact[]): string | null {
+/** `sentence` is the part that speaks of this move, `whole` the sentence without what it compares with. `year` is the only one the whole sentence names, as in "In FY2024, ROCE rose". */
+function moved(sentence: string, whole: string, year: number | null, { what, growth, facts }: { what: string; growth: boolean; facts: readonly Fact[] }, hits: readonly Hit[], flat: boolean, all: readonly Fact[]): string | null {
   const rate = growth ? undefined : facts.find((f) => GROWTH_KEYS.has(f.metricKeys![0]));
   const levels = facts.filter((f) => growth || !GROWTH_KEYS.has(f.metricKeys![0])).sort(byNewest);
   if (!levels.length && !rate) return null;
@@ -107,8 +111,8 @@ function moved(sentence: string, { what, growth, facts }: { what: string; growth
   if (!levels.length) return null;
   // "Since FY2022" and "from FY2022 to FY2025" name the year to compare with.
   const start = FROM.exec(sentence)?.[1], from = start === undefined ? null : Number(start) + (start.length === 2 ? 2000 : 0);
-  const years = yearsIn(sentence).filter((y) => y !== from);
-  const now = levels.find((f) => holds(sentence, f)) ?? levels.find((f) => years.length === 1 && yearOf(f) === years[0]) ?? levels[0];
+  const current = sentence.replace(OLDER, ' '), own = yearsIn(current).filter((y) => y !== from), years = own.length || year === null || year === from ? own : [year];
+  const now = levels.find((f) => holds(current, f)) ?? levels.find((f) => own.length === 1 && yearOf(f) === own[0]) ?? levels.find((f) => holds(whole, f)) ?? levels.find((f) => years.length === 1 && yearOf(f) === years[0]) ?? levels[0];
   const earlier = all.filter((o) => o.value !== null && o.periodType === now.periodType && o.company?.id === now.company?.id && !o.derived && shareKey(new Set(o.metricKeys), new Set(now.metricKeys)) && (o.periodEnd ?? '') < (now.periodEnd ?? '')).sort(byNewest);
   const before = from !== null && from < yearOf(now) ? earlier.find((o) => yearOf(o) === from) : earlier[0];
   if (!before) return alone(what);

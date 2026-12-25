@@ -136,8 +136,9 @@ describe('facts-only answers', () => {
   it('says when the year that was asked about is not among the figures', async () => {
     const gaps = async (question: string) => (await buildFactsOnly({ question, userId: 'u', instruments: [EXAMPLE], reason: 'AI is off.', allowEmbedding: false }, fakeDeps())).answer.gaps.join(' ');
     for (const q of ['What was the profit in FY2027?', 'FY27 ka profit kitna raha?', 'profit in 2027?']) assert.match(await gaps(q), /We have no accounts of Example Industries for 2027 yet\. The newest are for the year to 31 March 2026\./, q);
+    assert.match(await gaps('What was the profit in FY2026-27?'), /for 2027 yet/);
     assert.match(await gaps('What was the profit in FY2020?'), /The figures here are not for 2020/);
-    for (const q of ['What was the profit in FY2026?', 'What is the profit?', 'Is profit above 2,027 crore?']) assert.doesNotMatch(await gaps(q), /accounts of|not for/, q);
+    for (const q of ['What was the profit in FY2026?', 'What is the profit?', 'Is profit above 2,027 crore?', 'Is profit above 2027 crore?', 'Is profit above ₹2027?', 'Did it sell 2027 machines?', 'profit in FY2025-26?']) assert.doesNotMatch(await gaps(q), /accounts of|not for/, q);
   });
   it('knows when a name fits several companies, and when it is only a word', async () => {
     const make = (symbol: string, name: string) => ({ ...EXAMPLE, id: `NSE:${symbol}`, symbol, name });

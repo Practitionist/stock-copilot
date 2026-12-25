@@ -55,6 +55,11 @@ describe('which way a figure moved', () => {
       ['Betasoft ne ROCE badhaya 15.92% tak.', ROCE], ['Betasoft ka ROCE sudhra.', ROCE], ['Betasoft managed to improve its ROCE.', ROCE], ['Returns on capital perked up to 15.92%.', ROCE], ['Betasoft’s ROCE topped last year’s level.', ROCE], ['Betasoft’s ROCE exceeded last year’s.', ROCE], ['Betasoft’s ROCE is on the rise.', ROCE], ['Improved ROCE: 15.92%.', ROCE],
     ]), []);
   });
+  it('reads each half of a sentence with its own figure and year', () => {
+    const three = ['b:roce:2025', 'b:roce:2024', 'b:roce:2023'];
+    assert.deepEqual(refused([['Betasoft’s ROCE rose to 16.63% in FY2024, but fell to 15.92% in FY2025.', ...three], ['Betasoft’s ROCE rose to 16.63% in FY2024 and fell to 15.92% in FY2025.', ...three], ['In FY2024, Betasoft’s ROCE rose.', ...three], ['Betasoft’s ROCE rose in FY2023-24.', ...three]]), []);
+    assert.deepEqual(passed([['Betasoft’s ROCE fell to 16.63% in FY2024, but rose to 15.92% in FY2025.', ...three], ['Betasoft’s ROCE rose to 16.63% in FY2024, but improved to 15.92% in FY2025.', ...three], ['In FY2024, Betasoft’s ROCE fell.', ...three], ['Betasoft’s ROCE rose in FY2024-25.', ...three]]), []);
+  });
   it('needs an earlier figure to say that anything moved', () => {
     const alone: EvidenceIndex = { ...evidence, facts: new Map([[ROCE, evidence.facts.get(ROCE)!]]) };
     for (const t of ['Betasoft improved its ROCE to 15.92%.', 'Betasoft cut its ROCE to 15.92%.', 'Betasoft’s ROCE fell to 15.92%.']) assert.ok(checkText({ where: '', text: t, citationIds: [ROCE], requireCitation: true }, alone).length, t);

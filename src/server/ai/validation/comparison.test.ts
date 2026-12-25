@@ -28,7 +28,7 @@ describe('one company against another', () => {
     const rows: [string, string[]][] = [
       ['Alphatech has a higher ROCE than Betasoft.', ROCE],
       ['Alphatech earned a higher ROCE than Betasoft: 33.54% against 15.92% in FY2025.', ROCE],
-      ['Betasoft had a lower ROCE than Alphatech in FY2025.', ROCE],
+      ['Betasoft had a lower ROCE than Alphatech in FY2025.', ROCE], ['Alphatech had a higher ROCE than Betasoft in FY2024-25.', ROCE], ['Alphatech had a higher ROCE than Betasoft in FY24-25.', ROCE], ['Alphatech had a higher ROCE than Betasoft in 2024-25.', ROCE],
       ['Betasoft’s ROCE was lower than Alphatech’s: 15.92% versus 33.54%.', ROCE],
       ['Alphatech had the higher ROCE in FY2025, at 33.54%, while Betasoft’s was 15.92%.', ROCE],
       ['Of Alphatech and Betasoft, Alphatech had the higher ROCE.', ROCE],
@@ -54,6 +54,7 @@ describe('one company against another', () => {
       ['Alphatech has a higher net margin than Betasoft.', [...ROCE, 'a:net_margin:2025', 'b:net_margin:2025']], ['Alphatech has a higher operating margin than Betasoft.', ROCE], ['Alphatech had a higher ROCE than Betasoft in FY2024.', [...ROCE, 'a:roce:2024', 'b:roce:2024']],
       ['Alphatech has had a higher ROCE than Betasoft.', [...ROCE, 'a:roce:2024', 'b:roce:2024']], ['Alphatech has a higher ROCE than Betasoft.', ['a:roce:2025', 'b:roce:2024']], ['Alphatech has a higher ROCE than Betasoft.', ['a:roce:2025']], ['Alphatech has higher gross bad loans than Betasoft.', ['a:gross_npa:2025', 'b:gross_npa:2025']],
       ['Alphatech has higher revenue than Gammalabs.', ['a:revenue:2025', 'g:revenue:2025']], ['Alphatech has higher revenue than Betasoft.', ['a:revenue_growth_yoy:2025', 'b:revenue_growth_yoy:2025', 'a:revenue:2025', 'b:revenue:2025']], ['Alphatech has higher revenue than Betasoft.', ['a:revenue_growth_yoy:2025', 'b:revenue_growth_yoy:2025']], ['Alphatech has a higher profit than Betasoft.', ['a:operating_margin:2025', 'b:operating_margin:2025', 'a:net_income:2025', 'b:net_income:2025']],
+      ['Alphatech had a higher ROCE than Betasoft in FY2023-24.', [...ROCE, 'a:roce:2024', 'b:roce:2024']],
       // Three names, a name we do not know, two things at once.
       ['Alphatech and Betasoft have a higher ROCE than Dr Deltas’s.', [...ROCE, 'd:roce:2025']], ['Alphatech has a higher ROCE than Zetacorp.', ROCE], ['Alphatech has a higher ROCE and net margin than Betasoft.', [...ROCE, 'a:net_margin:2025', 'b:net_margin:2025']], ['Alphatech has a higher ROCE than Betasoft and a higher net margin.', [...ROCE, 'a:net_margin:2025', 'b:net_margin:2025']],
       // Advice, forecasts, reasons and numbers riding on a true comparison.

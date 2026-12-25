@@ -67,6 +67,16 @@ describe('the copilot and the board', () => {
     assert.equal(r.result.answer.gaps[0], WHAT_IF_NOTE);
     assert.equal(r.seen.length, 2, 'no repair was paid for');
   });
+  it('keeps that note in every fall-back, because the what-if stays on the board', async () => {
+    const scenario = add({ type: 'scenario', companyId: EXAMPLE.id, assumptions: { operatingMargin: 18 } }), first = { tools: [getRoce, edit(companies, scenario)] };
+    const wrong = { json: { ...answer.json, headline: 'ROCE will reach 30%.', sections: [{ title: 'Returns', blocks: [{ text: 'ROCE will reach 30%.', citationIds: ['f1'] }] }] } };
+    const empty = { json: { ...answer.json, headline: '', headlineCitationIds: [], sections: [], asksForAdvice: true } };
+    for (const [replies, adviceCheck, reason] of [[[first, wrong, wrong], false, 'nothing_supported'], [[first, answer, { json: { advice: true } }], true, 'advice_check'], [[first, empty], false, 'nothing_to_support'], [[first, { text: 'no json' }], false, 'ai_no_output']] as const) {
+      const { result } = await run([...replies], { question: 'What happens to ROCE if margins are 18%?', adviceCheck });
+      assert.deepEqual([result.outcome, result.validation.reason, result.answer.gaps.filter((g) => g === WHAT_IF_NOTE).length], ['FACTS_ONLY', reason, 1]);
+      assert.notEqual(result.answer.gaps[0], WHAT_IF_NOTE, 'the reason or our advice note stays first');
+    }
+  });
   it('explains a refusal in plain words, accepts one correction, and then stops listening', async () => {
     const good = await run([{ tools: [getRoce, edit(companies, line(['ebitda_margin']))] }, { tools: [edit(companies, line(['roce']))] }, answer]);
     assert.match(good.seen[1], /The board was not changed.*no measure called .*ebitda_margin.*try once more/);

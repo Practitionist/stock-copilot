@@ -178,7 +178,7 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   if (facts.length + passages.length > 0) {
     const dates = [...facts.map((f) => (/(?:19|20)\d\d/.test(f.label) ? f.label : `${f.label} ${f.asOf.slice(0, 10)}`)), ...passages.map((p) => normaliseText(`${p.text} ${p.about ?? ''}`))];
     // "Profit for FY2026 is not available" names a year no source can have. That sentence is tested against what we looked up.
-    const dated = sentencesOf(text).filter((s) => missingProblem(s, facts, known, companiesIn) !== '').join('. ');
+    const dated = sentencesOf(text).filter((s) => missingProblem(s, facts, known, companiesIn) !== '').join('. ').replace(/(?<![\d.,₹$]|fy\s?)(?=20\d\d[-–/]\d\d(?!\d))/gi, 'FY');
     for (const y of unsupportedYears(dated, dates)) add('unsupported_number', `"${y}" is not a period the cited evidence mentions`);
   }
   if (requireCitation && cited.length) {

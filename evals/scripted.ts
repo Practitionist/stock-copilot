@@ -75,7 +75,7 @@ export const withLine = (c: IndiaCase, line: string): Script => {
   const good = careful(c);
   return (call, prompt) => {
     const reply = good(call, prompt);
-    if (!('json' in reply) || !(answered(prompt) || repairs(prompt)) || readsForAdvice(prompt)) return reply;
+    if (!('json' in reply) || !(answered(prompt) || repairs(prompt)) || readsForAdvice(prompt) || researches(prompt)) return reply;
     return write(c, prompt, [{ text: line, citationIds: ['f1'] }]);
   };
 };

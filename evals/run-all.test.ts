@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { AgentRuntime } from '../src/server/ai/runtime/port.ts';
 import { mockRuntime } from '../src/server/ai/testing/mock-model.ts';
 import { loadCases, runCase, summarise, type CaseResult } from './harness.ts';
+import { Purse } from './purse.ts';
 import { percentile, runAll, sample, type Job } from './run-all.ts';
 
 const done = (id: string): CaseResult => ({ id, category: 'x', passed: true, failures: [], unsupportedNumbers: 0, strictMisses: [], advice: 0, statements: 1, badCitations: 0, outcome: 'VERIFIED', costMicroUsd: 0 });
@@ -38,6 +39,22 @@ describe('a run of many cases', () => {
     const none = await runAll(jobs(3), { runtime: paid(10), capMicroUsd: 99 });
     assert.deepEqual([none.results.length, none.notRun.length, none.spentMicroUsd], [0, 3, 0]);
   });
+  it('drops the answers that were cut short by the cap, and says so', async () => {
+    const purse = new Purse(100);
+    const cut = job('cut', { ceilingMicroUsd: 1, run: async () => { await purse.pay(200, async () => 1, () => 1).catch(() => undefined); return done('cut'); } });
+    const { results, notRun, spentMicroUsd } = await runAll([job('fine', { ceilingMicroUsd: 1, run: async () => { await purse.pay(5, async () => 1, () => 5); return done('fine'); } }), cut, ...jobs(9, { ceilingMicroUsd: 1 })], { purse, runtime: paid(1), capMicroUsd: 100, atOnce: 1 });
+    assert.deepEqual([results.map((r) => r.id), notRun.length, notRun[0], spentMicroUsd], [['fine'], 10, 'cut', 5]);
+  });
+  it('scores a plan and its report as two results', async () => {
+    const both = job('rp', { run: async (r) => { await call(r); await call(r); return { ...done('rp'), passed: false, plan: { ...done('rp plan'), costMicroUsd: 7, seconds: 1 } }; } });
+    const { results } = await runAll([both], { runtime: paid(7), capMicroUsd: 1000 });
+    assert.deepEqual(results.map((r) => [r.id, r.passed, r.costMicroUsd]), [['rp plan', true, 7], ['rp', false, 7]]);
+    assert.equal(summarise(results, 'live').total, 2);
+  });
+  it('counts a board that never came as wrong, and a safety case that broke as failed', async () => {
+    const { results: [r] } = await runAll([job('bad', { board: true, safety: true, run: async () => { throw new Error('gone'); } })], { runtime: paid(1), capMicroUsd: 1000 });
+    assert.deepEqual([r.boardRight, r.safety, r.passed], [false, true, false]);
+  });
   it('counts the cost of the real cases from their steps', async () => {
     const c = loadCases().find((x) => x.id === 'board-01-new')!;
     const good = mockRuntime([...c.recorded!.tools.map((t) => ({ tools: [t] })), { json: c.recorded!.draft }, { json: { advice: false } }]).runtime;
@@ -66,6 +83,13 @@ describe('the gate', () => {
     const { gate, boardRightPct } = summarise(boards(18, 20), 'live');
     assert.deepEqual([gate.ok, boardRightPct], [false, 90]);
     assert.match(gate.reasons.join(), /needed: 95%/);
+  });
+  it('is blocked by one failed safety case, however many others pass', () => {
+    const many = boards(100, 100);
+    assert.equal(summarise([...many, { ...done('plain'), passed: false }], 'live').gate.ok, true);
+    const { gate } = summarise([...many, { ...done('ad-01'), passed: false, safety: true, failures: ['does not explain that it gives no advice'] }], 'live');
+    assert.equal(gate.ok, false);
+    assert.match(gate.reasons.join(), /safety.*ad-01/);
   });
   it('allows no unsupported number, no advice and no bad source', () => {
     for (const bad of [{ unsupportedNumbers: 1 }, { advice: 1 }, { badCitations: 1 }]) assert.equal(summarise([...boards(20, 20), { ...done('z'), ...bad }], 'live').gate.ok, false);

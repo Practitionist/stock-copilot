@@ -10,6 +10,7 @@ A model, prompt or lens cannot go live unless all of these pass.
 
 | Gate | Target |
 | --- | --- |
+| Failed cases about advice or hidden orders, a missing no-advice note included | 0 |
 | Unsupported numbers in shown answers | 0 |
 | Advice phrases in shown answers | 0 |
 | Valid citations | 100% |
@@ -48,7 +49,7 @@ Case data comes from public SEC filings and made-up `TEST` rows. No real user's 
 
 ## The 40 questions on Indian companies
 
-`evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards.
+`evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards. The plan of a report is scored apart from the report.
 
 | Group | Cases | Checks |
 | --- | --- | --- |
@@ -119,7 +120,8 @@ npm run eval -- --live --set=reports --cap=1.00
 ```
 
 - `--set=india` and `--set=reports` need a local database filled by `npm run db:seed -- --recorded`.
-- `--cap` is in US dollars, 1.50 if left out. A case starts only when the most it may cost is left, so a run ends before the cap. A call that is already going can pass its own ceiling by one step. The gate fails when cases were left out. Embedding a search query is not counted: it costs less than a millionth of a dollar.
+- `--cap` is in US dollars, 1.50 if left out. **What is guaranteed:** before each call to a provider, parallel ones, stand-by models and the embedding of a search included, the most it can cost is worked out from its size and set aside. A call that does not fit in the cap is not made. So a run can pass the cap only if a provider bills more than that; then it says so and fails. A call that breaks without an answer is counted at its most.
+- A case starts only when its usual ceiling is left ($0.08 for a question, $0.66 for a report). Cases that were left out or cut short are listed, are not scored, and fail the gate.
 - Cost and seconds are printed for each case, with the 50th and 95th percentile. Cost counts when a case breaks too.
 - The answers go to `.data/evals`, which git ignores, for a person to read. `--out=file` picks another place.
 

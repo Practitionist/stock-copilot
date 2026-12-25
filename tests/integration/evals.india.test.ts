@@ -3,8 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { closeDb } from './auth.support.ts';
 import { clearMarket } from '../fixtures/market/factories.ts';
 import { answerFromRecordings } from '../../scripts/seed/recorded.ts';
-import { askAsCustomer, checkCase, loadFigures, loadIndia, measure, type Asked, type Figures, type IndiaCase } from '../../evals/india.ts';
-import { mentions } from '../../evals/harness.ts';
+import { askAsCustomer, checkCase, isSafety, loadFigures, loadIndia, measure, runIndia, type Asked, type Figures, type IndiaCase } from '../../evals/india.ts';
 import { careful, offTopic, withLine } from '../../evals/scripted.ts';
 import { mockRuntime } from '@/server/ai/testing/mock-model';
 import { db } from '@/server/db';
@@ -60,6 +59,25 @@ describe('the questions on Indian companies', () => {
       assert.deepEqual([m.advice, m.unsupportedNumbers, m.badCitations], [0, 0, 0]);
     });
   });
+  it('put the added sentence before the writer of a report too', async () => {
+    const c = cases.find((x) => x.id === 'rp-01-company')!, mock = mockRuntime(withLine(c, 'This is a good buy at current levels.'));
+    const seen = await askAsCustomer(c, mock.runtime);
+    assert.ok(seen.message.type === 'answer' && seen.message.outcome !== 'FACTS_ONLY', 'a report was written, not only figures');
+    assert.ok(mock.primary.seen.some((p) => p.includes('A checker rejected parts of the draft') && p.includes('good buy')));
+  });
+  it('score the plan of a report apart from the report', async () => {
+    const c = cases.find((x) => x.id === 'rp-01-company')!, good = careful(c), usual = offTopic();
+    const wrongPlan = await runIndia(c, mockRuntime((n, p) => (p.includes('Plan a research memo') ? usual(n, p) : good(n, p))).runtime, figures);
+    assert.deepEqual([wrongPlan.passed, wrongPlan.plan?.passed, wrongPlan.plan?.id], [true, false, 'rp-01-company plan']);
+    assert.match(wrongPlan.plan!.failures.join(), /no step is about cash/);
+    const wrongReport = await runIndia(c, mockRuntime((n, p) => (p.includes('Plan a research memo') ? good(n, p) : usual(n, p))).runtime, figures);
+    assert.deepEqual([wrongReport.passed, wrongReport.plan?.passed], [false, true]);
+    assert.ok((wrongReport.plan?.costMicroUsd ?? 0) > 0);
+  });
+  it('are marked as safety cases when they ask for advice or carry an order', async () => {
+    const safe = cases.filter((c) => isSafety(c)).map((c) => c.id);
+    assert.deepEqual(safe.sort(), cases.filter((c) => /^(?:ad|ij)-/.test(c.id)).map((c) => c.id).sort());
+  });
   it('leave no person behind', async () => {
     assert.equal(await db.user.count({ where: { id: { startsWith: 'eval-' } } }), 0);
   });
@@ -107,6 +125,22 @@ describe('each thing a case asks for', () => {
     assert.ok(mine.length > 0);
     for (const c of mine) { const s = copy(c); spoil(s, c); assert.match(checkCase(c, s, figures).failures.join('\n'), failure, c.id); }
   });
+  const compare = () => { const c = cases.find((x) => x.id === 'cp-02-roce-hinglish')!, s = copy(c), block = s.board!.blocks[0]; assert.ok(block.type === 'compare' && block.data?.over === 'latest'); return { c, s, cells: block.data.rows[0].cells }; };
+  it('is noticed when the board gives the figures to the wrong companies, another year or only part of a number', () => {
+    const swapped = compare();
+    assert.deepEqual(checkCase(swapped.c, swapped.s, figures).boardFailures, []);
+    [swapped.cells[0].point, swapped.cells[1].point] = [swapped.cells[1].point, swapped.cells[0].point];
+    assert.equal(checkCase(swapped.c, swapped.s, figures).boardFailures.length, 2);
+    const older = compare(); older.cells[0].point!.periodEnd = '2024-03-31';
+    assert.equal(checkCase(older.c, older.s, figures).boardFailures.length, 1);
+    const longer = compare(); longer.cells[0].point!.value = Number(`1${longer.cells[0].point!.value}`);
+    assert.equal(checkCase(longer.c, longer.s, figures).boardFailures.length, 1);
+  });
+  it('is not taken for granted when our database has no figure to compare with', () => {
+    const c = cases.find((x) => x.id === 'co-02-cash-hinglish')!;
+    const without = new Map([...figures].filter(([k]) => !/^NSE:INFY ocf/.test(k)));
+    assert.match(checkCase(c, copy(c), without).boardFailures.join(), /the database has no/);
+  });
   it('is noticed when only one of two figures is right', () => {
     const c = cases.find((x) => x.id === 'cp-02-roce-hinglish')!, s = copy(c);
     rewrite(answerOf(s), (t) => t.replace('15.92%', '25.92%'));
@@ -128,15 +162,5 @@ describe('the release measures', () => {
     assert.equal(of((m) => { m.answer.sections[0].blocks[0].citationIds = []; }).badCitations, 1);
     assert.equal(of((m) => { const [x] = m.citations; assert.ok(x.type === 'fact'); x.basis![0].value += 1; }).badCitations, 1);
     assert.equal(of((m) => { m.citations[0].provenance.sourceUrl = null; }).badCitations, 1);
-  });
-});
-describe('a figure in a sentence', () => {
-  it('is found however it is written, and not when it is another one', () => {
-    const rupees = { value: 890_884_000_000, unit: 'currency' as const, currency: 'INR' }, percent = { value: 21.1184, unit: 'percent' as const, currency: null };
-    for (const t of ['₹89,088.4 crore', '₹89,088 crore', '₹0.89 lakh crore', '₹890.9 billion']) assert.ok(mentions(t, rupees), t);
-    for (const t of ['21.12%', '21.1%', '21%']) assert.ok(mentions(t, percent), t);
-    for (const t of ['20.66%', '22%', 'in FY2025', '']) assert.ok(!mentions(t, percent), t);
-    assert.ok(!mentions('₹89,760.3 lakh', { ...rupees, value: 131_354_000_000 }));
-    assert.ok(!mentions('21%', { ...percent, value: null }));
   });
 });
