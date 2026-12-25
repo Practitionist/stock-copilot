@@ -44,7 +44,7 @@ async function Settings({ userId }: { userId: string }) {
         {hasPassword ? <PasswordForm /> : null}
       </Section>
       <Section title="Two-factor sign-in" description="A second step, so that a stolen password is not enough.">
-        {hasPassword ? <TwoFactorSettings enabled={account.user.twoFactorEnabled} isStaff={account.user.role !== 'investor'} /> : <p>Two-factor needs a password account. Your Google account’s own two-step check protects this sign-in.</p>}
+        {hasPassword ? <TwoFactorSettings enabled={account.user.twoFactorEnabled} isStaff={account.user.role !== 'investor'} /> : <p>Two-factor needs a password account. Google’s own check protects this sign-in.</p>}
       </Section>
       <Section title="Where you are signed in"><Sessions /></Section>
     </>

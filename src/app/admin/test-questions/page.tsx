@@ -3,22 +3,24 @@ import Link from 'next/link';
 import { EmptyState } from '@/components/data/notes';
 import { PageHeader } from '@/components/shell/page-header';
 import { textLink } from '@/components/ui/styles';
-import { NewTestQuestion, RunAll } from '@/features/admin/test-questions/forms';
+import { NewTestQuestions } from '@/features/admin/samples/questions';
+import { RunAll } from '@/features/admin/test-questions/forms';
 import { VerdictBadges } from '@/features/admin/test-questions/verdict';
-import { Section } from '@/features/settings/parts';
 import { requireUser } from '@/server/auth/session';
 import { listLensesForAdmin } from '@/server/lenses';
+import { sampleQuestions } from '@/server/samples';
 import { listTestQuestions } from '@/server/test-questions';
 
 export const metadata: Metadata = { title: 'Test questions' };
 
-export default async function TestQuestionsPage() {
+export default async function TestQuestionsPage({ searchParams }: { searchParams: Promise<{ guide?: string | string[] }> }) {
   await requireUser(['business_admin']);
   const [questions, guides] = await Promise.all([listTestQuestions(), listLensesForAdmin()]);
+  const [groups, { guide }] = await Promise.all([sampleQuestions(guides, questions), searchParams]);
   return (
     <>
-      <PageHeader title="Test questions" description="Ask what a customer might ask, about a real company, and judge the answer. Customers never see these, and they use nobody’s allowance." />
-      {questions.length === 0 ? <EmptyState title="No test questions yet">Write the first one below. Say what a good answer must cover, then run it.</EmptyState> : (
+      <PageHeader title="Test questions" description="Ask what a customer might ask, about a real company, and judge the answer. Customers never see these, and they use nobody’s allowance." actions={questions.length && groups.length ? <a href="#samples" className={`flex min-h-11 items-center ${textLink}`}>Start from a sample</a> : null} />
+      {questions.length === 0 ? <EmptyState title="No test questions yet">{groups.length ? 'Start from a sample below, or write your own.' : 'Write the first one below.'} Say what a good answer must cover, then run it.</EmptyState> : (
         <div className="flex flex-col gap-4">
           <RunAll questions={questions.map(({ id, question }) => ({ id, question }))} />
           <ul className="border-t border-rule">
@@ -34,7 +36,7 @@ export default async function TestQuestionsPage() {
           </ul>
         </div>
       )}
-      <Section title="New test question" className="mt-8 border-t"><NewTestQuestion guides={guides.map(({ id, title }) => ({ id, title }))} /></Section>
+      <NewTestQuestions guides={guides.map(({ id, title }) => ({ id, title }))} groups={groups} guideId={guides.find((g) => g.id === guide)?.id} />
     </>
   );
 }

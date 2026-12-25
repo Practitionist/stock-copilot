@@ -2,6 +2,7 @@ import { getSessionCookie } from 'better-auth/cookies';
 import { NextResponse, type NextRequest } from 'next/server';
 import { NO_DATABASE, withoutDatabase } from './lib/database-url';
 import { PAGES_WITHOUT_DATA } from './lib/public-pages';
+import { storageVars } from './lib/storage-settings';
 import { contentSecurityPolicy } from './server/csp';
 
 const PRIVATE = /^\/(?:welcome|home|ask|boards|theses|screener|compare|watchlists|portfolio|inbox|documents|billing|settings|admin)(?:\/|$)/;
@@ -26,7 +27,7 @@ export function proxy(request: NextRequest) {
   }
   const nonce = btoa(crypto.randomUUID());
   const policy = contentSecurityPolicy({
-    nonce, development: process.env.NODE_ENV === 'development', sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN, storageUrl: process.env.STORAGE_ENDPOINT,
+    nonce, development: process.env.NODE_ENV === 'development', sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN, storageUrl: storageVars(process.env).STORAGE_ENDPOINT,
     https: (request.headers.get('x-forwarded-proto') ?? request.nextUrl.protocol).startsWith('https'),
   });
   const headers = new Headers(request.headers);

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { appDatabaseUrl, withoutDatabase } from '@/lib/database-url';
 import { siteUrl } from '@/lib/site-url';
-import { missingStorage } from '@/lib/storage-settings';
+import { missingStorage, storageVars } from '@/lib/storage-settings';
 
 /** Every environment read goes through here. A blank variable counts as unset. No secret has a fallback. */
 const blank = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
@@ -28,7 +28,7 @@ const schema = z.object({
   AI_DAILY_BUDGET_USD: z.preprocess(blank, z.coerce.number().positive().default(10)),
   AI_USER_DAILY_BUDGET_USD: z.preprocess(blank, z.coerce.number().positive().default(1)),
   RAZORPAY_KEY_ID: optional, RAZORPAY_SECRET: optional, RAZORPAY_WEBHOOK_SECRET: optional,
-  /** Uploaded files, in any store that speaks S3. All five, or none: then they are kept on this machine (never in production). The secret key opens every file: server only. */
+  /** Uploaded files, in any store that speaks S3. All five, or only the bucket with Vercel's Neon integration (src/lib/storage-settings.ts), or none: then they are kept on this machine (never in production). The secret key opens every file: server only. */
   STORAGE_ENDPOINT: z.preprocess(blank, z.url().refine((v) => /^https:|^http:\/\/(?:localhost|127\.0\.0\.1)[:/]/.test(v), 'must start with https://').optional()),
   STORAGE_REGION: optional, STORAGE_BUCKET: optional, STORAGE_ACCESS_KEY_ID: optional, STORAGE_SECRET_ACCESS_KEY: optional,
   CRON_SECRET: optional,
@@ -46,7 +46,7 @@ let cached: Env | undefined;
 
 export function env(): Env {
   if (cached) return cached;
-  const parsed = schema.safeParse({ ...process.env, DATABASE_URL: appDatabaseUrl(process.env), NEXT_PUBLIC_APP_URL: siteUrl() });
+  const parsed = schema.safeParse({ ...process.env, ...storageVars(process.env), DATABASE_URL: appDatabaseUrl(process.env), NEXT_PUBLIC_APP_URL: siteUrl() });
   if (!parsed.success) throw new Error(`Invalid environment: ${parsed.error.issues.map((i) => `${i.path.join('.')} (${i.message})`).join(', ')}`);
   return (cached = parsed.data);
 }

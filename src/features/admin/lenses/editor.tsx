@@ -1,10 +1,12 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Textarea } from '@/components/ui/input';
+import { textLink } from '@/components/ui/styles';
 import { useToast } from '@/components/ui/toast';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { api, useAction } from '@/features/settings/client';
@@ -80,7 +82,7 @@ export function LensEditor({ lens }: { lens: LensDetail }) {
 
   return (
     <>
-      <p className="mb-6">{active ? <>Version {active.version} is live. Customers can choose it.</> : <><Badge tone="warn">Not live</Badge> Customers cannot choose this guide yet.</>}</p>
+      <p className="mb-6">{active ? <>Version {active.version} is live. Customers can choose it.</> : <><Badge tone="warn">Not live</Badge> Customers cannot choose this guide yet.</>} To see how it changes an answer, <Link href={`/admin/test-questions?guide=${encodeURIComponent(lens.id)}#samples`} className={textLink}>ask a test question with it</Link>. That works before it is live.</p>
       <Section title="Edit" description="Saving makes a new version. Earlier versions are never changed.">
         <form method="post" onSubmit={submit} className="flex flex-col gap-3">
           <Field label="Guide text" hint="Say what to look at first and why. It cannot change the safety rules. Do not name real investors, and do not ask whether to buy or sell."><Textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} maxLength={6000} /></Field>
