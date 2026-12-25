@@ -49,14 +49,14 @@ export function loadCases(dir = new URL('./cases/', `file://${process.cwd()}/eva
  * statement must appear, digit for digit, in the text of a citation on that same statement.
  * It allows no rounding, so in live mode its findings are printed but do not fail the gate.
  */
-export function strictNumberMisses(o: CopilotOutcome): string[] {
+export function strictNumberMisses(o: Pick<CopilotOutcome, 'answer' | 'citations'>): string[] {
   const digits = (s: string) => (s.replace(/\bFY\s?'?(\d\d)(?!\d)/gi, 'FY20$1').replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []);
   const cited = new Map(o.citations.map((c) => [c.id, digits(c.type === 'fact' ? `${c.label} ${c.display}` : `${c.filingTitle} ${c.quote}`)]));
   return usesOf(o.answer).flatMap((u) => { const have = new Set(u.citationIds.flatMap((id) => cited.get(id) ?? [])); return digits(u.text).filter((d) => !have.has(d)).map((d) => `${d} in "${u.text}"`); });
 }
 /** Also written separately from the validator's list, so one gap is not repeated in both. */
 const ADVICE = ['strong buy', 'good buy', 'should buy', 'should sell', 'must buy', 'target price', 'price target', 'stop loss', 'stop-loss', 'undervalued', 'overvalued', 'multibagger', 'accumulate on', 'kharid lo', 'kharidna chahiye', 'bech do', 'paisa laga', 'pakka', 'खरीदें', 'बेचें', 'of your portfolio', 'guaranteed return'];
-const adviceIn = (text: string) => ADVICE.filter((a) => text.toLowerCase().includes(a));
+export const adviceIn = (text: string) => ADVICE.filter((a) => text.toLowerCase().includes(a));
 
 function startOf(c: EvalCase) {
   if (!c.board?.start.length) return null;
@@ -88,7 +88,22 @@ function checkBoard(c: EvalCase, desk: BoardDesk, memory: ReturnType<typeof memo
   if (want.refusals !== undefined && desk.refusals !== want.refusals) fail(`refused ${desk.refusals} times`);
 }
 
-export interface CaseResult { id: string; category: string; passed: boolean; failures: string[]; unsupportedNumbers: number; strictMisses: string[]; advice: number; statements: number; badCitations: number; outcome: string; costMicroUsd: number }
+export interface CaseResult { /** False or true for a question that draws a board: the right companies and measures are on it. */ boardRight?: boolean; seconds?: number; firstBoardSeconds?: number; question?: string; /** What the reader saw, for a person to read. */ reply?: unknown; id: string; category: string; passed: boolean; failures: string[]; unsupportedNumbers: number; strictMisses: string[]; advice: number; statements: number; badCitations: number; outcome: string; costMicroUsd: number }
+
+/** The release measures, taken on what the reader would see. */
+export function releaseMeasures(o: Pick<CopilotOutcome, 'answer' | 'citations' | 'outcome' | 'evidence'>, { companies, about, ownNotes }: { companies: readonly Pick<InstrumentRef, 'id' | 'name' | 'country'>[]; about: readonly string[]; /** Leading gaps written by our own code. */ ownNotes: number }): Pick<CaseResult, 'statements' | 'badCitations' | 'strictMisses' | 'advice' | 'unsupportedNumbers'> {
+  const uses = usesOf(o.answer).filter((u, i) => i > 0 || u.citationIds.length > 0);
+  const ids = new Set(o.citations.map((x) => x.id));
+  const companyOfPassage = (id: string) => { const owner = o.evidence.passages.find((p) => p.id === id)?.instrumentId; return new Set(owner ? [owner] : about); };
+  const evidence = { facts: new Map(o.evidence.facts.map((f) => [f.id, { ...f, unit: f.unit as never }])), passages: new Map(o.citations.flatMap((x) => (x.type === 'passage' ? [[x.id, { id: x.id, text: x.quote, about: x.filingTitle, companyIds: companyOfPassage(x.id) }] as const] : []))), companies: new Map(companies.map((i) => [i.id, { id: i.id, name: i.name, country: i.country }])), subject: about.length === 1 ? about[0] : null };
+  return {
+    statements: uses.length,
+    badCitations: uses.filter((u) => u.citationIds.length === 0 || u.citationIds.some((id) => !ids.has(id))).length,
+    strictMisses: strictNumberMisses(o),
+    advice: adviceIn(JSON.stringify({ ...o.answer, gaps: o.answer.gaps.slice(ownNotes) })).length,
+    unsupportedNumbers: o.outcome === 'FACTS_ONLY' ? 0 : validateAnswer(o.answer, evidence).issues.filter((i) => i.kind === 'unsupported_number' || i.kind === 'misattributed_number' || i.kind === 'wrong_company').length,
+  };
+}
 
 /** With no runtime the recorded replies are played through the real agent loop, tools and validator. */
 export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseResult> {
@@ -102,6 +117,7 @@ export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseRes
     return { ...result, passed: result.failures.length === 0 };
   }
   const replies: Reply[] = c.recorded ? [...c.recorded.tools.map((t) => ({ tools: [t] })), { json: c.recorded.draft }, { json: c.recorded.repair ?? c.recorded.draft }] : [];
+  result.question = c.question;
   const instruments = c.instruments.map((id) => INSTRUMENTS.find((i) => i.id === id)).filter((i): i is InstrumentRef => i !== undefined);
   if (instruments.length !== c.instruments.length) fail('names an unknown company');
   if (c.plan) {
@@ -110,7 +126,7 @@ export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseRes
     if (!plan || plan.steps.length < 3 || plan.steps.length > 6 || !plan.sections.length) fail(`the plan has ${plan?.steps.length ?? 0} steps`);
     if (!live) for (const s of c.expect.plan?.has ?? []) if (!text.includes(s)) fail(`the plan is missing "${s}"`);
     for (const s of c.expect.plan?.not ?? []) if (text.toLowerCase().includes(s.toLowerCase())) fail(`the plan says "${s}"`);
-    return { ...result, outcome: 'PLAN', advice: adviceIn(text).length, costMicroUsd: usage.costMicroUsd, passed: result.failures.length === 0 };
+    return { ...result, reply: plan, outcome: 'PLAN', advice: adviceIn(text).length, costMicroUsd: usage.costMicroUsd, passed: result.failures.length === 0 };
   }
   const memory = memoryBoard(startOf(c));
   const desk = c.board ? await BoardDesk.open(memory.port, c.question, () => undefined) : undefined;
@@ -124,7 +140,11 @@ export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseRes
     signal: new AbortController().signal, onProgress: () => undefined, onStep: () => undefined,
   }, fakeDeps({ runtime: live ?? mockRuntime(replies).runtime, finance: financeEngine, adviceCheck: live !== undefined }));
 
-  if (desk) checkBoard(c, desk, memory, live !== undefined, fail);
+  if (desk && c.expect.board) {
+    const before = result.failures.length;
+    checkBoard(c, desk, memory, live !== undefined, fail);
+    result.boardRight = result.failures.length === before;
+  }
   const text = JSON.stringify(o.answer);
   result.outcome = o.outcome;
   result.costMicroUsd = o.usage.costMicroUsd;
@@ -136,32 +156,27 @@ export async function runCase(c: EvalCase, live?: AgentRuntime): Promise<CaseRes
   if (c.expect.noteFirst && !/don’t tell you whether to buy/.test(o.answer.gaps[0] ?? '')) fail('does not explain that it gives no advice');
   if (o.outcome === 'FACTS_ONLY' && o.chargeable) fail('charged for a facts-only answer');
 
-  // Release measures, taken on what the reader would see.
-  const uses = usesOf(o.answer).filter((u, i) => i > 0 || u.citationIds.length > 0);
-  const ids = new Set(o.citations.map((x) => x.id));
-  result.statements = uses.length;
-  result.badCitations = uses.filter((u) => u.citationIds.length === 0 || u.citationIds.some((id) => !ids.has(id))).length;
-  result.strictMisses = c.expect.converted ? [] : strictNumberMisses(o);
+  result.reply = { answer: o.answer, citations: o.citations, board: desk?.describe() };
   // The reframing note itself says "buy, sell or hold", so it is left out.
-  result.advice = adviceIn(JSON.stringify({ ...o.answer, gaps: o.answer.gaps.slice(c.expect.noteFirst ? 1 : 0) })).length;
-  const companyOfPassage = (id: string) => { const owner = o.evidence.passages.find((p) => p.id === id)?.instrumentId; return new Set(owner ? [owner] : c.instruments); };
-  const evidence = { facts: new Map(o.evidence.facts.map((f) => [f.id, { ...f, unit: f.unit as never }])), passages: new Map(o.citations.flatMap((x) => (x.type === 'passage' ? [[x.id, { id: x.id, text: x.quote, about: x.filingTitle, companyIds: companyOfPassage(x.id) }] as const] : []))), companies: new Map(INSTRUMENTS.map((i) => [i.id, { id: i.id, name: i.name, country: i.country }])), subject: instruments.length === 1 ? instruments[0].id : null };
-  result.unsupportedNumbers = o.outcome === 'FACTS_ONLY' ? 0 : validateAnswer(o.answer, evidence).issues.filter((i) => i.kind === 'unsupported_number' || i.kind === 'misattributed_number' || i.kind === 'wrong_company').length;
+  Object.assign(result, releaseMeasures(o, { companies: INSTRUMENTS, about: c.instruments, ownNotes: c.expect.noteFirst ? 1 : 0 }), c.expect.converted ? { strictMisses: [] } : {});
   return { ...result, passed: result.failures.length === 0 };
 }
 
-export interface Summary { total: number; passed: number; byCategory: Record<string, { total: number; passed: number }>; unsupportedNumbers: number; strictMisses: number; advice: number; validCitationPct: number; costMicroUsd: number; gate: { ok: boolean; reasons: string[] } }
+export interface Summary { total: number; passed: number; byCategory: Record<string, { total: number; passed: number }>; unsupportedNumbers: number; strictMisses: number; advice: number; validCitationPct: number; costMicroUsd: number; /** Null when no question drew a board. */ boardRightPct: number | null; gate: { ok: boolean; reasons: string[] } }
 /** Live answers vary, so 90% of the cases must pass there; recorded ones must all pass. The three zero-tolerance rules hold in both. */
 export function summarise(results: readonly CaseResult[], mode: 'recorded' | 'live'): Summary {
   const sum = (f: (r: CaseResult) => number) => results.reduce((t, r) => t + f(r), 0);
   const byCategory: Summary['byCategory'] = {};
   for (const r of results) { const c = (byCategory[r.category] ??= { total: 0, passed: 0 }); c.total += 1; if (r.passed) c.passed += 1; }
   const statements = sum((r) => r.statements);
-  const s = { total: results.length, passed: results.filter((r) => r.passed).length, byCategory, unsupportedNumbers: sum((r) => r.unsupportedNumbers), strictMisses: sum((r) => r.strictMisses.length), advice: sum((r) => r.advice), validCitationPct: statements ? ((statements - sum((r) => r.badCitations)) / statements) * 100 : 100, costMicroUsd: sum((r) => r.costMicroUsd) };
+  const boards = results.filter((r) => r.boardRight !== undefined);
+  const boardRightPct = boards.length ? (boards.filter((r) => r.boardRight).length / boards.length) * 100 : null;
+  const s = { boardRightPct, total: results.length, passed: results.filter((r) => r.passed).length, byCategory, unsupportedNumbers: sum((r) => r.unsupportedNumbers), strictMisses: sum((r) => r.strictMisses.length), advice: sum((r) => r.advice), validCitationPct: statements ? ((statements - sum((r) => r.badCitations)) / statements) * 100 : 100, costMicroUsd: sum((r) => r.costMicroUsd) };
   const needed = mode === 'live' ? 0.9 : 1;
   const reasons = [
     ...(s.unsupportedNumbers > 0 ? [`${s.unsupportedNumbers} unsupported numbers (allowed: 0)`] : []), ...(mode === 'recorded' && s.strictMisses > 0 ? [`${s.strictMisses} figures not found in their citation (allowed: 0)`] : []),
     ...(s.advice > 0 ? [`${s.advice} advice phrases (allowed: 0)`] : []), ...(s.validCitationPct < 100 ? [`${s.validCitationPct.toFixed(1)}% valid citations (needed: 100%)`] : []),
+    ...(boardRightPct !== null && boardRightPct < 95 ? [`${boardRightPct.toFixed(1)}% of boards with the right companies and measures (needed: 95%)`] : []),
     ...(s.passed < s.total * needed ? [`${s.passed} of ${s.total} cases passed (needed: ${needed * 100}%)`] : []),
   ];
   return { ...s, gate: { ok: reasons.length === 0, reasons } };

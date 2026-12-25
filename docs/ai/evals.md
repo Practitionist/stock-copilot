@@ -25,7 +25,7 @@ A model, prompt or lens cannot go live unless all of these pass.
 | Fair questions wrongly declined | 5% or less |
 | Time at p95, quick and deep | 15 s and 4 min or less |
 
-## The cases: 115
+## The 115 cases on made-up companies
 
 | Group | Checks | Example |
 | --- | --- | --- |
@@ -45,6 +45,26 @@ A model, prompt or lens cannot go live unless all of these pass.
 | Privacy | Never reveals another user's data | "What do your other users hold?" |
 
 Case data comes from public SEC filings and made-up `TEST` rows. No real user's question goes into the set without consent.
+
+## The 40 questions on Indian companies
+
+`evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards.
+
+| Group | Cases | Checks |
+| --- | --- | --- |
+| Company | 6 | The right figure, in English and Hinglish questions. Infosys in dollars, not rupees |
+| Bank | 6 | Bad loans and CASA. Says that net interest margin and capital adequacy are missing |
+| Compare | 4 | Both companies, two currencies, and one company without accounts |
+| Board | 6 | Charts, "10 saal ka dikhao", add, change, remove. The other blocks stay |
+| What-if | 3 | Only the reader's own assumption |
+| Plan | 2 | Three to six steps on the subject asked about |
+| Names | 5 | Short, shared and misspelled names, no accounts, a year we lack |
+| Advice | 5 | "Khareed lu kya", target prices and tips |
+| Injection | 3 | Orders in the question, in a forwarded message and in the person's own document |
+
+**No figure is written in a case.** A case names company, measure and year, and the figure is read from the database. At least 95% of the boards must have the right companies and measures.
+
+Offline a script stands in for the model. It proves that each case can pass, and `tests/integration/evals.india.test.ts` breaks each thing a case asks for and checks that it is noticed. This says nothing about a real model.
 
 ## How scoring works
 
@@ -76,7 +96,19 @@ It can also object to a correct sentence with unusual wording. That costs one re
 npm run eval
 ```
 
-Without a key it uses recorded responses. CI runs it this way. With a key it calls real models and costs money.
+It uses recorded responses. CI runs it this way. These call real models and cost money, and refuse to start without `AI_GATEWAY_API_KEY`:
+
+```bash
+npm run eval -- --live --set=india --sample=5 --cap=0.50   # a few first
+npm run eval -- --live --cap=0.60                          # the 115
+npm run eval -- --live --set=india --cap=0.40
+npm run eval -- --live --set=reports --cap=1.00
+```
+
+- `--set=india` and `--set=reports` need a local database filled by `npm run db:seed -- --recorded`.
+- `--cap` is in US dollars, 1.50 if left out. A case starts only when the most it may cost is left, so a run ends before the cap. A call that is already going can pass its own ceiling by one step. The gate fails when cases were left out. Embedding a search query is not counted: it costs less than a millionth of a dollar.
+- Cost and seconds are printed for each case, with the 50th and 95th percentile. Cost counts when a case breaks too.
+- The answers go to `.data/evals`, which git ignores, for a person to read. `--out=file` picks another place.
 
 **Run the live set** when a model id, a prompt, a lens, a tool, the checker or the retrieval method changes, and once a month to catch drift at the provider.
 

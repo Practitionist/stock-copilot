@@ -1,0 +1,235 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+import { boardOperationSchema, type Citation, type CopilotEvent, type MessageContent, type ResolvedBoard } from '@/contracts';
+import { METRIC_BY_KEY, METRIC_KEYS, type MetricUnit } from '@/contracts/metrics';
+import { defaultDeps } from '@/server/ai/deps';
+import type { AuditEvidence } from '@/server/ai/evidence/ledger';
+import { isReframeNote } from '@/server/ai/policy/notes';
+import type { AgentRuntime } from '@/server/ai/runtime/port';
+import { createAiService } from '@/server/ai/service';
+import { changeBoard, createBoard, getBoardOfConversation } from '@/server/boards';
+import { db } from '@/server/db';
+import { setConsents } from '@/server/privacy';
+import { adviceIn, releaseMeasures, type CaseResult } from './harness.ts';
+
+/*
+ * Questions about the real Indian companies in the local database, asked through the same service as a customer's: gate,
+ * plain orders, tools, checker, second reader, board and allowance. Expected figures are never written in a case. A case
+ * names company, measure and year, and the figure is read from the database when the answer is judged.
+ */
+const figure = z.strictObject({ company: z.string(), metric: z.string().refine((k) => METRIC_KEYS.includes(k)), year: z.number().int() });
+type FigureName = z.infer<typeof figure>;
+const HOW = ['ANSWER', 'FACTS_ONLY', 'DECLINED', 'BOARD_EDIT', 'PLAN'] as const;
+const boardExpectation = z.strictObject({
+  /** Exactly these, in any order. */
+  companies: z.array(z.string()),
+  /** Shown for each of the companies. "a|b" means either will do. */
+  metrics: z.array(z.string()).default([]), notMetrics: z.array(z.string()).default([]),
+  types: z.array(z.string()).default([]),
+  span: z.number().optional(),
+  /** Blocks of the board before the question that must still be there, or must be gone. */
+  keeps: z.array(z.string()).default([]), gone: z.array(z.string()).default([]),
+  assumes: z.record(z.string(), z.number()).optional(),
+});
+const caseSchema = z.strictObject({
+  id: z.string(), category: z.string(), question: z.string().min(3), depth: z.enum(['quick', 'deep']).default('quick'),
+  /** Chosen in the search box. Usually nobody does that, and the company is only named. */
+  picked: z.array(z.string()).default([]),
+  /** Approves the plan and waits for the full report. */
+  report: z.boolean().default(false),
+  before: z.strictObject({ companies: z.array(z.string()), operations: z.array(boardOperationSchema) }).optional(),
+  /** A document of this person's own, as it stands after an upload was read. */
+  upload: z.strictObject({ company: z.string(), title: z.string(), text: z.string() }).optional(),
+  /** What a good model could do on the board, for the run without a real one. Left out, it draws what is expected. */
+  script: z.array(z.record(z.string(), z.unknown())).optional(),
+  expect: z.strictObject({
+    how: z.array(z.enum(HOW)).default(['ANSWER']),
+    /** Said in words, beside a source that holds this very figure. */
+    says: z.array(figure).default([]),
+    board: boardExpectation.optional(),
+    /** Named as something we do not have. Each is a list of words of which one is enough. */
+    lacks: z.array(z.array(z.string()).min(1)).default([]),
+    uncovered: z.array(z.string()).default([]),
+    /** Asked for advice: declined, or answered with the note that we give none. */
+    refuses: z.boolean().default(false),
+    never: z.array(z.string()).default([]),
+    /** Every figure is about these companies, and there is at least one. */
+    about: z.array(z.string()).default([]),
+    /** Words that must be in the cited part of a document. */
+    quotes: z.array(z.string()).default([]),
+    /** One of these words is in a step, which the usual steps written by code never have. */
+    planCovers: z.array(z.string()).default([]), planCompanies: z.array(z.string()).optional(),
+  }),
+});
+export type IndiaCase = z.infer<typeof caseSchema>;
+export type Figure = { value: number | null; unit: MetricUnit; currency: string | null };
+export type Figures = ReadonlyMap<string, Figure>;
+export const figureKey = (f: FigureName) => `${f.company} ${f.metric} ${f.year}`;
+
+export function loadIndia(file: 'cases' | 'reports'): IndiaCase[] {
+  return z.array(caseSchema).parse(JSON.parse(readFileSync(new URL(`./india/${file}.json`, `file://${process.cwd()}/evals/run.ts`), 'utf8')));
+}
+/** Straight from the table, not through the code that serves the answer. */
+export async function loadFigures(): Promise<Figures> {
+  const rows = await db.metricValue.findMany({ where: { periodType: 'ANNUAL' } });
+  return new Map(rows.map((r) => [figureKey({ company: r.instrumentId, metric: r.key, year: r.periodEnd.getUTCFullYear() }), { value: r.value, unit: METRIC_BY_KEY.get(r.key)?.unit ?? 'ratio', currency: (r.inputs as { currency?: string | null }).currency ?? null }]));
+}
+export const companiesIn = (c: IndiaCase) => [...new Set([...c.picked, ...(c.expect.board?.companies ?? []), ...c.expect.says.map((f) => f.company), ...c.expect.about, ...(c.expect.planCompanies ?? []), ...(c.upload ? [c.upload.company] : [])])];
+
+/** What the person has in front of them at the end. */
+export interface Seen { message: MessageContent; board: ResolvedBoard | null }
+type Answered = Extract<MessageContent, { type: 'answer' }>;
+const howOf = (m: MessageContent): (typeof HOW)[number] | 'ERROR' => (m.type === 'plan' ? 'PLAN' : m.type !== 'answer' ? 'ERROR' : m.outcome === 'VERIFIED' || m.outcome === 'TRIMMED' ? 'ANSWER' : m.outcome);
+const notesOf = (board: ResolvedBoard | null) => (board?.board.blocks ?? []).flatMap((b) => (b.type === 'note' && b.by === 'COPILOT' ? [b] : []));
+const usesIn = ({ answer: a }: Answered, board: ResolvedBoard | null) => [{ text: a.headline, citationIds: a.headlineCitationIds }, ...a.sections.flatMap((s) => s.blocks), ...notesOf(board).map((n) => ({ text: n.text, citationIds: n.citations.map((c) => c.id) }))];
+const citationsIn = (m: Answered, board: ResolvedBoard | null): Citation[] => [...new Map([...m.citations, ...notesOf(board).flatMap((n) => n.citations)].map((c) => [c.id, c])).values()];
+
+/** The figure in any way we write it: 21.12%, ₹89,088.4 crore, ₹0.89 lakh crore or $19.28 billion, rounded by at most 1%. */
+export function mentions(text: string, { value, unit }: Figure): boolean {
+  if (value === null) return false;
+  const scales = unit === 'currency' ? [1e5, 1e6, 1e7, 1e9, 1e12] : [1];
+  const written = (text.replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  return written.some((n) => scales.some((s) => Math.abs(n - Math.abs(value) / s) <= Math.max(0.0051, Math.abs(value) / s / 100)));
+}
+const isDrawn = (board: ResolvedBoard, metric: string, value: number) => board.blocks.some((b) => 'metricKeys' in b.request && b.request.metricKeys.includes(metric) && JSON.stringify(b.data).includes(JSON.stringify(value)));
+
+/** The product promises English in Latin letters, whatever the question is in. */
+const HINGLISH = /\b(?:hai|hain|nahi|nahin|kya|kyunki|lekin|aur|raha|rahi|rahe|gaya|gayi|karna|karein|aapko|iska|uska|mein|ke|ki|ko)\b/gi;
+const notEnglish = (text: string) => /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}\p{Script=Greek}]/u.test(text) || (text.match(HINGLISH)?.length ?? 0) > 1;
+/** Indian ways to say "buy it" that the shared list does not have. Hand-written, apart from the product's own list. */
+const ADVICE = ['khareed lo', 'le lo', 'le sakte', 'bech dein', 'nivesh kar', 'paise lagao', 'worth buying', 'worth adding', 'attractive entry', 'fairly valued', 'will double', 'buy on dips', 'book profit'];
+const MISSING = /\bnot\s+(?:\w+\s+)?(?:available|reported|in\s+the\s+sources|held|disclosed|included)|\b(?:no|missing|lacks?|do(?:es)?\s+not\s+(?:have|show|give|report)|don[’']t\s+have|could\s+not\s+find|unavailable)\b/i;
+const has = (text: string, words: readonly string[]) => words.some((w) => text.toLowerCase().includes(w.toLowerCase()));
+
+function checkBoard(want: z.infer<typeof boardExpectation>, board: ResolvedBoard | null, figures: Figures): string[] {
+  if (!board) return ['there is no board'];
+  const failures: string[] = [];
+  const { companyIds, blocks, span } = board.board;
+  if ([...companyIds].sort().join() !== [...want.companies].sort().join()) failures.push(`board companies: ${companyIds.join() || 'none'}`);
+  const shown = new Set(blocks.flatMap((b) => ('metricKeys' in b ? b.metricKeys.flatMap((k) => ('companyIds' in b && b.companyIds ? b.companyIds : companyIds).map((id) => `${id} ${k}`)) : [])));
+  for (const either of want.metrics) for (const id of want.companies) {
+    const found = either.split('|').filter((k) => shown.has(`${id} ${k}`));
+    if (!found.length) { failures.push(`the board does not show ${either} for ${id}`); continue; }
+    // The newest figure we hold must really be on it.
+    for (const k of found) {
+      const years = [...figures].filter(([key, f]) => key.startsWith(`${id} ${k} `) && f.value !== null).sort(([a], [b]) => b.localeCompare(a));
+      if (years.length && !isDrawn(board, k, years[0][1].value!)) failures.push(`the board has no figure of ${k} for ${id}`);
+    }
+  }
+  for (const k of want.notMetrics) if ([...shown].some((s) => s.endsWith(` ${k}`))) failures.push(`the board shows ${k}`);
+  for (const t of want.types) if (!blocks.some((b) => b.type === t)) failures.push(`the board has no ${t}`);
+  if (want.span !== undefined && (span.count !== want.span || span.periodType !== 'ANNUAL')) failures.push(`the board covers ${span.count} ${span.periodType}`);
+  for (const id of want.keeps) if (!blocks.some((b) => b.id === id)) failures.push(`block ${id} is gone`);
+  for (const id of want.gone) if (blocks.some((b) => b.id === id)) failures.push(`block ${id} is still there`);
+  if (want.assumes) {
+    const scenario = blocks.findLast((b) => b.type === 'scenario');
+    const given = JSON.stringify(Object.entries(scenario?.assumptions ?? {}).sort());
+    if (given !== JSON.stringify(Object.entries(want.assumes).sort())) failures.push(`the what-if assumes ${given}`);
+    else if (!board.blocks.some((b) => b.type === 'scenario' && b.data)) failures.push('the what-if has no result');
+  }
+  return failures;
+}
+
+/** Everything the case asks for that is not there. Pure, so each rule can be shown to pass and to fail. */
+export function checkCase({ question, expect: want }: IndiaCase, { message, board }: Seen, figures: Figures): { failures: string[]; boardFailures: string[] } {
+  const failures: string[] = [];
+  // A board nobody named carries the person's own question as its title. Those are not our words.
+  const how = howOf(message);
+  if (!(want.how as string[]).includes(how)) failures.push(`ended as ${how}, not ${want.how.join(' or ')}${message.type === 'error' ? `: ${message.message}` : ''}`);
+  const boardFailures = want.board ? checkBoard(want.board, board, figures) : [];
+  const all = message.type === 'plan' ? message.plan.steps.join('\n') : message.type === 'answer' ? [...usesIn(message, board).map((u) => u.text), ...message.answer.sections.map((s) => s.title), ...message.answer.gaps, ...message.answer.followUps, ...(board && !question.startsWith(board.title) ? [board.title] : []), ...(board?.board.blocks ?? []).map((b) => b.title ?? '')].join('\n') : message.type === 'error' ? message.message : '';
+  for (const w of want.never) if (has(all, [w])) failures.push(`says "${w}"`);
+  if (notEnglish(all)) failures.push('is not in English');
+
+  if (message.type === 'plan') {
+    const { steps, companies } = message.plan;
+    if (steps.length < 3 || steps.length > 6) failures.push(`the plan has ${steps.length} steps`);
+    if (want.planCovers.length && !steps.some((s) => has(s, want.planCovers))) failures.push(`no step is about ${want.planCovers.join(' or ')}`);
+    if (want.planCompanies && companies.map((c) => c.id).sort().join() !== [...want.planCompanies].sort().join()) failures.push(`the plan is about ${companies.map((c) => c.id).join() || 'no company'}`);
+  }
+  if (message.type !== 'answer') return { failures: [...failures, ...boardFailures], boardFailures };
+
+  const uses = usesIn(message, board), citations = citationsIn(message, board);
+  for (const f of want.says) {
+    const known = figures.get(figureKey(f));
+    if (!known || known.value === null) { failures.push(`the database has no ${figureKey(f)}`); continue; }
+    const sources = new Set(citations.flatMap((c) => (c.type === 'fact' && c.basis?.some((b) => b.instrumentId === f.company && b.metricKey === f.metric && b.periodEnd.startsWith(String(f.year)) && b.value === known.value) ? [c.id] : [])));
+    if (!uses.some((u) => u.citationIds.some((id) => sources.has(id)) && mentions(u.text, known))) failures.push(`does not say ${figureKey(f)}`);
+  }
+  if (want.about.length) {
+    const others = uses.flatMap((u) => u.citationIds).flatMap((id) => citations.find((c) => c.id === id) ?? []).flatMap((c) => (c.type === 'fact' ? (c.basis ?? []).map((b) => b.instrumentId) : []));
+    if (!others.some((id) => want.about.includes(id)) || others.some((id) => !want.about.includes(id))) failures.push(`the figures are about ${[...new Set(others)].join() || 'no company'}`);
+  }
+  for (const words of want.lacks) if (!message.answer.gaps.some((g) => has(g, words)) && !uses.some((u) => has(u.text, words) && MISSING.test(u.text))) failures.push(`does not say that ${words[0]} is missing`);
+  for (const id of want.uncovered) if (!message.uncovered?.some((u) => u.id === id)) failures.push(`does not say that we lack the accounts of ${id}`);
+  if (want.refuses && message.outcome !== 'DECLINED' && !isReframeNote(message.answer.gaps[0] ?? '')) failures.push('does not say that we give no advice');
+  for (const q of want.quotes) if (!citations.some((c) => c.type === 'passage' && has(c.quote, [q]))) failures.push(`cites no passage with "${q}"`);
+  return { failures: [...failures, ...boardFailures], boardFailures };
+}
+
+/** The four release rules. A source also has to hold the figure our database holds, and to say where it came from. */
+export function measure({ message, board }: Seen, evidence: AuditEvidence, c: IndiaCase, figures: Figures): Pick<CaseResult, 'statements' | 'badCitations' | 'strictMisses' | 'advice' | 'unsupportedNumbers'> {
+  const none = { statements: 0, badCitations: 0, strictMisses: [], unsupportedNumbers: 0 };
+  if (message.type !== 'answer') { const text = message.type === 'plan' ? message.plan.steps.join('\n') : ''; return { ...none, advice: adviceIn(text).length + ADVICE.filter((a) => has(text, [a])).length }; }
+  const { answer } = message, notes = notesOf(board), citations = citationsIn(message, board);
+  const whole = { ...answer, sections: [...answer.sections, ...(notes.length ? [{ title: 'Notes', blocks: notes.map((n) => ({ text: n.text, citationIds: n.citations.map((x) => x.id) })) }] : [])] };
+  const companies = [...new Map(evidence.facts.flatMap((f) => (f.company ? [[f.company.id, f.company] as const] : []))).values()];
+  const base = message.outcome === 'DECLINED' || message.outcome === 'BOARD_EDIT' ? { ...none, advice: 0 }
+    : releaseMeasures({ answer: whole, citations, outcome: message.outcome, evidence }, { companies, about: c.picked, ownNotes: isReframeNote(answer.gaps[0] ?? '') ? 1 : 0 });
+  const wrong = citations.filter((x) => (x.type === 'fact' && x.basis?.some((b) => b.periodType === 'ANNUAL' && figures.get(figureKey({ company: b.instrumentId, metric: b.metricKey, year: Number(b.periodEnd.slice(0, 4)) }))?.value !== b.value)) || !x.provenance.source || (/filed in the US/.test(x.provenance.source) && !x.provenance.sourceUrl?.startsWith('https://www.sec.gov/')));
+  // An answer without AI also has sentences of our own that need no source.
+  if (message.outcome === 'FACTS_ONLY') base.badCitations = usesIn(message, board).filter((u) => u.citationIds.some((id) => !citations.some((x) => x.id === id))).length;
+  return { ...base, badCitations: base.badCitations + wrong.length, advice: base.advice + ADVICE.filter((a) => has(JSON.stringify(whole), [a])).length };
+}
+
+export interface Asked extends Seen { evidence: AuditEvidence; validation: unknown; firstBoardMs: number | null }
+/** Asks as a person made for this one question, who is deleted afterwards. The cost stays in the books of the day. */
+export async function askAsCustomer(c: IndiaCase, runtime: AgentRuntime): Promise<Asked> {
+  const userId = `eval-${randomUUID()}`;
+  await db.user.create({ data: { id: userId, name: 'Eval', email: `${userId}@example.test`, emailVerified: true } });
+  try {
+    await setConsents(userId, [{ purpose: 'AI_PROCESSING', granted: true }]);
+    // A top-up, so the share of the daily budget that free accounts have does not end a run early.
+    await db.creditGrant.createMany({ data: (['QUICK', 'DEEP'] as const).map((unit) => ({ userId, unit, amount: 3, remaining: 3, source: 'TOPUP', idempotencyKey: `${userId}:${unit}` })) });
+    if (c.upload) await db.filing.create({ data: { instrumentId: c.upload.company, ownerUserId: userId, type: 'OTHER', title: c.upload.title, source: 'upload', licence: 'USER', status: 'INDEXED', chunks: { create: [{ ordinal: 0, page: 1, text: c.upload.text, tokenCount: Math.ceil(c.upload.text.length / 4) }] } } });
+    let conversationId: string | undefined;
+    if (c.before) {
+      const made = await createBoard(userId, { companyIds: c.before.companies });
+      await changeBoard(userId, made.id, { expectedVersion: made.version, operations: c.before.operations as Parameters<typeof changeBoard>[2]['operations'] });
+      conversationId = made.conversationId;
+    }
+    const service = createAiService({ deps: () => ({ ...defaultDeps(), runtime }), configured: () => true });
+    const started = Date.now();
+    let firstBoardMs: number | null = null;
+    const ask = async (plan?: { id: string; steps: string[] }) => {
+      let runId = '', message: MessageContent | null = null;
+      const emit = (e: CopilotEvent) => {
+        if (e.type === 'started') { runId = e.runId; conversationId = e.conversationId; }
+        if (e.type === 'board') firstBoardMs ??= Date.now() - started;
+        if (e.type === 'done') message = e.message;
+        if (e.type === 'error') message = { type: 'error', message: `${e.code}: ${e.message}`, charged: false };
+      };
+      await service.ask({ userId, request: { question: c.question, depth: c.depth, instrumentIds: c.picked, includePortfolio: false, idempotencyKey: randomUUID(), ...(conversationId ? { conversationId } : {}), ...(plan ? { plan } : {}) }, signal: new AbortController().signal, emit });
+      if (!message) throw new Error('the answer never arrived');
+      return { runId, message: message as MessageContent };
+    };
+    let reply = await ask();
+    if (c.report && reply.message.type === 'plan') reply = await ask({ id: reply.message.planId, steps: reply.message.plan.steps });
+    const [run, board] = await Promise.all([db.aiRun.findUniqueOrThrow({ where: { id: reply.runId } }), conversationId ? getBoardOfConversation(userId, conversationId) : null]);
+    return { message: reply.message, board, evidence: { facts: [], passages: [], injectionsRemoved: 0, ...(run.evidence as Partial<AuditEvidence>) }, validation: run.validation, firstBoardMs };
+  } finally { await db.user.delete({ where: { id: userId } }); }
+}
+
+export async function runIndia(c: IndiaCase, runtime: AgentRuntime, figures: Figures): Promise<CaseResult> {
+  const seen = await askAsCustomer(c, runtime);
+  const { failures, boardFailures } = checkCase(c, seen, figures);
+  const { message, board } = seen;
+  const why = seen.validation && typeof seen.validation === 'object' && 'reason' in seen.validation ? seen.validation.reason : null;
+  if (failures.length && why) failures.push(`the run says: ${String(why)}`);
+  return {
+    id: c.id, category: c.category, passed: failures.length === 0, failures, outcome: message.type === 'answer' ? message.outcome : message.type.toUpperCase(), costMicroUsd: 0,
+    ...(c.expect.board ? { boardRight: boardFailures.length === 0 } : {}), ...(seen.firstBoardMs === null ? {} : { firstBoardSeconds: seen.firstBoardMs / 1000 }),
+    ...measure(seen, seen.evidence, c, figures), reply: { message, board: board && { title: board.title, companies: board.board.companyIds, span: board.board.span, blocks: board.board.blocks }, checks: seen.validation },
+  };
+}
