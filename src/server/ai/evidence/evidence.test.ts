@@ -189,6 +189,16 @@ describe('facts-only answers', () => {
     assert.deepEqual(await ids('Who is the dr here?'), []);
     assert.deepEqual(await ids('Compare Sixstone, Onestone, Dr. Reddy’s, Twostone, Threestone and Fourstone'), ['MILLSIX', 'MILLONE', 'DRREDDY', 'MILLTWO', 'MILLTHREE', 'MILLFOUR']);
   });
+  it('finds a company at the end of a long message', async () => {
+    const long = `${Array.from({ length: 60 }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`).join(' ')}. only this: what is the margin of example industries?`;
+    assert.deepEqual((await companiesInQuestion(long, fakeDeps().market)).map((i) => i.id), [EXAMPLE.id]);
+  });
+  it('shows the figures of the companies the conversation was about when the question names none', async () => {
+    const { answer } = await buildFactsOnly({ question: 'And its margin?', userId: 'u', instruments: [], aside: [EXAMPLE], reason: 'r', allowEmbedding: false }, fakeDeps());
+    assert.match(answer.headline, /Example Industries/);
+    const named = await buildFactsOnly({ question: 'What is the margin of Example Bank?', userId: 'u', instruments: [], aside: [EXAMPLE], reason: 'r', allowEmbedding: false }, fakeDeps());
+    assert.doesNotMatch(named.answer.headline, /Example Industries/);
+  });
   it('does not guess a company from ordinary words', async () => {
     assert.deepEqual(await companiesInQuestion('Which bank has the best margin?', fakeDeps().market), []);
     assert.deepEqual((await companiesInQuestion('Compare Example Bank with Example Industries', fakeDeps().market)).map((i) => i.id).sort(), [EXAMPLE.id, BANK.id]);

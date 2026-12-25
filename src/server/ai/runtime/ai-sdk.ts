@@ -41,7 +41,8 @@ function estimateUnreported(inFlight: { started: number; inputChars: number }, m
 const wasRefused = (e: unknown) => APICallError.isInstance(e) || RetryError.isInstance(e) || (e instanceof Error && e.name.startsWith('Gateway'));
 const errorName = (e: unknown) => (e instanceof Error ? e.name : 'UnknownError');
 
-export function createAiSdkRuntime(models: ModelResolver = gatewayModels): AgentRuntime {
+/** `price` is another one only in a comparison of models that our price list does not have. */
+export function createAiSdkRuntime(models: ModelResolver = gatewayModels, price: typeof costMicroUsd = costMicroUsd): AgentRuntime {
   return {
     async run<T>(req: AgentRequest<T>): Promise<AgentResult<T>> {
       const total = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
@@ -54,7 +55,7 @@ export function createAiSdkRuntime(models: ModelResolver = gatewayModels): Agent
         let started = Date.now();
         let inFlight: { started: number; inputChars: number } | null = null;
         const count = (inputTokens: number, outputTokens: number, error?: string) => {
-          const cost = costMicroUsd(id, inputTokens, outputTokens);
+          const cost = price(id, inputTokens, outputTokens);
           total.inputTokens += inputTokens; total.outputTokens += outputTokens; total.costMicroUsd += cost;
           req.onStep?.({ type: 'model', name: req.purpose, modelId: id, durationMs: Date.now() - started, inputTokens, outputTokens, costMicroUsd: cost, ...(error ? { error } : {}) });
           started = Date.now();

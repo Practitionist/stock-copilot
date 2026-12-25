@@ -16,6 +16,7 @@ import { fakeDeps, INSTRUMENTS } from '../src/server/ai/testing/fixtures.ts';
 import { BOARD_COMPANIES, memoryBoard } from '../src/server/ai/testing/memory-board.ts';
 import { mockRuntime, type Reply } from '../src/server/ai/testing/mock-model.ts';
 import { validateAnswer } from '../src/server/ai/validation/answer.ts';
+import { readPlainly } from '../src/server/ai/validation/plain.ts';
 
 /** A figure by company, measure and the year its accounts end in. */
 export const figureSchema = z.strictObject({ company: z.string(), metric: z.string().refine((k) => METRIC_KEYS.includes(k)), year: z.number().int() });
@@ -35,10 +36,10 @@ export function mentions(text: string, { value, unit, currency }: Figure): boole
     return Math.abs(Number(digits.replace(/,/g, '')) - wanted) <= Math.max(0.0051, wanted / 100);
   });
 }
-/** Said in a sentence that cites this very figure. */
+/** Said in a sentence that cites this very figure, also in plain words: "of every ₹100 of sales, ₹11 was profit". */
 export function saysFigure(uses: readonly Use[], citations: readonly Citation[], f: FigureName, known: Figure): boolean {
   const sources = new Set(citations.flatMap((c) => (c.type === 'fact' && c.basis?.some((b) => b.instrumentId === f.company && b.metricKey === f.metric && b.periodEnd.startsWith(String(f.year)) && b.value === known.value) ? [c.id] : [])));
-  return uses.some((u) => u.citationIds.some((id) => sources.has(id)) && mentions(u.text, known));
+  return uses.some((u) => u.citationIds.some((id) => sources.has(id)) && (mentions(u.text, known) || mentions(readPlainly(u.text), known)));
 }
 /** Hand-written, apart from the product's own list, so that one gap is not repeated in both. */
 export const saysMissing = (text: string): boolean => /\b(?:not|n['’]t)\s+(?:available|in\s+(?:the|our)\s+sources)\b|\bunavailable\b|\b(?:do\s+not|don['’]t)\s+have\b/i.test(text);

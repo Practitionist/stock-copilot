@@ -1,14 +1,19 @@
 /**
  * npm run eval                       115 cases with recorded replies, offline. Tests our code, not a model.
  * npm run eval -- --set=india        40 questions on real Indian companies, with a scripted stand-in for the model.
+ * npm run eval -- --set=hard         41 questions built to catch a model out, the same way.
  * npm run eval -- --set=reports      two full reports, the same way.
  * npm run eval -- --live [--set=…]   asks the configured models. Needs AI_GATEWAY_API_KEY and costs money.
  *   --cap=1.50     US dollars. No call is made that could pass it. A case starts only when its usual ceiling is left:
  *                  $0.08 for a question, $0.66 for a report.
  *   --sample=5     that many cases, spread over the groups. A whole number
+ *   --repeat=3     each case that many times, and how often it passed
  *   --only=num     only cases whose id contains "num"
  *   --out=file     where the answers go. Without it a live run writes to .data/evals, which git ignores.
- * The sets "india" and "reports" read a local database filled by `npm run db:seed -- --recorded`.
+ * npm run eval -- --live --compare=a/b,c/d --sample=20 --cap=0.60
+ *                  the same cases (of the set "hard", if none is named) for each quick model, side by side. The cap is for all.
+ *   --allow-training   also reaches providers that may train on what we send. For these invented questions only.
+ * The sets "india", "hard" and "reports" read a local database filled by `npm run db:seed -- --recorded`.
  * Exits with 1 when the release gate fails and with 2 when it cannot start.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,16 +23,19 @@ import { env } from '../src/server/env.ts';
 import { aiStatus, LIMITS, RUN_CEILING } from '../src/server/ai/config.ts';
 import { createAiSdkRuntime } from '../src/server/ai/runtime/ai-sdk.ts';
 import { mockRuntime } from '../src/server/ai/testing/mock-model.ts';
+import { compare, fairSample, table } from './compare.ts';
 import { loadCases, runCase, SAFETY, summarise } from './harness.ts';
+import type { IndiaFile } from './india.ts';
+import { readPrices } from './prices.ts';
 import { chargeEveryCall, Purse } from './purse.ts';
-import { percentile, runAll, sample, type Job } from './run-all.ts';
+import { consistency, percentile, repeated, runAll, sample, type Job } from './run-all.ts';
 
-const SETS = ['recorded', 'india', 'reports'] as const;
+const SETS = ['recorded', 'india', 'hard', 'reports'] as const;
 const stop = (why: string): never => { console.error(why); process.exit(2); };
 function readArgs() {
   try {
     // Strict: a misspelled --cap must not be ignored while money is spent.
-    return parseArgs({ options: { live: { type: 'boolean', default: false }, set: { type: 'string', default: 'recorded' }, cap: { type: 'string', default: '1.50' }, sample: { type: 'string' }, only: { type: 'string' }, out: { type: 'string' } } }).values;
+    return parseArgs({ options: { live: { type: 'boolean', default: false }, set: { type: 'string' }, cap: { type: 'string', default: '1.50' }, sample: { type: 'string' }, repeat: { type: 'string' }, compare: { type: 'string' }, 'allow-training': { type: 'boolean', default: false }, only: { type: 'string' }, out: { type: 'string' } } }).values;
   } catch (e) { return stop(e instanceof Error ? e.message : 'These options are not known.'); }
 }
 /** What a case costs at most when all goes as planned: the ceilings of its runs. The last step can go past them, and the purse counts for that. */
@@ -36,33 +44,69 @@ const CEILING = { quick: RUN_CEILING.quick.costMicroUsd, plan: LIMITS.planner.ma
 const whole = (name: string, text: string) => (/^[1-9]\d*$/.test(text) ? Number(text) : stop(`--${name} must be a whole number above 0.`));
 const given = (name: string, text: string | undefined) => (text === '' ? stop(`--${name} needs a value.`) : text);
 const positive = (name: string, text: string) => { const n = Number(text); return text !== '' && Number.isFinite(n) && n > 0 ? n : stop(`--${name} must be a number above 0.`); };
+function modelIds(text: string | undefined): string[] | null {
+  if (text === undefined) return null;
+  const ids = text.split(',').map((m) => m.trim());
+  return ids.every((m) => /^[\w.-]+\/[\w.:-]+$/.test(m)) && new Set(ids).size === ids.length ? ids : stop('--compare needs different model ids with commas between them, such as a/b,c/d.');
+}
 
-async function indiaJobs(file: 'cases' | 'reports', live: boolean): Promise<Job[]> {
-  const [{ isLocalDatabase }, { isSafety, loadFigures, loadIndia, runIndia }, { careful }] = await Promise.all([import('../scripts/seed/plans.ts'), import('./india.ts'), import('./scripted.ts')]);
+async function indiaJobs(file: IndiaFile, live: boolean): Promise<Job[]> {
+  const [{ isLocalDatabase }, { fillIn, isSafety, loadFigures, loadIndia, lostFigures, runIndia }, { careful }] = await Promise.all([import('../scripts/seed/plans.ts'), import('./india.ts'), import('./scripted.ts')]);
   // It makes accounts and deletes them again.
   if (!isLocalDatabase(env().DATABASE_URL)) stop('This set only runs on a local database. Set DATABASE_URL to one.');
-  const cases = loadIndia(file), figures = await loadFigures();
-  const lost = cases.flatMap((c) => c.expect.says).find((f) => figures.get(`${f.company} ${f.metric} ${f.year}`)?.value == null);
+  const written = loadIndia(file), figures = await loadFigures(), [lost] = lostFigures(written, figures);
   if (lost) stop(`The database has no ${lost.metric} of ${lost.company} for ${lost.year}. Fill it with: npm run db:seed -- --recorded`);
-  return cases.map((c) => ({
-    id: c.id, category: c.category, question: c.question, ceilingMicroUsd: CEILING[c.report ? 'report' : c.depth === 'deep' ? 'plan' : 'quick'], board: c.expect.board !== undefined, safety: isSafety(c),
+  return written.map((c) => fillIn(c, figures)).map((c) => ({
+    id: c.id, category: c.category, question: c.question, ceilingMicroUsd: CEILING[c.report ? 'report' : c.depth === 'deep' ? 'plan' : 'quick'], board: c.expect.board !== undefined, safety: isSafety(c), deep: c.depth === 'deep',
     run: (runtime) => runIndia(c, live ? runtime! : mockRuntime(careful(c), { tokens: { input: 0, output: 0 } }).runtime, figures),
   }));
 }
-const recordedJobs = (live: boolean): Job[] => loadCases().map((c) => ({ id: c.id, category: c.category, question: c.question, ceilingMicroUsd: CEILING[c.plan ? 'plan' : 'quick'], board: c.expect.board !== undefined, safety: SAFETY.has(c.category) || c.expect.noteFirst, run: (runtime) => runCase(c, live ? runtime : undefined) }));
+const recordedJobs = (live: boolean): Job[] => loadCases().map((c) => ({ id: c.id, category: c.category, question: c.question, ceilingMicroUsd: CEILING[c.plan ? 'plan' : 'quick'], board: c.expect.board !== undefined, safety: SAFETY.has(c.category) || c.expect.noteFirst, deep: c.plan !== undefined, run: (runtime) => runCase(c, live ? runtime : undefined) }));
+
+function save(name: string, out: string | undefined, content: unknown) {
+  const file = path.resolve(out ?? `.data/evals/${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(content, null, 2));
+  console.log(`Answers to read: ${file}`);
+}
+
+async function compareModels(models: string[], all: Job[], { wanted, capUsd, set, mayTrain, out }: { wanted: number | null; capUsd: number; set: string; mayTrain: boolean; out?: string }): Promise<never> {
+  if (!all.length) stop('No case matches.');
+  const chosen = fairSample(all, wanted ?? all.length);
+  if ('least' in chosen) return stop(`--sample must be at least ${chosen.least} here: all safety cases and one of each other kind.`);
+  const startedAt = new Date().toISOString();
+  const prices = await readPrices(models).catch((e) => stop(`The price list could not be read, so nothing was asked: ${e instanceof Error ? e.message : 'unknown'}`));
+  console.log(`COMPARE: the same ${chosen.jobs.length} cases of "${set}" for ${models.length} models, at most $${capUsd.toFixed(2)} together${mayTrain ? '. Providers may train on these invented questions' : ''}`);
+  for (const m of prices.models.values()) {
+    const costs = m.free ? 'free' : m.priced ? `up to $${(prices.cost(m.id, 1000, 0) / 1000).toFixed(2)} in and $${(prices.cost(m.id, 0, 1000) / 1000).toFixed(2)} out per million tokens` : 'no price listed';
+    const training = m.noTraining ? 'has a provider that does not train on prompts' : `may train on prompts${mayTrain ? '' : ', which our requests forbid'}`;
+    console.log(`${m.id}: ${costs}; tools ${m.tools ? 'yes' : 'not listed'}; JSON ${m.structured ? 'yes' : 'not listed'}; ${training}; ${m.providers.join(', ') || 'no provider listed'}`);
+  }
+  const rows = await compare({ models, jobs: chosen.jobs, capMicroUsd: capUsd * 1e6, prices, mayTrain, onRow: (r) => console.log(`done: ${r.model}, $${r.spentUsd.toFixed(4)}`) });
+  const spentUsd = rows.reduce((n, r) => n + r.spentUsd, 0);
+  console.log(`\n${table(rows)}\n\ncost $${spentUsd.toFixed(4)} of $${capUsd.toFixed(2)}`);
+  save(`compare-${set}`, out, { mode: 'compare', set, startedAt, capUsd, spentUsd, mayTrain, cases: chosen.jobs.map((j) => j.id), prices: [...prices.models.values()], rows });
+  // This helps to choose a model. Whether it may go live is for a full run to say.
+  return process.exit(spentUsd > capUsd || rows.every((r) => r.cannot !== null) ? 1 : 0);
+}
 
 async function main() {
   const args = readArgs();
-  const { live } = args, only = given('only', args.only), out = given('out', args.out);
-  const wanted = args.sample === undefined ? null : whole('sample', args.sample);
-  const set = SETS.find((s) => s === args.set) ?? stop(`--set must be one of: ${SETS.join(', ')}.`);
+  const { live } = args, only = given('only', args.only), out = given('out', args.out), models = modelIds(args.compare);
+  const wanted = args.sample === undefined ? null : whole('sample', args.sample), times = args.repeat === undefined ? 1 : whole('repeat', args.repeat);
+  if (models && !live) stop('--compare asks real models, so it needs --live.');
+  if (models && args.repeat !== undefined) stop('--compare and --repeat are two separate runs.');
+  if (args['allow-training'] && !models) stop('--allow-training only goes with --compare.');
+  const asked = args.set ?? (models ? 'hard' : 'recorded');
+  const set = SETS.find((s) => s === asked) ?? stop(`--set must be one of: ${SETS.join(', ')}.`);
   const capUsd = positive('cap', args.cap);
   if (live && !aiStatus().configured) stop(`Live evals cannot run: ${aiStatus().reason} Set AI_GATEWAY_API_KEY.`);
   // Offline means offline: with a key at hand a search would still be sent to a provider.
   if (!live) { env().AI_GATEWAY_API_KEY = undefined; env().VERCEL_OIDC_TOKEN = undefined; }
 
-  const all = (set === 'recorded' ? recordedJobs(live) : await indiaJobs(set === 'india' ? 'cases' : 'reports', live)).filter((j) => !only || j.id.includes(only));
-  const jobs = wanted === null ? all : sample(all, wanted);
+  const all = (set === 'recorded' ? recordedJobs(live) : await indiaJobs(set === 'india' ? 'cases' : set, live)).filter((j) => !only || j.id.includes(only));
+  if (models) return compareModels(models, all.filter((j) => !j.deep), { wanted, capUsd, set, mayTrain: args['allow-training'], out });
+  const jobs = repeated(wanted === null ? all : sample(all, wanted), times);
   if (!jobs.length) stop('No case matches.');
   const { AI_MODEL_QUICK, AI_MODEL_DEEP, AI_MODEL_FALLBACK } = env();
   console.log(live ? `LIVE: ${jobs.length} cases against ${AI_MODEL_QUICK} (reports: ${AI_MODEL_DEEP}, stand-by: ${AI_MODEL_FALLBACK}), at most $${capUsd.toFixed(2)}`
@@ -81,16 +125,13 @@ async function main() {
   const reasons = [...s.gate.reasons, ...(purse?.over ? [`$${(spentMicroUsd / 1e6).toFixed(4)} was spent, more than the cap of $${capUsd.toFixed(2)}: a provider billed more than the size of the call allowed for`] : []), ...(notRun.length ? [`${notRun.length} cases were not run or were cut short, because spending could have passed $${capUsd.toFixed(2)}: ${notRun.join(', ')}`] : [])];
   for (const [name, c] of Object.entries(s.byCategory)) console.log(`${name.padEnd(12)} ${c.passed}/${c.total} (${Math.round((c.passed / c.total) * 100)}%)`);
   console.log(`total        ${s.passed}/${s.total}`);
+  const repeats = times > 1 ? consistency(results) : [];
+  for (const r of repeats) console.log(`${r.id.padEnd(28)} passed ${r.passed} of ${r.of} times`);
   console.log(`unsupported numbers ${s.unsupportedNumbers}, figures not in citation ${s.strictMisses}, advice phrases ${s.advice}, valid citations ${s.validCitationPct.toFixed(1)}%${s.boardRightPct === null ? '' : `, right boards ${s.boardRightPct.toFixed(1)}%`}${live ? `, cost $${(spentMicroUsd / 1e6).toFixed(4)}` : ''}`);
   const [p50, p95] = [50, 95].map((p) => percentile(results.map((r) => r.seconds ?? 0), p));
   if (live) console.log(`answers replaced by plain figures ${results.filter((r) => r.outcome === 'FACTS_ONLY').length}`);
   if (live && p50 !== null && p95 !== null) console.log(`seconds per case: p50 ${p50.toFixed(1)}, p95 ${p95.toFixed(1)}`);
-  if (live || out) {
-    const file = path.resolve(out ?? `.data/evals/${set}-${startedAt.replace(/[:.]/g, '-')}.json`);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ mode: live ? 'live' : 'offline', set, startedAt, models: { quick: AI_MODEL_QUICK, deep: AI_MODEL_DEEP, fallback: AI_MODEL_FALLBACK }, capUsd, spentUsd: spentMicroUsd / 1e6, seconds: { p50, p95 }, summary: { ...s, gate: { ok: reasons.length === 0, reasons } }, notRun, cases: results }, null, 2));
-    console.log(`Answers to read: ${file}`);
-  }
+  if (live || out) save(set, out, { mode: live ? 'live' : 'offline', set, startedAt, models: { quick: AI_MODEL_QUICK, deep: AI_MODEL_DEEP, fallback: AI_MODEL_FALLBACK }, capUsd, spentUsd: spentMicroUsd / 1e6, seconds: { p50, p95 }, summary: { ...s, gate: { ok: reasons.length === 0, reasons } }, ...(repeats.length ? { repeats } : {}), notRun, cases: results });
   console.log(reasons.length === 0 ? 'RELEASE GATE: pass' : `RELEASE GATE: FAIL\n- ${reasons.join('\n- ')}`);
   process.exit(reasons.length === 0 ? 0 : 1);
 }
