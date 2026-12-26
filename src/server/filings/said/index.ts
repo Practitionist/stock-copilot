@@ -19,7 +19,7 @@ async function saidIn(row: Row): Promise<SaidIn> {
   const kept = saidSchema.safeParse(row.said);
   if (kept.success) return kept.data;
   const said = readSaid(typeOf(row.type), await db.documentChunk.findMany({ where: { filingId: row.id }, orderBy: { ordinal: 'asc' }, select: { page: true, section: true, text: true } }));
-  await db.filing.updateMany({ where: { id: row.id }, data: { said } });
+  await db.filing.updateMany({ where: { id: row.id, createdAt: row.createdAt }, data: { said } });
   return said;
 }
 

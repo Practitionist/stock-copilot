@@ -24,7 +24,7 @@ function Words({ q, of }: { q: WarningQuote; of: Report }) {
 function Before({ item: { state, before }, previous }: { item: WarningItem; previous: Report | null }) {
   if (!before || !previous || state === 'USUAL') return null;
   const at = before.quote ? <> (<Page of={previous} page={before.quote.page} />)</> : null, report = yearOf(previous);
-  const text = state === 'FOUND' ? { FOUND: <>Also in {report}{at}.</>, NONE: <>New. {report.charAt(0).toUpperCase() + report.slice(1)} denied it{at}.</>, LOOK: <>In {report} we found only words near it{at}.</>, NOT_FOUND: <>We did not find it in {report}.</>, USUAL: null }[before.state]
+  const text = state === 'FOUND' ? { FOUND: <>Also in {report}{at}.</>, NONE: <>{before.isNew ? 'New. ' : ''}{report.charAt(0).toUpperCase() + report.slice(1)} denied it{at}.</>, LOOK: <>In {report} we found only words near it{at}.</>, NOT_FOUND: <>We did not find it in {report}.</>, USUAL: null }[before.state]
     : before.state === 'FOUND' ? <>It was in {report}{at}.</> : null;
   return text ? <p className="mt-3 text-sm font-semibold">{text}</p> : null;
 }

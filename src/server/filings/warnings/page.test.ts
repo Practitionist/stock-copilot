@@ -10,6 +10,11 @@ describe('the unit of an amount', () => {
   it('is the one above a row, however a font prints the sign', () => {
     for (const [mark, want] of [['(₹ in crore)', '₹ crore'], ['(` crore)', '₹ crore'], ['(C in ‘000)', '₹ thousand'], ['(R in ‘000s)', '₹ thousand'], ['in ` Lakhs', '₹ lakh'], ['(Rs. in lakhs)', '₹ lakh'], ['` in Million', '₹ million']] as const) assert.equal(unitsOf(`${mark}\n${row}`)(row), want, mark);
   });
+  it('names no currency that the page does not name', () => {
+    for (const mark of ['(Amounts in millions, unless otherwise stated)', '(All figures in millions, unless otherwise stated)']) assert.equal(unitsOf(`${mark}\nClaims of 5,200 are open.`)(said), 'million', mark);
+    assert.equal(unitsOf('(Amounts in crore)\n' + row)(row), 'crore');
+    assert.equal(unitsOf('(Amount in ₹ crore)\n' + row)(row), '₹ crore');
+  });
   it('is not guessed', () => {
     // A sentence near a table in crore can speak of plain rupees.
     assert.equal(unitsOf(`(₹ in crore)\nTotal 14 12\nThe RBI imposed a penalty of ₹ 11,850.`)(said), null);

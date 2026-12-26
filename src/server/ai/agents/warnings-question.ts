@@ -1,3 +1,5 @@
 /** Asks for the warning check of a report as a whole. "What does it say about risks?" asks for its words instead. Pure. */
 const SIGNS = /\b(?:warnings?|warning\s+signs?|red\s+flags?|alarm\s+bells?|anything\s+(?:to\s+worry\s+about|worrying|wrong|odd|unusual|suspicious|alarming)|(?:look|check|read)\s+(?:at\s+)?(?:it\s+)?twice|be\s+careful\s+(?:about|of)|khatre\s+ki\s+baat|gadbad|chinta\s+ki\s+baat)\b/i;
-export const asksForWarnings = (question: string): boolean => SIGNS.test(question) && question.length <= 160 && !/\b(?:why|explain|mean(?:s|ing)?|forward-looking|statutory\s+warning)\b/i.test(question);
+/** Asks for one warning, by what it is about or by who gave it. The list of all of them is no answer to that. */
+const ONE = /\b(?:RBI|SEBI|Reserve\s+Bank|regulators?|exchanges?|NSE|BSE|auditors?|frauds?|tax(?:es)?|GST|loans?|debts?|defaults?|pledged?|promoters?|related\s+part(?:y|ies)|litigation|lawsuits?|penalt(?:y|ies)|fines?|cash|margins?|profits?|revenue|sales|directors?|CEO|CFO)\b|\b(?:issued?|gave|given)\b|\b(?:warnings?|flags?)\s+(?:about|on|regarding|against|from|by)\b/i;
+export const asksForWarnings = (question: string): boolean => SIGNS.test(question) && question.length <= 160 && !ONE.test(question) && !/\b(?:why|explain|mean(?:s|ing)?|forward-looking|statutory\s+warning)\b/i.test(question);

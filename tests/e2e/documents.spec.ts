@@ -165,7 +165,9 @@ test('a report shows what to look at twice, in its own words with pages, and wha
   await expect(page.getByRole('heading', { name: 'What to look at twice', level: 1 })).toBeVisible();
   const found = page.getByRole('region', { name: /^Look at these twice/ }), fraud = found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Fraud that was reported' }) });
   await expect(fraud).toContainText('There were 2 instances of fraud by employees');
-  await expect(fraud).toContainText('New. The report for the year to Mar 2025 denied it');
+  await expect(fraud).toContainText('The report for the year to Mar 2025 denied it');
+  await expect(fraud).not.toContainText('New.');
+  await expect(found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Directors or finance chief who resigned' }) })).toContainText('New. The report for the year to Mar 2025 denied it');
   await expect(fraud.getByRole('link', { name: /^page \d+ of / }).first()).toHaveAttribute('href', /y26\.pdf#page=\d+$/);
   await expect(found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Claims not in the accounts' }) })).toContainText('Amounts in ₹ million, as the page says.');
   await expect(found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Tax disputes' }) })).toContainText('The table is on');

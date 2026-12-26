@@ -256,12 +256,37 @@ describe('asking about it', () => {
     assert.ok(answer.citations.some((c) => c.type === 'passage' && c.section === 'The company (amounts in ₹ million, as the page says)' && c.quote.includes('₹ 4,200')));
     assert.match(answer.answer.gaps.join(' '), /We are not sure of anything about these: .*pledged.*They may still be in the report/);
 
+    // Two reports: each is answered for, and what the check cannot read is named.
+    const memo = await read(asha, 'q2.pdf'), both = (await ask(asha, 'Any warnings in both reports?', [before.id, now.id, memo.id], [{ text: 'must not be called' }])).answer;
+    assert.deepEqual([...new Set(both.citations.map((c) => c.type === 'passage' && c.filingId))].sort(), [before.id, now.id].sort());
+    assert.equal(new Set(both.answer.sections.map((s) => s.title)).size, both.answer.sections.length);
+    assert.match(both.answer.gaps.at(-1)!, /annual reports only, so it left out/);
+    await filingService.deleteUpload(asha.id, memo.id);
+    // Every quote of a subject is there, because another subject may point to it.
+    const { items } = await getWarnings(asha.id, now.id);
+    for (const q of items.filter((i) => i.state === 'FOUND').flatMap((i) => i.quotes)) assert.ok(answer.citations.some((c) => c.type === 'passage' && c.quote === q.quote && c.page === q.page), q.quote);
+
     await filingService.deleteUpload(asha.id, before.id);
     assert.equal((await getWarnings(asha.id, now.id)).previous, null);
     await filingService.deleteUpload(asha.id, now.id);
     const left = JSON.stringify([await db.message.findMany({ where: { conversation: { userId: asha.id }, role: 'assistant' } }), await db.aiRun.findMany({ where: { userId: asha.id } })]);
     for (const w of [/instances of fraud/, /Fraud that was reported/, /resigned as Chief/, /things to look at twice/]) assert.doesNotMatch(left, w);
     await assert.rejects(getWarnings(asha.id, now.id), /could not find/);
+  });
+  it('does not write what it read in a deleted document into a new one with the same id', async () => {
+    const { id } = await read(asha, 'y26.pdf'), old = await db.filing.update({ where: { id }, data: { warnings: { v: 0 } } });
+    let asked: Promise<unknown> = Promise.resolve();
+    // It has found the document and waits for its text. Meanwhile the document goes, and another takes its id.
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE document_chunks IN ACCESS EXCLUSIVE MODE`;
+      asked = getWarnings(asha.id, id);
+      await new Promise((done) => setTimeout(done, 400));
+      await tx.filing.delete({ where: { id } });
+      await tx.filing.create({ data: { ...old, said: undefined, opening: undefined, warnings: undefined, createdAt: new Date(old.createdAt.getTime() + 60_000) } });
+    });
+    await asked;
+    assert.equal((await db.filing.findUniqueOrThrow({ where: { id } })).warnings, null);
+    await filingService.deleteUpload(asha.id, id);
   });
   describe('deleting it', () => {
     const P = (id: string, text: string) => ({ text, citationIds: [id] });

@@ -13,8 +13,11 @@ export const TAKES_BACK = /^\W*(?:however|except\w*|save|but|other than|further 
 
 interface Denial { by: readonly WarningPlace[]; says: RegExp; not?: RegExp }
 const OWN = ['STANDALONE', 'CONSOLIDATED'] as const;
-/** Set words of these sentences that look like a condition and are none. */
-const FIXED = /\b(?:based on|considering|as (?:stated|specified) in)\b.{0,260}\bguidance note\b.*$|\bbased on the internal (?:financial )?controls?\b.*$/i;
+/** What an opinion on controls rests on. "Stated in the Guidance Note" looks like a pointer elsewhere and is none. Only these words are passed over: an exception inside or behind them still counts. */
+const BASIS = /\b(?:based on|considering|as (?:stated|specified) in)\b.{0,300}?\bguidance note\b/gi, EXCEPTION = /\b(?:except\w*|save|other than|apart from|excluding|subject to|however|although|though|but|unless|weakness\w*|deficienc\w*)\b/i;
+const withoutBasis = (text: string): string => text.replace(BASIS, (m) => (EXCEPTION.test(m) ? m : ' '));
+/** A rule or a promise. It says nothing about what happened. */
+const RULE = /\b(?:shall|should|must|may(?! \d)|might|could|would|can|will|ought|unless|without|polic(?:y|ies)|(?:is|are) to be|if|in case|whether|whenever)\b/i;
 /** Subjects without a line here cannot be denied: no sentence of a report covers them whole. */
 const DENIALS: Partial<Record<WarningId, readonly Denial[]>> = {
   opinion: [{ by: ['COMPANY'], says: /\b(?:statutory auditors?|auditors?['’]s? report|auditors['’] report)\b.{0,160}\b(?:not contain(?:s|ed)? any|no|free (?:of|from)(?: any)?)\b.{0,40}\bqualifications?\b.{0,60}\b(?:adverse|disclaimers?)\b|\bno qualifications?\b.{0,60}\badverse\b.{0,80}\b(?:statutory auditors?|auditors['’]s? report)\b/i, not: /\bsecretarial\b|\bcost audit|\binternal audit/i }],
@@ -33,19 +36,23 @@ const DENIALS: Partial<Record<WarningId, readonly Denial[]>> = {
   resigned: [{ by: ['COMPANY'], says: /\b(?:none of the|no)\b directors?\b.{0,40}\b(?:key managerial|KMP)\b.{0,60}\bresign(?:ed|ation)\b/i, not: /\bindependent\b/i }],
   penalties: [{ by: ['COMPANY'], says: /\bno\b (?:\w+ ){0,3}(?:penalt(?:y|ies)|strictures?|fines?)\b.{0,100}\b(?:imposed|levied)\b/i }],
 };
-/** A denial for part of the subject only. It is shown as something to look at, never as "none". */
-const NARROW: Partial<Record<WarningId, RegExp>> = { penalties: /\bcapital markets?\b|\bSEBI\b|\bstock exchanges?\b|\blisting (?:regulations|agreement)\b/i };
+/**
+ * A denial for part of the subject only: about one regulator, one law or one kind of matter. It is shown as something to look
+ * at, never as "none". `before` is for a heading that stands above the sentence.
+ */
+const MARKETS = /\bcapital markets?\b|\bSEBI\b|\bstock exchanges?\b|\blisting (?:regulations|agreement)\b/i;
+const NARROW: Partial<Record<WarningId, { text: RegExp; before: RegExp }>> = { penalties: { before: MARKETS, text: new RegExp(`${MARKETS.source}|\\b(?:RBI|Reserve Bank|IRDAI?|PFRDA|NPCI|CCI|NHB|TRAI|NGT)\\b|\\bby (?!any (?:regulat|statutory|authorit|government|court))|\\b(?:under|relating to|related to|pertaining to|in respect of|with respect to|in relation to|on account of|for (?:violat|non|delay|breach))`, 'i') } };
 const NARROW_SAYS: Partial<Record<WarningId, RegExp>> = { penalties: /\bno\b (?:\w+ ){0,3}(?:penalt(?:y|ies)|strictures?|fines?|non-?compliances?)\b.{0,200}\b(?:imposed|levied|passed|capital markets?)\b/i };
 
 export type Verdict = 'WHOLE' | 'NARROW' | null;
-export interface Said { id: WarningId; place: WarningPlace; text: string; next: string; /** The words that stand before it on the page. */ before: string; year: number | null }
+export interface Said { id: WarningId; place: WarningPlace; text: string; /** What follows it on the page or, where the text is cut, in the next part. */ next: readonly string[]; /** The words that stand before it on the page. */ before: string; year: number | null }
 /** What a sentence denies of this subject, and where in it. */
 export function denies({ id, place, text, next, before, year }: Said): { verdict: Verdict; at: number } | null {
   const whole = /^\W*(?:\p{Lu}|\([a-z\d]{1,4}\)|[ivx]+\.)/u.test(text) && /[.;:]["”’)]*$/.test(text) && !text.endsWith(':');
   // Another year than that of the report: "FY 2022-23: no penalties".
   const other = year !== null && /\b20\d\d\b/.test(text) && ![...text.matchAll(/\b20(\d\d)\b(?:\s?[-–]\s?(\d\d)\b)?/g)].some((m) => 2000 + Number(m[2] ?? m[1]) === year);
-  if (NARROW_SAYS[id]?.test(text) && place === 'COMPANY' && (NARROW[id]!.test(text) || NARROW[id]!.test(before)) && !CONDITION.test(text)) return { verdict: 'NARROW', at: NARROW_SAYS[id]!.exec(text)!.index };
-  for (const d of DENIALS[id] ?? []) if (d.by.includes(place) && d.says.test(text) && !d.not?.test(text)) return { at: d.says.exec(text)!.index, verdict: whole && !other && !CONDITION.test(text.replace(FIXED, '')) && !TAKES_BACK.test(next) ? 'WHOLE' : null };
+  if (NARROW_SAYS[id]?.test(text) && place === 'COMPANY' && (NARROW[id]!.text.test(text) || NARROW[id]!.before.test(before)) && !CONDITION.test(text) && !RULE.test(text)) return { verdict: 'NARROW', at: NARROW_SAYS[id]!.exec(text)!.index };
+  for (const d of DENIALS[id] ?? []) if (d.by.includes(place) && d.says.test(text) && !d.not?.test(text)) return { at: d.says.exec(text)!.index, verdict: whole && !other && !RULE.test(text) && !CONDITION.test(withoutBasis(text)) && !next.some((n) => TAKES_BACK.test(n)) ? 'WHOLE' : null };
   return null;
 }
 

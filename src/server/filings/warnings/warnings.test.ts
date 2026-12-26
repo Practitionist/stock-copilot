@@ -60,6 +60,26 @@ describe('a denial', () => {
     ['There were no undisputed amounts payable in respect of income tax in arrears for more than six months.', 'dues', 'NOT_FOUND'],
     ['No frauds were reported by the secretarial auditor of the Company during the year.', 'fraud', 'NOT_FOUND', 'company'],
   ]));
+  it('counts not when an exception stands behind the set words of a controls opinion', () => {
+    const says = (end: string) => `In our opinion, the Company has adequate internal financial controls and they were operating effectively as at March 31, 2026, based on the internal controls criteria established by the Company considering the parts of control stated in the Guidance Note${end}`;
+    all([[says(' on audits issued by the Institute.'), 'controls', 'NONE'], [says(' on audits, except for a material weakness in access controls.'), 'controls', 'NOT_FOUND'],
+      ['In our opinion, the Company has adequate internal financial controls and they were operating effectively based on the internal controls criteria, except for a lack of access rules.', 'controls', 'NOT_FOUND'],
+      ['In our opinion, the Company has adequate internal financial controls and they were operating effectively based on the criteria, save for access rules, stated in the Guidance Note.', 'controls', 'NOT_FOUND']]);
+  });
+  it('about one regulator or one kind of rule is for a part only', () => all([
+    ['No penalties were imposed on the Company by the RBI during the year.', 'penalties', 'LOOK', 'company'], ['No penalties were imposed on the Company by the Reserve Bank of India during the year.', 'penalties', 'LOOK', 'company'],
+    ['No penalty was levied on the Company by the pollution control board during the year.', 'penalties', 'LOOK', 'company'], ['No penalties were imposed on the Company under the Factories Act during the year.', 'penalties', 'LOOK', 'company'],
+    ['No penalties were imposed on the Company by any regulatory or statutory authority during the year.', 'penalties', 'NONE', 'company'], ['No penalties were imposed on the Company during the year.', 'penalties', 'NONE', 'company'],
+  ]));
+  it('is a fact of the year and no rule', () => all([
+    ['No penalty shall be imposed without giving the Company an opportunity to be heard.', 'penalties', 'NOT_FOUND', 'company'], ['No penalties may be imposed on the Company before a hearing.', 'penalties', 'NOT_FOUND', 'company'],
+    ['No penalties will be imposed on the Company by SEBI in such cases.', 'penalties', 'NOT_FOUND', 'company'], ['All related party transactions are to be at arm’s length and in the ordinary course under our policy.', 'related', 'NOT_FOUND', 'company'],
+  ]));
+  it('is taken back by the sentence behind it, also when the text is cut between them', () => {
+    const says = 'The Company has not granted any loans, secured or unsecured, to companies, firms or other parties.', back = 'However, the terms of older loans were changed in the year.', [head] = auditor(says);
+    const parts = (...texts: string[]): Part[] => [head, ...texts.map((text) => ({ page: 1, text }))];
+    assert.deepEqual([parts(`${says}\n${back}`), parts(back), parts('The next matter is told here.'), [head, { page: 2, text: `Annual Report 2025-26\n${back}` }]].map((p) => state(p, 'loans')), ['NOT_FOUND', 'NOT_FOUND', 'NONE', 'NOT_FOUND']);
+  });
   it('is taken back by the sentence behind it', () => {
     const says = 'The Company has not granted any loans, secured or unsecured, to companies, firms or other parties.';
     assert.equal(state(auditor(says), 'loans'), 'NONE');
@@ -124,6 +144,12 @@ describe('seen in real reports, told in made-up words', () => {
     const items = itemsOf(findWarnings(company('Income tax claims against the Company amounting to ₹ 52 crore are not acknowledged as debt as at March 31, 2026.')), null), of = (id: WarningId) => items.find((i) => i.id === id)!;
     assert.deepEqual([of('contingent').quotes.length, of('tax').state, of('tax').quotes.length, of('tax').see, of('contingent').see], [1, 'FOUND', 0, ['contingent'], []]);
   });
+  it('hears the company up to the reports of its group companies, and not their boards', () => {
+    const page = (n: number, text: string): Part => ({ page: n, text }), audit = (n: number, who: string) => page(n, `To the Members of ${who} Limited\n${opening}`), none = 'There are no contingent liabilities of the Company.';
+    const of = (...parts: Part[]) => state(parts, 'contingent');
+    assert.equal(of(audit(1, 'Example Pumps'), page(5, none), page(9, 'Board’s Report of Sample Valves Limited. Your directors present their report.'), audit(12, 'Sample Valves')), 'NONE');
+    assert.equal(of(audit(1, 'Example Pumps'), page(9, 'Board’s Report of Sample Valves Limited. Your directors present their report.'), page(10, none), audit(12, 'Sample Valves')), 'NOT_FOUND');
+  });
   it('keeps the auditor of a group company apart, whose clean words are not those of the company', () => {
     const page = (n: number, who: string, words: string) => ({ page: n, text: `To the Members of ${who} Limited\n${opening}\n${words}` });
     const { items } = findWarnings([page(1, 'Example Pumps', 'We looked at the books.'), page(2, 'Sample Valves', 'The Company has not defaulted in the repayment of loans to any lender.\nWe draw attention to Note 3, which describes a flood.')]), of = (id: WarningId) => items.find((i) => i.id === id)!;
@@ -168,6 +194,10 @@ describe('what the company says', () => {
     assert.deepEqual(found.map((q) => q.quote), [whole]);
     assert.equal(state(company('Mr. Ravi Menon, a Director, stepped down as Chairman of the Audit Committee of the Board on October 1, 2025.'), 'resigned'), 'NOT_FOUND');
   });
+  it('is two people when only the surname is the same', () => {
+    const found = (...names: string[]) => findWarnings(company(...names.map((n, i) => `${n} resigned as Director of the Company on January ${i + 10}, 2026.`))).items.find((i) => i.id === 'resigned')!.found.length;
+    assert.deepEqual([found('Mr. Ravi Menon', 'Mr. Arun Menon'), found('Mr. Ravi Menon', 'Mr. R. Menon', 'Mr. Ravi K. Menon')], [2, 1]);
+  });
   it('is the same person once, however many pages repeat it', () => {
     const { items } = findWarnings(Array.from({ length: 5 }, (_, i) => ({ page: i + 1, text: `Part ${i}: Mr. Ravi Menon resigned as Director of the Company on January 12, 2026.` })));
     assert.equal(items.find((i) => i.id === 'resigned')!.found.length, 1);
@@ -195,5 +225,13 @@ describe('a whole report', () => {
     const began = process.cpuUsage();
     for (const odd of ['a '.repeat(60_000), 'fraud '.repeat(20_000), `promoters ${'9,99 '.repeat(20_000)}`, 'tax '.repeat(20_000), 'director resigned '.repeat(8_000)]) findWarnings([{ page: 1, text: odd }]);
     assert.ok(process.cpuUsage(began).user / 1000 < 4000, `${process.cpuUsage(began).user / 1000} ms`);
+  });
+});
+
+describe('beside the year before', () => {
+  const report = (text: string, by: 'auditor' | 'company') => findWarnings((by === 'auditor' ? auditor : company)(text)), fraud = 'There were 3 instances of fraud by employees of the Company in the year.', none = 'No fraud by the Company and no fraud on the Company has been noticed or reported during the year.', fine = 'A monetary penalty of Rs. 2,000/- was imposed by SEBI on the Company for a late report.', clean = 'No penalties have been imposed on the Company during the year.';
+  const isNew = (now: ReturnType<typeof findWarnings>, was: ReturnType<typeof findWarnings>, id: WarningId, years: boolean) => itemsOf(now, was, years).find((i) => i.id === id)!.before?.isNew;
+  it('is new only against the year just before, in the words of the same one', () => {
+    assert.deepEqual([isNew(report(fine, 'company'), report(clean, 'company'), 'penalties', true), isNew(report(fine, 'company'), report(clean, 'company'), 'penalties', false), isNew(report(fraud, 'company'), report(none, 'auditor'), 'fraud', true)], [true, false, false]);
   });
 });

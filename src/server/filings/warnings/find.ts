@@ -173,6 +173,8 @@ function yearOf(pages: ReadonlyMap<number, string>): number | null {
 /** In these a lost "no" at the start of a broken sentence would turn the meaning round. Then the words are only a sign. */
 const NEEDS_START: ReadonlySet<WarningId> = new Set(['fraud', 'controls', 'defaults', 'dues', 'loans', 'going-concern', 'penalties', 'auditor-change']);
 const DUTIES_COUNT_NOT: ReadonlySet<WarningId> = new Set(['fraud', 'controls', 'auditor-change', 'penalties', 'defaults']);
+/** "Mr. R. Menon" is Mr. Ravi Menon, and Mr. Arun Menon is not. */
+const samePerson = (a: readonly string[], b: readonly string[]): boolean => (a[0].length === 1 || b[0].length === 1 ? a[0][0] === b[0][0] : a[0] === b[0]) && (a.length === 1 || b.length === 1 || a.slice(1).some((x) => x.length > 1 && b.includes(x)));
 const KEPT = 40;
 type Side = 'found' | 'none' | 'signs' | 'narrow';
 
@@ -181,10 +183,20 @@ export function findWarnings(parts: readonly Part[]): WarningsIn {
   for (const p of parts) if (p.page !== null) pages.set(p.page, `${pages.get(p.page) ?? ''}\n${p.text}`);
   const audit = auditorPages(pages), clean = furnitureOf(pages), year = yearOf(pages), units = new Map([...pages].map(([n, text]) => [n, unitsOf(text)]));
   // Reports of group companies are printed behind the company's own, with the same sentences. From there on "the Company" is another one.
-  const own = [...audit.values()].includes('SUBSIDIARY') ? Math.min(...[...audit].filter(([, z]) => z !== 'SUBSIDIARY').map(([n]) => n)) : Infinity;
+  // Their part begins with the report of their board, before their auditor speaks.
+  const theirs = Math.min(Infinity, ...[...audit].flatMap(([n, z]) => (z === 'SUBSIDIARY' ? [n] : []))), ours = Math.max(0, ...[...audit].flatMap(([n, z]) => (z !== 'SUBSIDIARY' && n < theirs ? [n] : [])));
+  const own = theirs === Infinity ? theirs : Math.min(theirs, ...[...pages].flatMap(([n, text]) => (n > ours && /\b(?:board|director)s?['’]?s?['’]? report\b|\byour directors\b/i.test(text) ? [n] : [])));
   let groupClean = ![...audit.values()].includes('CONSOLIDATED');
-  const hits = new Map(WARNING_IDS.map((id) => [id, { found: [], none: [], signs: [], narrow: [] } as Record<Side, WarningQuote[]>])), seen = new Set<string>(), gone = new Set<string>();
-  for (const part of parts) {
+  const hits = new Map(WARNING_IDS.map((id) => [id, { found: [], none: [], signs: [], narrow: [] } as Record<Side, WarningQuote[]>])), seen = new Set<string>(), people: string[][] = [], days = new Set<string>();
+  const sentences = parts.map((p) => (p.page === null ? [] : joined(pieces(wholeSentences(clean(p.page, sanitiseDocument(p.text).text)))).map((t) => t.slice(0, READ).replace(/\s+/g, ' '))));
+  /** The sentence behind this one. At the end of a part the next part goes on, often by saying the last sentences again, or below a page header. */
+  const behind = (p: number, n: number): string[] => {
+    if (n + 1 < sentences[p].length) return [sentences[p][n + 1]];
+    const next = sentences[p + 1] ?? [], again = next.findLastIndex((t) => t === sentences[p][n] || sentences[p][n].endsWith(t));
+    // A header without a full stop runs into the sentence below it.
+    return next.slice(again + 1, again + 1 + (again < 0 ? 3 : 1)).flatMap((t) => [t, ...(/\s(?:However|Except|Save|Nevertheless|Although|Subject to|Other than)\b.*$/.exec(t) ?? [])]);
+  };
+  for (const [p, part] of parts.entries()) {
     if (part.page === null) continue;
     const place: WarningPlace = audit.get(part.page) ?? 'COMPANY', page = pages.get(part.page)!;
     // People, water and emissions are counted anew every year. That is not a change of the accounts.
@@ -198,9 +210,10 @@ export function findWarnings(parts: readonly Part[]): WarningsIn {
       // The same resignation stands on many pages. It is known by the name nearest to the word, or by its date.
       if (id === 'resigned' && side === 'found') {
         const nearest = (list: { at: number; key: string }[]) => list.sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]?.key;
-        const who = nearest([...one.matchAll(/\b(?:Mr|Ms|Mrs|Dr|Shri|Smt)\.?\s+((?:\p{Lu}[\p{L}.'’]*\s+){0,3}\p{Lu}[\p{L}'’]+)/gu)].map((x) => ({ at: x.index, key: x[1].split(/\s+/).at(-1)!.toLowerCase() }))), day = nearest(datesIn(one).map((d) => ({ at: d.at, key: d.date })));
-        if ((who && gone.has(who)) || (!who && (day ? gone.has(day) : gone.size))) return false;
-        for (const k of [who, day]) if (k) gone.add(k);
+        const who = nearest([...one.matchAll(/\b(?:Mr|Ms|Mrs|Dr|Shri|Smt)\.?\s+((?:\p{Lu}[\p{L}.'’]*\s+){0,3}\p{Lu}[\p{L}'’]+)/gu)].map((x) => ({ at: x.index, key: x[1].toLowerCase().replace(/[.’']/g, ' ').trim() })))?.split(/\s+/), day = nearest(datesIn(one).map((d) => ({ at: d.at, key: d.date })));
+        if (who ? people.some((k) => samePerson(k, who)) : day ? days.has(day) : people.length + days.size) return false;
+        if (who) people.push(who);
+        if (day) days.add(day);
       }
       // Parts of a page overlap, so one sentence can come twice, once without its start. The whole one stays.
       const list = hits.get(id)![side], twice = list.findIndex((q) => q.page === part.page && (q.quote.includes(quoted) || quoted.includes(q.quote)));
@@ -210,7 +223,7 @@ export function findWarnings(parts: readonly Part[]): WarningsIn {
       list.push({ page: part.page!, place, quote: quoted, ...unit, ...table });
       return true;
     };
-    const all = joined(pieces(wholeSentences(clean(part.page, sanitiseDocument(part.text).text)))).map((t) => t.slice(0, READ).replace(/\s+/g, ' '));
+    const all = sentences[p];
     for (const [n, one] of all.entries()) {
       if (one.length < 25 || one.includes(REMOVED_MARK)) continue;
       if (place === 'CONSOLIDATED' && NO_REMARKS.test(one)) groupClean = true;
@@ -237,7 +250,7 @@ export function findWarnings(parts: readonly Part[]): WarningsIn {
           }
           if (hit) continue;
         }
-        const said = part.page < own || place !== 'COMPANY' ? denies({ id, place, text: one, next: all[n + 1] ?? '', before: `${all[n - 2] ?? ''} ${all[n - 1] ?? ''}`, year }) : null;
+        const said = part.page < own || place !== 'COMPANY' ? denies({ id, place, text: one, next: behind(p, n), before: `${all[n - 2] ?? ''} ${all[n - 1] ?? ''}`, year }) : null;
         if (said?.verdict) keep(id, said.verdict === 'WHOLE' ? 'none' : 'narrow', one, said.at, LONGEST - 120);
         else if (!standard) { const m = isSign(id, one); if (m) keep(id, 'signs', one, m.index, m[0].length); }
       }
