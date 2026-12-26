@@ -41,6 +41,13 @@ export function yearlyChanges(metrics: readonly MetricSeries[]): Change[] {
   });
 }
 
+/** Which way it moved, never whether that is good. A move too small to matter is not called either. */
+export function direction(c: Change): 'rose' | 'fell' | 'flat' {
+  const size = Math.abs(c.after - c.before);
+  const small = c.series.definition.unit === 'percent' ? size < 0.5 : c.before !== 0 && size / Math.abs(c.before) < 0.01;
+  return small ? 'flat' : c.after > c.before ? 'rose' : 'fell';
+}
+
 /** How a figure moved, in its own unit: points for percentages, percent for money. Words, so it never depends on colour. */
 export function describeChange({ series, before, after }: Pick<Change, 'series' | 'before' | 'after'>): string {
   const diff = after - before;

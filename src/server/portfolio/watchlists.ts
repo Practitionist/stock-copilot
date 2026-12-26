@@ -2,6 +2,7 @@ import 'server-only';
 import type { InstrumentRef } from '@/contracts';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
+import { forgetUnfollowed } from '@/server/whats-new/looks';
 import { toRef } from '@/server/market/instruments';
 import { isUniqueViolation } from './index';
 
@@ -26,6 +27,7 @@ export async function renameWatchlist(userId: string, id: string, name: string):
 }
 export async function deleteWatchlist(userId: string, id: string): Promise<void> {
   if ((await db.watchlist.deleteMany({ where: { id, userId } })).count === 0) throw notFound();
+  await forgetUnfollowed(userId);
 }
 export async function addToWatchlist(userId: string, watchlistId: string, instrumentId: string): Promise<void> {
   const [list, instrument] = await Promise.all([
@@ -49,4 +51,5 @@ export async function followCompany(userId: string, instrumentId: string): Promi
 export async function removeFromWatchlist(userId: string, watchlistId: string, instrumentId: string): Promise<void> {
   if (!(await db.watchlist.findFirst({ where: { id: watchlistId, userId }, select: { id: true } }))) throw notFound();
   await db.watchlistItem.deleteMany({ where: { watchlistId, instrumentId } });
+  await forgetUnfollowed(userId);
 }

@@ -49,6 +49,7 @@ async function fillEverything(p: Person) {
   await db.savedScreen.create({ data: { userId, name: m, query: { m } } });
   await db.thesis.create({ data: { userId, instrumentId, title: m, summary: m, claims: { create: { ordinal: 0, text: m, kind: 'TEXT', checks: { create: { triggerKey: 'x', result: 'HOLDS', explanation: m } } } } } });
   await db.watchlist.create({ data: { userId, name: m, items: { create: { instrumentId } } } });
+  await db.companyLook.create({ data: { userId, instrumentId, visitAt: new Date(), state: { m } } });
   await db.investorPortfolio.create({ data: { userId, name: m, holdings: { create: { instrumentId, quantity: 1, avgCost: 2 } } } });
   const filing = await db.filing.create({ data: { ownerUserId: userId, instrumentId, type: 'OTHER', title: m, source: 'upload', licence: 'USER', chunks: { create: { ordinal: 0, text: m, tokenCount: 2 } }, report: { create: { status: 'CONFIRMED', read: { m }, edits: { m } } }, figures: { create: { basis: 'CONSOLIDATED', periodEnd: new Date('2026-03-31'), reportEnd: new Date('2026-03-31'), entityType: 'GENERAL', currency: 'INR', items: { m }, places: { m } } } } });
   await db.statementPeriod.create({ data: { instrumentId, filingId: filing.id, basis: 'CONSOLIDATED', periodType: 'ANNUAL', periodEnd: new Date('2026-03-31'), version: Math.floor(Math.random() * 1e9), fiscalLabel: 'FY2026', currency: 'INR', items: { m }, source: 'upload', licence: 'USER' } });

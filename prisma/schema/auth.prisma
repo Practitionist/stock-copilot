@@ -31,6 +31,7 @@ model User {
   aiRuns                AiRun[]
   theses                Thesis[]
   watchlists            Watchlist[]
+  companyLooks          CompanyLook[]
   portfolios            InvestorPortfolio[]
   savedScreens          SavedScreen[]
   notifications         Notification[]

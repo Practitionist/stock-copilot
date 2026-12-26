@@ -31,6 +31,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /boards/[id]/share': 'session', 'POST /boards/[id]/share': 'session', 'DELETE /boards/[id]/share': 'session', 'POST /shared': 'session', 'DELETE /copilot/plans/[id]': 'session',
   'GET /runs/[id]': 'session', 'DELETE /runs/[id]': 'session',
   'GET /theses': 'session', 'POST /theses': 'session', 'POST /theses/draft': 'session', 'GET /theses/[id]': 'session', 'PATCH /theses/[id]': 'session', 'DELETE /theses/[id]': 'session', 'POST /theses/[id]/recheck': 'session',
+  'POST /whats-new/seen': 'session',
   'GET /notifications': 'session', 'PATCH /notifications': 'session', 'PATCH /notifications/[id]': 'session',
   // Anyone signed in sees the live lenses; ?scope=admin is refused for others and is covered in lenses.test.ts.
   'GET /lenses': 'session', 'POST /lenses': 'business', 'POST /lenses/samples': 'business', 'GET /lenses/[id]': 'business', 'DELETE /lenses/[id]': 'business', 'POST /lenses/[id]/deactivate': 'business', 'POST /lenses/[id]/versions': 'business', 'POST /lenses/[id]/versions/[versionId]/test': 'business', 'POST /lenses/[id]/versions/[versionId]/activate': 'business',
