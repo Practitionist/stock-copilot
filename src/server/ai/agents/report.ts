@@ -12,7 +12,7 @@ import type { CopilotSession } from './session.ts';
 /** What a full report can be made from. A plan may promise that and nothing else, and what was approved is answered step by step. */
 export interface Holdings { names: string[]; /** Reports whose text we can read. */ readable: FilingSummary[]; /** Two of the same kind for one company, so that they can be compared. */ pair: boolean; lines: string[] }
 /** Null when no company is known yet, so nothing can be said about it. */
-export async function whatWeHold({ input, deps }: CopilotSession): Promise<Holdings | null> {
+export async function whatWeHold({ input, deps }: { input: Pick<CopilotSession['input'], 'instruments' | 'userId'>; deps: Pick<CopilotSession['deps'], 'filings'> }): Promise<Holdings | null> {
   if (!input.instruments.length) return null;
   const all = await Promise.all(input.instruments.map(async (i) => ({ i, filings: (await deps.filings.listFilings(i.id, input.userId)).filter((f) => f.status === 'INDEXED' || f.status === 'PARSED') })));
   return {
@@ -33,7 +33,7 @@ export const canShow = (section: PlanSection, held: Holdings | null): boolean =>
 
 export interface Finding { text: string; citationIds: string[] }
 /** One step of the approved plan with what came of it. `why`: the reason when nothing did. */
-export interface StepResult { step: string; findings: Finding[]; why: string | null }
+export interface StepResult { step: string; findings: Finding[]; why: string | null; /** The person wrote this step, and our sources have nothing for it. That is no failure of ours. */ theirs?: boolean }
 const inAnswer = (r: StepResult, cited: ReadonlySet<string>) => r.findings.some((f) => f.citationIds.some((id) => cited.has(id)));
 const citedIn = (a: Answer) => new Set([...a.headlineCitationIds, ...a.sections.flatMap((s) => s.blocks.flatMap((b) => b.citationIds))]);
 
@@ -59,3 +59,5 @@ export function account(answer: Answer, results: readonly StepResult[]): { done:
     notes: missed.map(({ r, n }) => `Step ${n} of the plan, “${r.step.length > 140 ? `${r.step.slice(0, 137).trimEnd()}…` : r.step.replace(/[.\s]+$/, '')}”, is not in this report: ${r.why ?? 'what it found did not pass our checks'}.`),
   };
 }
+/** Whether enough of the plan is there to charge for: half of what could be expected of us, and at least one step. Else a plan padded with steps that lead nowhere would be free. */
+export const worthCharging = (done: number, results: readonly StepResult[]): boolean => done > 0 && done * 2 >= results.filter((r) => !r.theirs).length;

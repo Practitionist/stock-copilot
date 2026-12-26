@@ -88,12 +88,14 @@ async function follow(start: URL, limits: LinkLimits, signal: AbortSignal, allow
 }
 
 /** What a site's robots.txt says, asked once for each site. When a site is in trouble the answer is no, as the standard says. */
-function robots(limits: LinkLimits, signal: AbortSignal): (url: URL) => Promise<void> {
-  const known = new Map<string, string>();
+function robots(limits: LinkLimits, signal: AbortSignal, site: LinkHooks['site']): (url: URL) => Promise<void> {
+  const known = new Map<string, string>(), met = new Set<string>();
+  // Its robots.txt is the first thing asked of any site, so every site passes here before it hears from us.
+  const meet = async ({ hostname }: URL) => { if (!met.has(hostname)) { met.add(hostname); await site(hostname); } };
   return async (url) => {
     const host = url.hostname;
     if (!known.has(host)) {
-      const { response } = await follow(new URL('/robots.txt', url), limits, signal, async () => undefined);
+      const { response } = await follow(new URL('/robots.txt', url), limits, signal, meet);
       const status = response.statusCode ?? 0;
       if (status >= 500 || status < 200) { response.destroy(); throw new AppError('UNAVAILABLE', `We could not find out whether ${host} lets programs open its documents. ${UPLOAD}`); }
       if (status >= 300) response.destroy();
@@ -109,10 +111,12 @@ function assertStart(start: Buffer, host: string) {
   throw say(`What ${host} sent is not a PDF. We can only read PDF files.`);
 }
 
-/** `before` is told the size, or the most it can be, before the file is read. It stops the reading by throwing. `url` is the address as it was given, cleaned. */
-export async function fetchPdf(address: string, before: (bytes: number) => Promise<void>, over: Partial<LinkLimits> = {}): Promise<{ bytes: Uint8Array; url: string }> {
+/** Each stops the work by throwing. */
+export interface LinkHooks { /** Told each site once, before anything is asked of it, also those a redirect leads to. */ site(host: string): Promise<void>; /** Told the size, or the most it can be, before the file is read. */ size(bytes: number): Promise<void> }
+/** `url` in the result is the address as it was given, cleaned. */
+export async function fetchPdf(address: string, hooks: LinkHooks, over: Partial<LinkLimits> = {}): Promise<{ bytes: Uint8Array; url: string }> {
   const limits = { ...LIMITS, ...over }, signal = AbortSignal.timeout(limits.totalMs), given = checkAddress(address);
-  const { url, response } = await follow(given, limits, signal, robots(limits, signal));
+  const { url, response } = await follow(given, limits, signal, robots(limits, signal, hooks.site));
   const host = url.hostname, status = response.statusCode ?? 0;
   try {
     if ([401, 403, 407, 429, 451].includes(status)) throw say(`${host} did not let us open this document. We do not work around that. ${UPLOAD}`);
@@ -121,7 +125,7 @@ export async function fetchPdf(address: string, before: (bytes: number) => Promi
     if (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') throw say(`${host} sent this in a form we cannot read. ${UPLOAD}`);
     const size = Number(response.headers['content-length'] ?? NaN), tooLarge = () => say(`This file is larger than ${over.bytes ? `${limits.bytes} bytes` : `${MAX_UPLOAD_MB} MB`}. We cannot read it.`);
     if (size > limits.bytes) throw tooLarge();
-    await before(Number.isFinite(size) ? size : limits.bytes);
+    await hooks.size(Number.isFinite(size) ? size : limits.bytes);
     const { bytes, whole } = await read(response, host, limits.bytes, signal, (start) => assertStart(start, host));
     if (!whole) throw tooLarge();
     return { bytes: new Uint8Array(bytes), url: given.href };

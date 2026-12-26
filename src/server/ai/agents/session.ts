@@ -39,7 +39,7 @@ export interface CopilotInput {
   /** The board beside the chat, when this run may change it. */
   board?: BoardDesk;
   /** The plan the person approved, for a full report. */
-  plan?: Pick<ResearchPlan, 'steps' | 'sections'>;
+  plan?: Pick<ResearchPlan, 'steps' | 'sections'> & { /** Steps in the person's own words. */ own?: readonly string[] };
   signal: AbortSignal;
   onProgress(stage: ProgressStage, label: string): void;
   onStep(step: StepInfo): void;

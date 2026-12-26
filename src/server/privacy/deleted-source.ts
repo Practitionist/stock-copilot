@@ -4,6 +4,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { DELETED_NOTE } from '@/server/ai/policy/notes';
 import { db, type Tx } from '@/server/db';
 import { nextClaimStatus, rollUp } from '@/server/thesis/check';
+import { CODE_VERDICTS } from '@/server/thesis/verdicts';
 import { copiesOf, GONE, LEFTOVER, redactSource, SOURCE_DELETED, withoutCopies, type DeletedSource } from './redact';
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
@@ -39,8 +40,8 @@ async function forget(tx: Tx, userId: string | null, source: DeletedSource, chun
 
   // Of a leftover the id is gone, but the record still says that something was.
   const ran = Prisma.sql`concat(input::text, evidence::text, output::text, validation::text)`;
-  // Everything that was written with the document names it by id, in the answer or in the record of its run.
-  const runs = await tx.aiRun.findMany({ where: ids(await tx.$queryRaw<Found>`SELECT id FROM ai_runs WHERE ${of(Prisma.sql`user_id`, userId)} AND ${leftover ? Prisma.sql`evidence @? '$.passages[*] ? (@.deleted == true)' AND output @? '$.message ? (@.type == "answer")' AND position(${DELETED_NOTE} IN output::text) = 0` : has(ran)}`), select: { id: true, input: true, evidence: true, output: true, validation: true } });
+  // Everything that was written with the document names it by id, in the answer or in the record of its run. A check of a thesis names its passages.
+  const runs = await tx.aiRun.findMany({ where: ids(await tx.$queryRaw<Found>`SELECT id FROM ai_runs WHERE ${of(Prisma.sql`user_id`, userId)} AND ${leftover ? Prisma.sql`evidence @? '$.passages[*] ? (@.deleted == true)' AND output @? '$.message ? (@.type == "answer")' AND position(${DELETED_NOTE} IN output::text) = 0` : Prisma.sql`(${has(ran)} OR input->'passages' ?| ${[...chunkIds]}::text[])`}`), select: { id: true, input: true, evidence: true, output: true, validation: true } });
   const messages = await tx.message.findMany({ where: ids(await tx.$queryRaw<Found>`SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE ${of(Prisma.sql`c.user_id`, userId)} AND ((${has(Prisma.sql`m.content::text`)}) OR (m.role = 'assistant' AND m.run_id = ANY(${runs.map((r) => r.id)})))`) });
   const withIt = new Set(runs.map((r) => r.id));
   for (const { id, ...r } of runs) {
@@ -55,7 +56,7 @@ async function forget(tx: Tx, userId: string | null, source: DeletedSource, chun
 
   const checks = await tx.thesisCheck.findMany({ where: ids(await tx.$queryRaw<Found>`SELECT k.id FROM thesis_checks k JOIN thesis_claims c ON c.id = k.claim_id JOIN theses t ON t.id = c.thesis_id WHERE ${of(Prisma.sql`t.user_id`, userId)} AND ${leftover ? Prisma.sql`position('"filingId": "deleted"' IN k.evidence::text) > 0 AND k.explanation <> ${SOURCE_DELETED}` : has(Prisma.sql`k.evidence::text`)}`), select: { id: true, claimId: true, evidence: true, explanation: true } });
   for (const k of checks) {
-    removed.add(k.explanation);
+    if (!CODE_VERDICTS.has(k.explanation)) removed.add(k.explanation);
     await tx.thesisCheck.update({ where: { id: k.id }, data: { evidence: json(redactSource(k.evidence, source)), explanation: SOURCE_DELETED, result: 'NO_DATA', observed: null } });
     changed += 1;
   }
@@ -63,19 +64,29 @@ async function forget(tx: Tx, userId: string | null, source: DeletedSource, chun
 
   // Quotes on a board are positions in the document, so they go with it. Their headings and the notes hold words, in every saved version.
   const oldNote = Prisma.sql`'$.** ? (@.type == "note" && @.text != "Source deleted" && exists(@.citations[*] ? (@.filingId == "deleted")))'::jsonpath`;
-  const onBoard = (a: Prisma.Sql) => (leftover ? Prisma.sql`${a} @? ${oldNote}` : Prisma.sql`(position(${source.filingId} IN ${a}::text) > 0 OR EXISTS (SELECT 1 FROM unnest(${[...chunkIds]}::text[]) k WHERE position(k IN ${a}::text) > 0))`);
+  const onBoard = (a: Prisma.Sql) => (leftover ? Prisma.sql`${a} @? ${oldNote}` : Prisma.sql`(position(${source.filingId} IN ${a}::text) > 0 OR jsonb_path_query_array(${a}, '$.**.chunkId') ?| ${[...chunkIds]}::text[])`);
   const chunks = new Set(chunkIds);
   const untitled = <T>(v: T): T => { if (Array.isArray(v)) return v.map(untitled) as T; if (!isRecord(v)) return v; const out = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, untitled(x)])); if (v.type === 'quotes' && Array.isArray(v.passages) && v.passages.some((p) => isRecord(p) && chunks.has(String(p.chunkId)))) delete out.title; return out as T; };
   const clear = (v: unknown) => untitled(redactSource(v, source, { removed }));
-  const versions = await tx.$queryRaw<{ boardId: string; version: number; operations: unknown; state: unknown }[]>`SELECT v.board_id AS "boardId", v.version, v.operations, v.state FROM board_versions v JOIN boards b ON b.id = v.board_id WHERE ${of(Prisma.sql`b.user_id`, userId)} AND (${onBoard(Prisma.sql`v.operations`)} OR ${onBoard(Prisma.sql`v.state`)})`;
-  for (const { boardId, version, ...v } of versions) {
-    await tx.boardVersion.update({ where: { boardId_version: { boardId, version } }, data: { operations: json(clear(v.operations)), state: json(clear(v.state)) } });
-    changed += 1;
-  }
+  const versions = await tx.$queryRaw<Version[]>`SELECT v.board_id AS "boardId", v.version, v.operations, v.state FROM board_versions v JOIN boards b ON b.id = v.board_id WHERE ${of(Prisma.sql`b.user_id`, userId)} AND (${onBoard(Prisma.sql`v.operations`)} OR ${onBoard(Prisma.sql`v.state`)})`;
+  changed += await saveVersions(tx, versions.map((v) => ({ ...v, operations: clear(v.operations), state: clear(v.state) })));
   const shares = await tx.$queryRaw<{ boardId: string; state: unknown }[]>`SELECT s.board_id AS "boardId", s.state FROM board_shares s JOIN boards b ON b.id = s.board_id WHERE ${of(Prisma.sql`b.user_id`, userId)} AND ${onBoard(Prisma.sql`s.state`)}`;
   for (const s of shares) { await tx.boardShare.update({ where: { boardId: s.boardId }, data: { state: json(clear(s.state)) } }); changed += 1; }
 
   return changed + (userId === null ? 0 : await forgetCopies(tx, userId, source, removed));
+}
+
+interface Version { boardId: string; version: number; operations: unknown; state: unknown }
+const AT_ONCE = 100;
+/** Many in one trip: a board keeps up to 200 versions, and a quote may be in all of them. */
+async function saveVersions(tx: Tx, all: readonly Version[]): Promise<number> {
+  for (let i = 0; i < all.length; i += AT_ONCE) {
+    const some = all.slice(i, i + AT_ONCE);
+    await tx.$executeRaw`UPDATE board_versions AS v SET operations = x.operations::jsonb, state = x.state::jsonb
+      FROM unnest(${some.map((v) => v.boardId)}::text[], ${some.map((v) => v.version)}::int[], ${some.map((v) => JSON.stringify(v.operations))}::text[], ${some.map((v) => JSON.stringify(v.state))}::text[]) AS x (board_id, version, operations, state)
+      WHERE v.board_id = x.board_id AND v.version = x.version`;
+  }
+  return all.length;
 }
 
 /** A result that rested on the document no longer counts. The reason goes back to what the checks that are left say. */
@@ -101,10 +112,12 @@ async function forgetCopies(tx: Tx, userId: string, source: DeletedSource, remov
   // A question is the person's own, and so is the name of the conversation it began. Only the document's title and quotes go.
   for (const c of await tx.conversation.findMany({ where: { userId }, select: { id: true, title: true } })) { const title = redactSource(c.title, source); if (title !== c.title) { await tx.conversation.update({ where: { id: c.id }, data: { title } }); changed += 1; } }
   if (!copies.length) return changed;
-  const versions = await tx.$queryRaw<{ boardId: string; version: number; operations: unknown; state: unknown }[]>`SELECT v.board_id AS "boardId", v.version, v.operations, v.state FROM board_versions v JOIN boards b ON b.id = v.board_id WHERE b.user_id = ${userId} AND v.state @? '$.** ? (@.type == "note")'`;
-  for (const { boardId, version, ...v } of versions) { const clean = withoutCopies(v, copies); if (!same(clean, v)) { await tx.boardVersion.update({ where: { boardId_version: { boardId, version } }, data: { operations: json(clean.operations), state: json(clean.state) } }); changed += 1; } }
+  const versions = await tx.$queryRaw<Version[]>`SELECT v.board_id AS "boardId", v.version, v.operations, v.state FROM board_versions v JOIN boards b ON b.id = v.board_id WHERE b.user_id = ${userId} AND v.state @? '$.** ? (@.type == "note")'`;
+  changed += await saveVersions(tx, versions.flatMap((v) => { const clean = withoutCopies(v, copies); return same(clean, v) ? [] : [clean]; }));
   for (const s of await tx.boardShare.findMany({ where: { board: { userId } }, select: { boardId: true, state: true } })) { const clean = withoutCopies(s.state, copies); if (!same(clean, s.state)) { await tx.boardShare.update({ where: { boardId: s.boardId }, data: { state: json(clean) } }); changed += 1; } }
   for (const m of await tx.message.findMany({ where: { conversation: { userId }, role: 'assistant' }, select: { id: true, content: true } })) { const clean = withoutCopies(m.content, copies); if (!same(clean, m.content)) { await tx.message.update({ where: { id: m.id }, data: { content: json(clean) } }); changed += 1; } }
+  // The record of an answer holds it a second time, and so may that of a later one that repeated it.
+  for (const r of await tx.aiRun.findMany({ where: { userId, output: { not: Prisma.DbNull } }, select: { id: true, output: true, validation: true } })) { const old = { output: r.output, validation: r.validation }, clean = withoutCopies(old, copies); if (!same(clean, old)) { await tx.aiRun.update({ where: { id: r.id }, data: { output: jsonOrNull(clean.output), validation: jsonOrNull(clean.validation) } }); changed += 1; } }
   for (const n of await tx.notification.findMany({ where: { userId, type: 'THESIS_CHANGED' }, select: { id: true, body: true } })) if (words(n.body) !== n.body) { await tx.notification.update({ where: { id: n.id }, data: { body: words(n.body) } }); changed += 1; }
   return changed;
 }
@@ -120,11 +133,16 @@ export async function removeSource(tx: Tx, userId: string, filing: { id: string;
 /** Answers whose document was deleted when only its quotes were removed. Repeating it changes nothing. */
 export const removeLeftovers = (): Promise<number> => db.$transaction((tx) => forget(tx, null, LEFTOVER, []), { timeout: 120_000 });
 
+/** Which of these documents are gone. Holds the others until the transaction ends. Call it first in the transaction, in the order a deletion takes them. */
+export async function goneOf(tx: Tx, ids: readonly string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const there = new Set((await tx.$queryRaw<Found>`SELECT id FROM filings WHERE id = ANY(${[...ids]}) ORDER BY id FOR KEY SHARE`).map((f) => f.id));
+  return ids.filter((id) => !there.has(id));
+}
+
 /** For an answer that is about to be saved: without the documents that were deleted while it was written. Holds the others until it is saved. */
 export async function stillThere<T extends { message: unknown; run: Parameters<typeof forgetRun>[0] }>(tx: Tx, given: T, used: readonly string[]): Promise<T> {
-  if (!used.length) return given;
-  const there = new Set((await tx.$queryRaw<Found>`SELECT id FROM filings WHERE id = ANY(${[...used]}) FOR KEY SHARE`).map((f) => f.id));
-  return used.filter((id) => !there.has(id)).reduce((g, id) => {
+  return (await goneOf(tx, used)).reduce((g, id) => {
     const source = { filingId: id, title: '', text: '' };
     return { ...g, message: messageContentSchema.parse(redactSource(g.message, source, { used: true })), run: { ...g.run, ...forgetRun(g.run, source, new Set()) } };
   }, given);

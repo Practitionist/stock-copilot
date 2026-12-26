@@ -26,7 +26,8 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => ty
  * it, in whatever words and also when another source is cited beside it. Sentences that rest on other sources only stay.
  */
 export function redactSource<T>(value: T, source: DeletedSource, { used = false, removed = new Set() }: Options = {}): T {
-  const document = flat(source.text);
+  // Its sources that went earlier count as well, in case what rested on those was never taken out.
+  const document = flat(source.text), ids = new Set([source.filingId, GONE]);
   const quotes = new Set<string>();
   const collect = (v: unknown): void => {
     if (Array.isArray(v)) v.forEach(collect);
@@ -41,27 +42,27 @@ export function redactSource<T>(value: T, source: DeletedSource, { used = false,
     // Only quotations of three words or more, as in the validator: a quoted single term says nothing about the document.
     return out.replace(QUOTED, (whole, open: string, inner: string, close: string) => (quotationsIn(`"${inner}"`).length && fromDocument(inner) ? `${open}${SOURCE_DELETED}${close}` : whole));
   };
-  const isFigure = (v: unknown): boolean => isRecord(v) && reportsBehind(String((isRecord(v.provenance) ? v.provenance.source : v.source) ?? '')).includes(source.filingId);
+  const isFigure = (v: unknown): boolean => isRecord(v) && reportsBehind(String((isRecord(v.provenance) ? v.provenance.source : v.source) ?? '')).some((id) => ids.has(id));
   const figures = new Set<unknown>();
   const collectFigures = (v: unknown): void => { if (isRecord(v) && isFigure(v) && 'id' in v) figures.add(v.id); if (Array.isArray(v)) v.forEach(collectFigures); else if (isRecord(v)) Object.values(v).forEach(collectFigures); };
   collectFigures(value);
-  const isGone = (c: unknown): boolean => isFigure(c) || (isRecord(c) && c.type === 'passage' && c.filingId === source.filingId);
+  const isGone = (c: unknown): boolean => isFigure(c) || (isRecord(c) && c.type === 'passage' && ids.has(String(c.filingId)));
   const restsOn = (ids: unknown) => Array.isArray(ids) && ids.some((id) => figures.has(id));
-  const take = (text: unknown) => { if (typeof text === 'string' && text !== SOURCE_DELETED) removed.add(text); return SOURCE_DELETED; };
+  const take = (text: unknown, /** Our own code wrote it, so it is in answers about other documents too and says nothing of this one. */ ours = false) => { if (typeof text === 'string' && text !== SOURCE_DELETED && !ours) removed.add(text); return SOURCE_DELETED; };
   /** The answer without what rests on these citations. What is said without a source may rest on it too, so that goes as well. */
   const forget = (answer: Record<string, unknown>, gone: ReadonlySet<unknown>, outcome: unknown): Record<string, unknown> => {
-    const rests = (ids: unknown) => strings(ids).some((id) => gone.has(id)), unsure = (ids: unknown) => !strings(ids).length;
+    const rests = (ids: unknown) => strings(ids).some((id) => gone.has(id)), unsure = (ids: unknown) => !strings(ids).length, byCode = outcome === 'FACTS_ONLY';
     const lost = outcome !== 'BOARD_EDIT' && outcome !== 'DECLINED' && answer.headline !== NEUTRAL_HEADLINE && (rests(answer.headlineCitationIds) || unsure(answer.headlineCitationIds));
     const sections = (Array.isArray(answer.sections) ? answer.sections : []).filter(isRecord).flatMap((s) => {
       const blocks = (Array.isArray(s.blocks) ? s.blocks : []).filter(isRecord), stays = (b: Record<string, unknown>) => !rests(b.citationIds) && !unsure(b.citationIds);
-      for (const b of blocks) if (!stays(b)) take(b.text);
+      for (const b of blocks) if (!stays(b)) take(b.text, byCode && unsure(b.citationIds));
       if (!blocks.some(stays)) return [];
       if (blocks.every(stays)) return [{ ...s, title: plainTitle(String(s.title)) }];
       return [{ ...s, title: plainTitle(String(s.title)), blocks: blocks.flatMap((b, i) => (stays(b) ? [b] : i > 0 && !stays(blocks[i - 1]) ? [] : [{ text: SOURCE_DELETED, citationIds: [] }])) }];
     });
     const notes = strings(answer.gaps), reason = outcome === 'FACTS_ONLY' ? notes.find((g) => !isReframeNote(g) && !OUR_NOTES.has(g) && g !== DELETED_NOTE) : undefined;
     return {
-      ...answer, ...(lost ? { headline: take(answer.headline), headlineCitationIds: [] } : {}), sections, followUps: [],
+      ...answer, ...(lost ? { headline: take(answer.headline, byCode), headlineCitationIds: [] } : {}), sections, followUps: [],
       gaps: [...notes.filter((g) => isReframeNote(g) || OUR_NOTES.has(g) || g === reason), DELETED_NOTE],
     };
   };

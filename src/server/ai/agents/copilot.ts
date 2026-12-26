@@ -29,7 +29,7 @@ import { findTerms } from '../validation/terms.ts';
 import { noSuchYear } from './asked-year.ts';
 import { planMemo, runDeep, type Plan, type ReportOutput } from './deep.ts';
 import { followGuide } from './guide.ts';
-import { account } from './report.ts';
+import { account, worthCharging } from './report.ts';
 import { documentsOnly, figuresNotThere, inDocument, preciseGaps, unsorted, notFound, saysNothing } from './documents.ts';
 import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons } from './polish.ts';
 import { runQuick } from './quick.ts';
@@ -177,7 +177,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
   const { done, notes } = account(o.answer, steps);
   if (o.outcome === 'FACTS_ONLY') return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, 'This is not the full report of your plan. None of its steps could be written up.'] } };
   // Half a report is not what was paid for.
-  return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] }, chargeable: o.chargeable && written === true && done * 2 >= steps.length };
+  return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] }, chargeable: o.chargeable && written === true && worthCharging(done, steps) };
 }
 async function run(asked: CopilotInput, deps: AiDeps, report: { of?: ReportOutput }): Promise<CopilotOutcome> {
   let input = asked;
