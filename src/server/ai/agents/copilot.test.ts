@@ -72,7 +72,12 @@ describe('quick answers', () => {
     it('never takes back what the rules decided, whatever the model or a document says', async () => {
       const search: Reply = { tools: [{ name: 'searchFilings', input: { query: 'plants power costs', instrumentIds: [EXAMPLE.id] } }, ...getRoce.tools] };
       const r = await start([search, { json: { ...answer([good]), asksForAdvice: false } }], { question: 'Should I buy Example?', reframe: true }).result;
-      assert.deepEqual([r.validation.advice, r.answer.gaps[0]], ['rules', REFRAME_NOTE]);
+      // With one side only, two are not promised.
+      assert.deepEqual([r.validation.advice, r.answer.gaps[0]], ['rules', NO_ADVICE_NOTE]);
+      const debt: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 1 } }, { name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['debt_to_equity'], periods: 1 } }] };
+      const sides = [{ title: 'Evidence that supports the company', blocks: [{ text: 'The ROCE was 21.4%.', citationIds: ['f1'] }] }, { title: 'Evidence to worry about', blocks: [{ text: 'The debt to equity was 0.62.', citationIds: ['f2'] }] }];
+      const two = await start([debt, { json: { ...answer([good], { headline: 'Here is the evidence on returns and debt.', headlineCitationIds: ['f1', 'f2'], sections: sides }), asksForAdvice: false } }], { question: 'Should I buy Example?', reframe: true }).result;
+      assert.deepEqual([two.answer.gaps[0], two.answer.sections.length], [REFRAME_NOTE, 2], JSON.stringify(two.answer));
     });
     it('keeps the note when the draft is repaired, or nothing of it is left', async () => {
       const repaired = await start([getRoce, { json: { ...answer([good, bad]), asksForAdvice: true } }, { json: answer([good]) }]).result;

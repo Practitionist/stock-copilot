@@ -22,6 +22,7 @@ import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
 import { evaluateGate } from './policy/gate';
+import { besideAnswer } from './beside';
 import { answerWithoutAsking, namesNobodyHas, notInOurList } from './ask-first';
 import { BoardDesk } from './board/desk';
 import { boardPort } from './board/port';
@@ -212,7 +213,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     try { await layOut({ question, companies, focus: many?.focus?.id ?? null, change: many?.change, level: many?.level, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
     const { answer } = outcome;
     // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
-    return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
+    return desk.change && desk.board?.blocks.length && !answer.sections.length && !answer.headlineCitationIds.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
   }
 
   /** A report was promised with a board. What the writer did not draw is drawn by the rules, and what cannot be drawn is named. */
@@ -366,6 +367,10 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         }
       }
       if (outcome.answer.followUps.length) outcome = await withoutUnlisted(outcome, deps.market);
+      if (!documents.length && !outcome.cancelled) {
+        const beside = await besideAnswer(outcome, request.question, userId).catch((e: unknown) => { log.error('ai.beside_failed', { error: e instanceof Error ? e.name : 'unknown' }); return []; });
+        if (beside.length) outcome = { ...outcome, answer: { ...outcome.answer, gaps: [...outcome.answer.gaps, ...beside] } };
+      }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };
       if (outcome.cancelled || controller.signal.aborted) {

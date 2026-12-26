@@ -180,3 +180,17 @@ test('an upload from the chat goes with the question at once', async ({ page }) 
   const file = await page.request.get(href!);
   expect([file.status(), file.headers()['content-disposition'].split(';')[0]]).toEqual([200, 'inline']);
 });
+
+test('a company that is not in our list can still be asked about, with its report', async ({ page }) => {
+  await start(page);
+  await box(page).fill('HDFC Life ka profit');
+  await box(page).press('Enter');
+  const chat = page.getByRole('region', { name: 'Chat' });
+  await expect(chat.getByText(/^We do not have HDFC Life in our list/)).toBeVisible({ timeout: 30_000 });
+  await expect(chat.getByText('Have the report of HDFC Life? Paste its link or upload the PDF, and ask about it. Only you see it.')).toBeVisible();
+  await accessible(page);
+  await chat.getByRole('link', { name: 'Add a report' }).click();
+  await expect(page.getByRole('heading', { name: 'Read it from a link' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to your question' }).click();
+  await expect(box(page)).toHaveValue('HDFC Life ka profit');
+});

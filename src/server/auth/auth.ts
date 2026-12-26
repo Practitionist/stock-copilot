@@ -17,7 +17,7 @@ import { AppError } from '@/server/lib/errors';
 import { log } from '@/server/lib/log';
 import { consumeAuthLimit, rateLimit } from '@/server/lib/rate-limit';
 import { recordConsents } from '@/server/privacy/consent';
-import { NAME_MAX, NAME_TOO_LONG, isSecondFactorPath, maySignInVia, parseRole, signupConsents } from './rules';
+import { NAME_MAX, NAME_TOO_LONG, PASSWORD_COMMON, isCommonPassword, isSecondFactorPath, maySignInVia, parseRole, signupConsents } from './rules';
 
 const DAY = 86_400;
 const googleConfigured = () => Boolean(env().GOOGLE_CLIENT_ID && env().GOOGLE_CLIENT_SECRET);
@@ -70,6 +70,8 @@ const beforeHook = createAuthMiddleware(async (ctx) => {
   if ((ctx.path === '/sign-up/email' || ctx.path === '/update-user') && typeof ctx.body?.name === 'string' && ctx.body.name.trim().length > NAME_MAX) {
     throw new APIError('BAD_REQUEST', { code: 'NAME_TOO_LONG', message: NAME_TOO_LONG(ctx.body.name.trim().length) });
   }
+  const chosen = ctx.path === '/sign-up/email' ? ctx.body?.password : ctx.path === '/reset-password' || ctx.path === '/change-password' ? ctx.body?.newPassword : null;
+  if (typeof chosen === 'string' && isCommonPassword(chosen, typeof ctx.body?.email === 'string' ? ctx.body.email : '')) throw new APIError('BAD_REQUEST', { code: 'PASSWORD_COMMON', message: PASSWORD_COMMON });
   if (LIMITED.includes(ctx.path ?? '')) await (startedLimits.getStore() ?? accountLimits(ctx.path!, ctx.body, ctx.headers ?? new Headers()));
   if (ctx.path === '/two-factor/verify-totp' || ctx.path === '/two-factor/verify-backup-code') {
     const challenge = await ctx.getSignedCookie(ctx.context.createAuthCookie('two_factor').name, ctx.context.secret);

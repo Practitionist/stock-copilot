@@ -103,6 +103,10 @@ Statements in words must reuse the words of a cited passage. In production, a se
 
 One repair, with the list of problems. If it fails again, the unsupported parts are removed and the gaps are listed. Two attempts are enough. More would cost time and money, and would teach the model to hide problems rather than fix them.
 
+**Last touches, by code** (`src/server/ai/agents/polish.ts`). A sentence that only repeats the headline goes. What we lack moves from the evidence to "What we could not find", with the reason. A comparison of many names its year and lists every place. After a question for advice, "both sides" is promised only when both are there, and for several companies only when each has both: one in favour and the other to worry about would be a tip.
+
+**Beside every answer** (`src/server/ai/beside.ts`): that a newer annual report has been filed than the accounts we hold, and in which currency the accounts are. The board says the same.
+
 | Outcome | Meaning | Charged |
 | --- | --- | --- |
 | `VERIFIED` | Everything passed | Yes |

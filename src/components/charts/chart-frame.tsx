@@ -37,7 +37,7 @@ export function DataTable({ table }: { table: ChartTable }) {
         <tbody>
           {table.rows.map((r, k) => (
             <tr key={`${r.label}-${k}`}>
-              <th scope="row" className="sticky left-0 border-b border-rule bg-paper py-2 pr-3 text-left font-normal">{r.label}</th>
+              <th scope="row" className="sticky-col sticky left-0 border-b border-rule bg-paper py-2 pr-3 text-left font-normal">{r.label}</th>
               {r.cells.map((c, i) => (
                 <td key={i} data-raw={c.raw ?? undefined} className="tabular border-b border-rule py-2 pl-3 text-right">
                   {c.text === NOT_AVAILABLE ? <NotAvailable reason={c.reason} /> : c.text}

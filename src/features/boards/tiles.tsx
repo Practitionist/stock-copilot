@@ -66,13 +66,13 @@ function TileRows({ block, groups, names, ends }: { block: TilesBlock; groups: [
       <table className="w-full border-separate border-spacing-0 text-left">
         <caption className="sr-only">{block.heading}</caption>
         <thead><tr>
-          <th scope="col" className="sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-sm font-semibold text-ink-soft">Company</th>
+          <th scope="col" className="sticky-col sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-sm font-semibold text-ink-soft">Company</th>
           {groups[0][1].map((t) => <th key={t.series.definition.key} scope="col" className="border-b border-rule-strong py-2 pl-4 text-sm font-semibold text-ink-soft">{t.series.definition.label}</th>)}
         </tr></thead>
         <tbody>
           {groups.map(([id, tiles], g) => (
             <tr key={id}>
-              <th scope="row" className="sticky left-0 z-10 border-b border-rule bg-paper py-3 pr-4 align-top font-semibold">{names.company(id)}</th>
+              <th scope="row" className="sticky-col sticky left-0 z-10 border-b border-rule bg-paper py-3 pr-4 align-top font-semibold">{names.company(id)}</th>
               {tiles.map((t) => {
                 const color = ((g % 7) + 1) as ChartColor, m = metricTile(t.series, color), older = olderEnd(m.asOf, ends);
                 return (

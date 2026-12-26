@@ -44,19 +44,19 @@ export function HeatmapView({ query, look, columns, rows, total }: { query: Scre
           <div role="region" aria-label="Companies by sector" tabIndex={0} className="max-w-full overflow-x-auto">
             <table className="w-full table-fixed border-separate border-spacing-[2px] text-[13px] sm:text-sm" style={{ minWidth: `${9 + columns.length * 5.5}rem` }}>
               <caption className="sr-only">Companies by sector, shaded by distance from the middle of the sector</caption>
-              <thead><tr><th scope="col" className="sticky left-0 z-10 w-36 bg-paper pb-1 text-left align-bottom font-normal text-ink-soft sm:w-52">Company</th>{columns.map((k) => <th key={k} scope="col" className="pb-1 text-center align-bottom leading-tight font-normal text-ink-soft">{measure(k).label}</th>)}</tr></thead>
+              <thead><tr><th scope="col" className="sticky-col sticky left-0 z-10 w-36 bg-paper pb-1 text-left align-bottom font-normal text-ink-soft sm:w-52">Company</th>{columns.map((k) => <th key={k} scope="col" className="pb-1 text-center align-bottom leading-tight font-normal text-ink-soft">{measure(k).label}</th>)}</tr></thead>
               <tbody>
                 {groups.map(([sector, mine], g) => {
                   const size = sizes.get(sector)!.length;
                   return (
                     <Fragment key={sector}>
                       <tr>
-                        <th scope="colgroup" className="sticky left-0 z-10 bg-paper pt-4 pb-1 text-left leading-tight font-semibold">{sector}{g === 0 && page > 1 && mine.length < size ? ' (continued)' : ''}<span className="block text-[13px] font-normal text-ink-faint">{size < GROUP_MIN ? `${size} here, too few to shade` : `${size} companies`}</span></th>
+                        <th scope="colgroup" className="sticky-col sticky left-0 z-10 bg-paper pt-4 pb-1 text-left leading-tight font-semibold">{sector}{g === 0 && page > 1 && mine.length < size ? ' (continued)' : ''}<span className="block text-[13px] font-normal text-ink-faint">{size < GROUP_MIN ? `${size} here, too few to shade` : `${size} companies`}</span></th>
                         {columns.map((k) => { const m = middles.get(sector)?.[k]; return <td key={k} className="tabular pb-1 text-center align-bottom text-[13px] text-ink-faint">{m ? <>{formatByUnit(m.value, measure(k).unit, amounts ?? mine[0].currency)}<span className="block leading-tight">middle of {m.count}</span></> : null}</td>; })}
                       </tr>
                       {mine.map((r) => (
                         <tr key={r.id}>
-                          <th scope="row" className="sticky left-0 z-10 bg-paper pr-2 text-left leading-tight font-normal"><Link href={companyHref(r)} className="inline-flex min-h-8 items-center text-pen hover:underline">{r.name}</Link></th>
+                          <th scope="row" className="sticky-col sticky left-0 z-10 bg-paper pr-2 text-left leading-tight font-normal"><Link href={companyHref(r)} className="inline-flex min-h-8 items-center text-pen hover:underline">{r.name}</Link></th>
                           {columns.map((k) => {
                             const v = r.values[k];
                             if (v === null) return <td key={k} className="h-10 rounded-[3px] border border-dashed border-rule-strong text-center"><Gap metricKey={k} kind={r.entityType} reason={measure(k).unit === 'currency' ? 'Not in the filings we hold, or reported in another currency.' : null} /></td>;

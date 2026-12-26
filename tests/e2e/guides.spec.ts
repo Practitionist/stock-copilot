@@ -145,3 +145,17 @@ test('a plan gets the room while there is no board, also with larger text', asyn
   expect(await width('#side-chat')).toBeGreaterThan(1.5 * await width('#side-board'));
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test('a question asked before AI was switched on can be asked again', async ({ page }) => {
+  await signUp(page);
+  await page.request.post('/api/privacy/consents', { data: { purpose: 'AI_PROCESSING', granted: false } });
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  await page.getByRole('textbox', { name: 'Your question' }).fill('What was the net margin of Infosys?');
+  await page.getByRole('textbox', { name: 'Your question' }).press('Enter');
+  await expect(page.getByText(/^You have not agreed to AI processing/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Ask it again' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Turn on AI answers' }).click();
+  await expect(page.getByText('AI answers were off when you asked this. They are on now.')).toBeVisible();
+  await page.getByRole('button', { name: 'Ask it again' }).click();
+  await expect(page.getByRole('heading', { name: 'You asked: What was the net margin of Infosys?' })).toHaveCount(2);
+});

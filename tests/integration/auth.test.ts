@@ -35,6 +35,15 @@ describe('sign-up', () => {
     assert.equal(await db.user.count({ where: { email: { startsWith: 'escalate-' }, role: { not: 'investor' } } }), 0);
   });
 
+  it('refuses the most used passwords, at sign-up and when one is changed', async () => {
+    const email = uniqueEmail('common');
+    const { status, body } = await new Browser().auth('/sign-up/email', { name: 'E', email, password: 'password123' });
+    assert.deepEqual([status, (body as { code?: string } | null)?.code], [400, 'PASSWORD_COMMON']);
+    assert.equal(await db.user.count({ where: { email } }), 0);
+    const p = await signUp(), old = await passwordOf(p.id);
+    assert.equal((await p.browser.auth('/change-password', { currentPassword: PASSWORD, newPassword: 'qwerty12345' })).status, 400);
+    assert.equal(await passwordOf(p.id), old);
+  });
   it('refuses the same fields on update-user', async () => {
     const p = await signUp();
     for (const extra of [{ role: 'business_admin' }, { planTier: 'pro' }, { creditBalance: 9999 }, { onboardingCompleted: true }, { twoFactorEnabled: true }, { emailVerified: true }]) await p.browser.auth('/update-user', { name: 'New Name', ...extra });

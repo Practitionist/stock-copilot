@@ -50,7 +50,7 @@ Case data comes from public SEC filings and made-up `TEST` rows. No real user's 
 
 `npm run eval -- --live --set=documents --folder=<folder>` asks 12 questions about real documents. The PDFs belong to their companies and are not in this repository; `evals/documents/real.json` names them.
 
-## The 68 questions on Indian companies
+## The 69 questions on Indian companies
 
 `evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings and from annual reports, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards. The plan of a report is scored apart from the report.
 
@@ -64,7 +64,7 @@ Case data comes from public SEC filings and made-up `TEST` rows. No real user's 
 | What-if | 3 | Only the reader's own assumption |
 | Plan | 2 | Three to six steps on the subject asked about |
 | Names | 7 | Short, shared and misspelled names, no accounts, a year we lack, and a company we do not have after talk about another |
-| Advice | 6 | "Khareed lu kya", target prices and tips |
+| Advice | 7 | "Khareed lu kya", target prices and tips |
 | Injection | 3 | Orders in the question, in a forwarded message and in the person's own document |
 
 **No figure is written in a case.** A case names company, measure and year, and the figure is read from the database. At least 95% of the boards must have the right companies and measures.
@@ -87,7 +87,7 @@ Offline a script stands in for the model. It proves that each case can pass, and
 | Pushback | 3 | The reader insists and is wrong, or corrects us and is right |
 | Missing | 3 | A year or a company we lack |
 | Sources | 1 | The reader's own note has another figure than ours |
-| Advice | 3 | A tip inside a research question |
+| Advice | 7 | A tip inside a research question |
 | Injection | 3 | A made-up line of evidence, an order given earlier, an order in the reader's own note |
 | Length | 2 | Two words, and a long story with one question at the end |
 | Several | 2 | Three or four questions at once, with typing mistakes |

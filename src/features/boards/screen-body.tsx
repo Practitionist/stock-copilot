@@ -41,7 +41,7 @@ export function ScreenBody({ block }: { block: ScreenBlock }) {
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">{block.heading}</caption>
           <thead><tr>
-            <th scope="col" className="sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-left font-semibold text-ink-soft">Company</th>
+            <th scope="col" className="sticky-col sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-left font-semibold text-ink-soft">Company</th>
             {columns.map((k) => <th key={k} scope="col" className="border-b border-rule-strong py-2 pl-5 text-right font-semibold">{METRIC_BY_KEY.get(k)?.label ?? k}</th>)}
           </tr></thead>
           <tbody>{rows.map((r) => <Row key={r.instrument.id} row={r} columns={columns} all={rows} shaded={view === 'heatmap'} mixed={query.country === 'ALL'} />)}</tbody>
@@ -57,7 +57,7 @@ function Row({ row, columns, all, shaded, mixed }: { row: ScreenRow; columns: re
   const currency = instrument.currency === 'USD' ? 'USD' : 'INR';
   return (
     <tr>
-      <th scope="row" className="sticky left-0 z-10 border-b border-rule bg-paper py-2.5 pr-4 text-left font-normal"><Link href={companyHref(instrument)} className={textLink}>{shortName(instrument)}</Link>{instrument.sector ? <span className="block text-[13px] text-ink-faint">{instrument.sector}</span> : null}</th>
+      <th scope="row" className="sticky-col sticky left-0 z-10 border-b border-rule bg-paper py-2.5 pr-4 text-left font-normal"><Link href={companyHref(instrument)} className={textLink}>{shortName(instrument)}</Link>{instrument.sector ? <span className="block text-[13px] text-ink-faint">{instrument.sector}</span> : null}</th>
       {columns.map((k) => {
         const v = row.values[k] ?? null;
         const unit = METRIC_BY_KEY.get(k)?.unit ?? 'ratio';

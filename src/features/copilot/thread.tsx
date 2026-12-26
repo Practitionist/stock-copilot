@@ -4,6 +4,7 @@ import { Button, LinkButton } from '@/components/ui/button';
 import dynamic from 'next/dynamic';
 import { retiredGuide, type AskInput, type AskState, type Problem } from './ask-state';
 import { request } from './http';
+import { NO_CONSENT } from '@/server/ai/policy/notes';
 import { AnswerMessageView } from './message';
 import { ProgressSteps } from './progress';
 import { questionOf } from './thread-order';
@@ -16,6 +17,8 @@ export interface ThreadProps {
   /** A question is being answered elsewhere, for example in another tab. */
   waiting: boolean;
   plainWords: boolean;
+  /** AI answers are switched on, perhaps after some of these answers. */
+  aiOn: boolean;
   /** Set on the newest question, so that it can be brought to the top. */
   latest: RefObject<HTMLDivElement | null>;
   /** Drawn after an answer about companies we hold no accounts of. */
@@ -28,7 +31,7 @@ export interface ThreadProps {
 }
 
 /** Questions and answers in order. */
-export function Thread({ state: { items, running, failed }, waiting, plainWords, latest, offer, onPick, onSend, onShow, reportCost }: ThreadProps) {
+export function Thread({ state: { items, running, failed }, waiting, plainWords, aiOn, latest, offer, onPick, onSend, onShow, reportCost }: ThreadProps) {
   return (
     <ol className="mx-auto max-w-2xl space-y-5 px-4 py-5 text-[0.9375rem] leading-relaxed">
       {items.map((item, i) => {
@@ -59,7 +62,7 @@ export function Thread({ state: { items, running, failed }, waiting, plainWords,
         return (
           <li key={item.key}>
             {c.type === 'answer'
-              ? <AnswerMessageView message={c} question={asked?.text} depth={asked?.depth} plainWords={plainWords} onFollowUp={onPick} steps={item.steps} onShow={onShow} offer={c.uncovered?.length || c.unlisted?.length ? offer(c.uncovered ?? [], c.unlisted) : null} />
+              ? <AnswerMessageView message={c} question={asked?.text} depth={asked?.depth} plainWords={plainWords} onFollowUp={onPick} steps={item.steps} onShow={onShow} onAgain={aiOn && !running && last && asked && c.answer.gaps.some((g) => g.startsWith(NO_CONSENT)) ? () => onPick(asked.text) : undefined} offer={c.uncovered?.length || c.unlisted?.length ? offer(c.uncovered ?? [], c.unlisted) : null} />
               : <ProblemNote problem={{ code: 'STOPPED', message: c.message }} onRetry={last && !running && asked ? () => onPick(asked.text) : undefined} />}
           </li>
         );

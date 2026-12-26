@@ -31,6 +31,7 @@ import { planMemo, runDeep, type Plan, type ReportOutput } from './deep.ts';
 import { followGuide } from './guide.ts';
 import { account } from './report.ts';
 import { documentsOnly, figuresNotThere, inDocument, preciseGaps, unsorted, notFound, saysNothing } from './documents.ts';
+import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons } from './polish.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -83,6 +84,12 @@ export function withoutRepeats(ours: readonly string[], theirs: readonly string[
   const lacks = ours.filter((o) => /\b(?:do\s+not\s+(?:have|hold)|not\s+(?:available|in\s+the\s+sources))\b/i.test(o));
   return [...ours, ...theirs.filter((g) => asksForMore(g, find) || !lacks.some((o) => saysTheSame(g, o, find)))];
 }
+/** "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick. */
+function picksOne(a: Answer, { ledger }: CopilotSession): boolean {
+  const companiesIn = companyFinder(ledger.companies.values());
+  const compared = new Set(usesOf(a).flatMap((u) => u.citationIds).flatMap((id) => [ledger.facts.get(id)?.company?.id ?? [], ...(ledger.passages.get(id)?.companyIds ?? [])].flat())).size > 1;
+  return parseComparison(a.headline, companiesIn) !== null || (compared && new Set(companiesIn(a.headline).map((c) => c.id)).size === 1);
+}
 /** `asked`: who noticed that advice was asked for. Only the gate's own cases were written as two sides, so only they are called that. */
 function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost: Lost): Answer {
   const { question } = session.input;
@@ -90,7 +97,8 @@ function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost:
   const { many } = session.input, papers = Boolean(session.input.documents?.length), about = askedAbout(session.input), one = many?.focus ?? (about.length === 1 ? about[0] : null), keys = [...new Set(about.flatMap((c) => topicMetrics(question, c.entityType).asked))];
   const lead = asked ? null : (one && notWhatFiguresShow(question, one, keys, session.ledger)) ?? changeHeadline(session);
   const basis = !papers && asksBasis(question) ? howMeasured(keys, session.ledger) : null;
-  const clean = cleanUncited(lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, session.ledger, question);
+  const led = lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, picks = asked !== null && picksOne(led, session);
+  const clean = cleanUncited(papers ? led : polished(led, { ledger: session.ledger, question, quick: session.input.depth === 'quick', keepsHeadline: !picks }), session.ledger, question);
   if (basis) clean.sections = [...clean.sections, { title: 'How it is measured', blocks: [basis] }];
   // The model sees lists called FACTS and PLACES. A reader does not.
   clean.followUps = clean.followUps.map((f) => f.replace(/\s+(?:in|from|of|among)\s+(?:the\s+|these\s+|your\s+)?(?:facts|places|changes|ledger|evidence)\b/gi, ''));
@@ -98,12 +106,10 @@ function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost:
   const accounts = ours.length ? [`${ACCOUNTS_NOTE}${ours.slice(0, 4).join('; ')}${ours.length > 4 ? ' and others' : ''}.`] : [];
   // What a document lacks is another matter than what our database lacks, so neither takes the other's place.
   const noted = { ...clean, gaps: papers ? [...figuresNotThere(session), ...accounts, ...ownNotes(clean, session), ...preciseGaps(clean.gaps, session).map(inDocument)] : withoutRepeats(ownNotes(clean, session), clean.gaps.filter((g) => !A_PICTURE.test(g)), session.ledger) };
-  if (!asked) return ledWith(noted, lost, session.input, companyFinder(session.ledger.companies.values()));
-  // "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick.
-  const companiesIn = companyFinder(session.ledger.companies.values());
-  const compared = new Set(usesOf(noted).flatMap((u) => u.citationIds).flatMap((id) => [session.ledger.facts.get(id)?.company?.id ?? [], ...(session.ledger.passages.get(id)?.companyIds ?? [])].flat())).size > 1;
-  const picks = parseComparison(noted.headline, companiesIn) !== null || (compared && new Set(companiesIn(noted.headline).map((c) => c.id)).size === 1);
-  return withReframe(picks ? { ...noted, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : noted, asked === 'rules' && !session.input.documents?.length ? REFRAME_NOTE : NO_ADVICE_NOTE);
+  const sided = asked ? sidesByCompany(noted, session.ledger) : noted;
+  const full = papers ? sided : inPlainWords({ ...(many && !many.change ? withAllPlaces(sided, many.keys, session.ledger) : sided), gaps: withReasons(noted.gaps, session.ledger) });
+  if (!asked) return ledWith(full, lost, session.input, companyFinder(session.ledger.companies.values()));
+  return withReframe(picks ? { ...full, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : full, asked === 'rules' && hasBothSides(full) ? REFRAME_NOTE : NO_ADVICE_NOTE);
 }
 /** "10 saal ka dikhao": the board was changed and there is nothing to say about a figure. The reply is what the board did, in our words, and free like any plain order. */
 function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {

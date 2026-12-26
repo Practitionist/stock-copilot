@@ -33,7 +33,7 @@ export function Heatmap({ caption, first, columns, rows, unit, currency, middle 
           <tbody>
             {rows.map((r, k) => (
               <tr key={r.label}>
-                <th scope="row" className="sticky left-0 bg-paper pr-2 text-left leading-tight font-normal">{r.label}</th>
+                <th scope="row" className="sticky-col sticky left-0 bg-paper pr-2 text-left leading-tight font-normal">{r.label}</th>
                 {columns.map((c, i) => {
                   const v = r.values[i];
                   if (!isNum(v)) return <td key={c} className="h-11 rounded-[3px] border border-dashed border-rule-strong text-center text-[13px]">
