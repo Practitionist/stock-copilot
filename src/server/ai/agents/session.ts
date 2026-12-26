@@ -65,6 +65,8 @@ export class CopilotSession {
     for (const name of input.unlisted ?? []) this.ledger.nameCompany(`not-listed:${name}`, name);
   }
 
+  get timeLeft(): number { return this.deadline - Date.now(); }
+
   get toolContext(): ToolContext {
     const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep, board, documents } = this.input;
     return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, board, ...(documents?.length ? { documents } : {}), onProgress, onStep, ...(this.deps.adviceCheck ? { freeOfAdvice: (text: string) => this.freeOfAdvice(text) } : {}) };
@@ -73,7 +75,7 @@ export class CopilotSession {
   /** Runs one model call or loop inside what is left of the run's budget. */
   async call<T>(purpose: string, prompts: readonly Prompt[], message: string, output: z.ZodType<T>, limits: RunLimits, extra: { tools?: RuntimeTool[]; withHistory?: boolean; /** The first step has to fetch something. */ lookFirst?: boolean; /** Small checks always use the cheap model and never see the lens. */ check?: boolean } = {}): Promise<AgentResult<T>> {
     const left = RUN_CEILING[this.input.depth].costMicroUsd - this.usage.costMicroUsd;
-    const timeLeft = this.deadline - Date.now();
+    const { timeLeft } = this;
     if (left <= 0 || timeLeft < 1000) return { output: null, stop: 'limit', modelId: null, inputTokens: 0, outputTokens: 0, costMicroUsd: 0, error: 'run_budget' };
     const used = refs(prompts);
     const lens = extra.check ? null : this.input.lens;

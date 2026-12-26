@@ -8,6 +8,7 @@ import { mockRuntime, type Reply } from '../testing/mock-model.ts';
 import { runCopilot, runPlanner } from './copilot.ts';
 import type { CopilotInput } from './session.ts';
 import type { StepInfo } from '../runtime/port.ts';
+import type { MetricPoint } from '../../../contracts/index.ts';
 
 const getRoce: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: ['roce'], periods: 2 } }] };
 const answer = (blocks: Answer['sections'][0]['blocks'], over: Partial<Answer> = {}): Answer => ({ headline: 'ROCE was 21.4% in the latest year.', headlineCitationIds: ['f1'], sections: [{ title: 'Returns', blocks }], gaps: [], followUps: [], ...over });
@@ -71,6 +72,32 @@ describe('quick answers', () => {
     assert.ok(!from.some((t) => /2024/.test(t)));
     const lone = await said({ tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: keys, periods: 1 } }] }, [], ['f1', 'f2', 'f3']);
     for (const w of want) assert.equal(lone.filter((t) => t.includes(w)).length, 1, `${w}: ${lone.join(' | ')}`);
+  });
+  describe('the look-up of the year before', () => {
+    const at = (value: number | null, y: number): MetricPoint => ({ key: 'roce', periodType: 'ANNUAL', periodEnd: `${y}-03-31`, value, currency: null, status: value === null ? 'INSUFFICIENT_DATA' : 'OK', reason: value === null ? 'Not reported' : null, formulaVersion: 't@1', provenance: null });
+    const headline = 'ROCE was 21.4% in the year to 31 March 2026.', step = /21\.4% in the year to 31 March 2026, against 23\.1% in the year to 31 March 2025/;
+    /** The first call is the model's, every later one is ours. */
+    const ask = (first: MetricPoint[], later: (limit: number) => Promise<MetricPoint[]>, over: Partial<CopilotInput> = {}) => {
+      const deps = fakeDeps({ runtime: mockRuntime([getRoce, { json: answer([], { headline }) }]).runtime });
+      let calls = 0;
+      return runCopilot({ ...plainInput('Example ROCE'), ...over }, { ...deps, market: { ...deps.market, getMetrics: async (_id, _keys, o) => (calls++ ? later(o?.limit ?? 12) : first) } });
+    };
+    const said = (r: Awaited<ReturnType<typeof ask>>) => r.answer.sections.flatMap((s) => s.blocks.map((b) => b.text)).join(' ');
+    it('is made when only an older year is held, and passes a newest year without a figure', async () => {
+      const all = [at(21.4, 2026), at(23.1, 2025), at(24.6, 2024)];
+      assert.match(said(await ask([all[0]!, all[2]!], async (n) => all.slice(0, n))), step);
+      const gap = [at(null, 2028), at(null, 2027), ...all];
+      assert.match(said(await ask([all[0]!], async (n) => gap.slice(0, n))), step);
+    });
+    it('does not hold up a finished answer', { timeout: 5000 }, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const r = await ask([at(21.4, 2026)], () => { setImmediate(() => t.mock.timers.tick(8000)); return new Promise(() => undefined); });
+      assert.deepEqual([r.outcome, r.answer.headline, r.answer.sections], ['VERIFIED', headline, []]);
+    });
+    it('stops when the reader cancels', { timeout: 5000 }, async () => {
+      const stop = new AbortController(), r = await ask([at(21.4, 2026)], () => { setImmediate(() => stop.abort()); return new Promise(() => undefined); }, { signal: stop.signal });
+      assert.equal(r.cancelled, true);
+    });
   });
   describe('when the rules missed a question for advice', () => {
     const asks = (over: Partial<Answer> = {}) => ({ json: { ...answer([good], over), asksForAdvice: true } });

@@ -115,7 +115,7 @@ Set `DEMO_PASSWORD` in Vercel for **Preview only**, then deploy. The build makes
 - The investor gets a made-up "Sample portfolio" of five companies and a watchlist "Banks I watch", once and only if it has none. What someone changes or deletes afterwards is left as it is.
 - A new password signs everyone out. A build that changes nothing does not.
 
-**Before launch, retire them:** remove `DEMO_PASSWORD` from Vercel and deploy the preview once more. That build removes their sign-in and sessions, turns off two-step sign-in and makes them ordinary investors. The build log says "taken out of use". Do this for each preview that has its own database. The sample goes too, unless someone changed it. What people added stays, so setting a password again brings it back.
+**Before launch, retire them:** remove `DEMO_PASSWORD` from Vercel and deploy the preview once more. That build removes their sign-in and sessions, turns off two-step sign-in and makes them ordinary investors. The build log says "taken out of use". Do this for each preview that has its own database. What the accounts hold stays, the sample too, and nobody can sign in to see it. Setting a password again brings it back as it was left. The sample is given once in an account's life.
 
 The same step makes the file bucket named in `STORAGE_BUCKET` if it is missing. It is always private.
 

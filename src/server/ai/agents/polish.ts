@@ -4,8 +4,9 @@ import { displayValue, longDate } from '../evidence/format.ts';
 import type { EvidenceLedger } from '../evidence/ledger.ts';
 import { lowerFirst } from '../tools/market-tools.ts';
 import { checkText } from '../validation/answer.ts';
-import { companyFinder } from '../validation/binding.ts';
+import { companyFinder, EARLIER } from '../validation/binding.ts';
 import { saysChange, labelOf } from '../validation/changes.ts';
+import { yearsIn } from '../validation/comparison.ts';
 import { sayFacts } from '../validation/settle.ts';
 import type { Fact } from '../validation/factsheet.ts';
 import { saysMovement } from '../validation/direction.ts';
@@ -73,6 +74,15 @@ export function yearByYear(a: Answer, ledger: EvidenceLedger, question: string):
 }
 const yearly = (f: Fact | undefined): f is Fact => f !== undefined && f.value !== null && !f.derived && f.periodType === 'ANNUAL' && f.metricKeys?.length === 1 && Boolean(f.company && f.periodEnd);
 const measureOf = (f: Fact) => `${f.company!.id} ${f.metricKeys![0]}`;
+/** One figure that fits two years, as when nothing changed, speaks of the year the text names, and of the newest when it names none. */
+function ofItsYear(text: string, facts: readonly Fact[]): Fact[] {
+  const numbers = extractNumbers(normaliseText(text)).filter((n) => n.context === 'value'), hits = (f: Fact) => numbers.flatMap((n, i) => (matchesFact({ ...n, claimedSign: 0 }, f) ? [i] : [])).join(), yearOf = (f: Fact) => Number(f.periodEnd!.slice(0, 4)), years = yearsIn(text), earlier = text.search(EARLIER) >= 0;
+  return facts.filter((f) => {
+    const twins = facts.filter((o) => o !== f && measureOf(o) === measureOf(f) && hits(o) === hits(f));
+    if (!twins.length || hits(f).includes(',') || years.includes(yearOf(f))) return true;
+    return earlier ? !years.length || years.includes(yearOf(f) + 1) : !years.length && twins.every((o) => yearOf(o) < yearOf(f));
+  });
+}
 /** Measures of the headline that end with the newest year. For these the reader wants to know what changed in that year. */
 export const wantsYearBefore = (a: Answer, question: string, facts: ReadonlyMap<string, Fact>): Fact[] => (LONG_VIEW.test(question) || OLDER.test(question) ? [] : [...new Map(a.headlineCitationIds.flatMap((id) => facts.get(id) ?? []).filter(yearly).sort((x, y) => x.periodEnd!.localeCompare(y.periodEnd!)).map((f) => [measureOf(f), f])).values()].slice(0, 4));
 /**
@@ -81,7 +91,7 @@ export const wantsYearBefore = (a: Answer, question: string, facts: ReadonlyMap<
  */
 export function withNewestStep(a: Answer, ledger: EvidenceLedger, question: string): Answer {
   if (LONG_VIEW.test(question) || OLDER.test(question)) return a;
-  const find = companyFinder(ledger.companies.values()), held = Map.groupBy([...ledger.facts.values()].filter(yearly), measureOf), given = (b: Block) => b.citationIds.flatMap((id) => ledger.facts.get(id) ?? []).filter((f) => yearly(f) && gives(b.text, f, find));
+  const find = companyFinder(ledger.companies.values()), held = Map.groupBy([...ledger.facts.values()].filter(yearly), measureOf), given = (b: Block) => ofItsYear(b.text, b.citationIds.flatMap((id) => ledger.facts.get(id) ?? []).filter((f) => yearly(f) && gives(b.text, f, find)));
   /** The newest figure of a measure and the one of the year before, told by our own code. */
   const stepOf = (measure: string): Block | null => {
     const [now, ...older] = (held.get(measure) ?? []).toSorted((x, y) => y.periodEnd!.localeCompare(x.periodEnd!)), before = now && older.find((f) => Number(now.periodEnd!.slice(0, 4)) - Number(f.periodEnd!.slice(0, 4)) === 1), told = before && sayFacts([now, before], { measures: 1, years: 2 });
@@ -98,11 +108,17 @@ export function withNewestStep(a: Answer, ledger: EvidenceLedger, question: stri
       const whole = /[.!?]$/.test(text) ? text : `${text}.`, facts = given({ text: whole, citationIds: b.citationIds }), by = [...Map.groupBy(facts, measureOf)];
       // Two years of one measure, and neither is the newest we hold.
       const renew = by.length > 0 && by.every(([m, own]) => own.length > 1 && own.every((f) => held.get(m)!.some((n) => n.periodEnd! > f.periodEnd!)) && stepOf(m));
-      if (!renew) { out.push({ text: whole, citationIds: b.citationIds.filter((id) => !yearly(ledger.facts.get(id)) || facts.some((f) => f.id === id)) }); continue; }
-      stale = true;
-      for (const [m] of by) { const step = stepOf(m)!; if (!steps.has(m) && !told(all, step)) out.push(step); steps.add(m); }
+      const clauses = clausesOf(whole, find), names = (f: Fact) => clauses.some((c) => c.term.keys.has(f.metricKeys![0]!));
+      if (renew) {
+        stale = true;
+        for (const [m] of by) { const step = stepOf(m)!; if (!steps.has(m) && !told(all, step)) out.push(step); steps.add(m); }
+        if (clauses.every((c) => !c.missing && facts.some((f) => c.term.keys.has(f.metricKeys![0]!)))) continue;
+      }
+      // What it says without a figure, as in "revenue rose", or beside the older step, stays and keeps its sources.
+      const own = b.citationIds.filter((id) => { const f = ledger.facts.get(id); return !yearly(f) || facts.includes(f) || (names(f) && !by.some(([m]) => m === measureOf(f))); });
+      out.push({ text: whole, citationIds: own.length ? own : b.citationIds });
     }
-    return stale ? out.filter((x) => x.citationIds.length) : [b];
+    return stale ? out : [b];
   });
   // Both figures, also when the headline has the one and a sentence the other.
   const now = new Set([headline, ...renewed.sections.flatMap((s) => s.blocks)].flatMap((b) => given(b).map((f) => f.id)));

@@ -33,7 +33,6 @@ import { account, worthCharging } from './report.ts';
 import { documentsOnly, figuresNotThere, inDocument, preciseGaps, unsorted, notFound, saysNothing } from './documents.ts';
 import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons, wantsYearBefore, withNewestStep, yearByYear } from './polish.ts';
 import { isMetricKey } from '../../../contracts/metrics.ts';
-import { addMetrics } from '../tools/market-tools.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -241,6 +240,7 @@ async function run(asked: CopilotInput, deps: AiDeps, report: { of?: ReportOutpu
   const outcome = last.ok ? 'VERIFIED' : 'TRIMMED';
   const lead = leadWithNewest(trimmed.answer, ledger, input.question);
   if (!advice && !many && !input.documents?.length) await lookUpYearBefore(lead, session, deps);
+  if (input.signal.aborted) return cancelled(session);
   const clean = finalise(lead, session, advice, await noSuchYear(input.question, askedAbout(input), ledger, deps, many?.points)), final = { ...clean, gaps: [...clean.gaps, ...guideNotes] };
   if (deps.adviceCheck && !(await isFreeOfAdvice(session, final))) {
     if (input.signal.aborted) return cancelled(session);
@@ -283,12 +283,20 @@ async function lookUpMissing(answer: Answer, ledger: CopilotSession['ledger'], d
   }));
 }
 /** The model looked up one year only. What changed in it needs the year before as well. */
-async function lookUpYearBefore(answer: Answer, { ledger, input }: CopilotSession, deps: AiDeps): Promise<void> {
-  const facts = [...ledger.facts.values()], alone = wantsYearBefore(answer, input.question, ledger.facts).filter((f) => isMetricKey(f.metricKeys![0]!) && !facts.some((o) => o.value !== null && o.periodType === 'ANNUAL' && o.company?.id === f.company!.id && o.metricKeys?.length === 1 && o.metricKeys[0] === f.metricKeys![0] && o.periodEnd! < f.periodEnd!));
+async function lookUpYearBefore(answer: Answer, { ledger, input, timeLeft }: CopilotSession, deps: AiDeps): Promise<void> {
+  const yearOf = (f: { periodEnd?: string | null }) => Number(f.periodEnd!.slice(0, 4)), facts = [...ledger.facts.values()];
+  const alone = wantsYearBefore(answer, input.question, ledger.facts).filter((f) => isMetricKey(f.metricKeys![0]!) && !facts.some((o) => o.value !== null && o.periodType === 'ANNUAL' && o.company?.id === f.company!.id && o.metricKeys?.length === 1 && o.metricKeys[0] === f.metricKeys![0] && yearOf(o) === yearOf(f) - 1));
+  if (!alone.length || input.signal.aborted) return;
+  let timer: NodeJS.Timeout | undefined, stop = () => {};
+  // The answer is ready. It waits as long as for any look-up of figures, and leaves half of what is left to the last check.
+  const enough = new Promise<null>((done) => { stop = () => done(null); timer = setTimeout(stop, Math.min(8000, timeLeft / 2)); input.signal.addEventListener('abort', stop, { once: true }); });
   await Promise.all([...Map.groupBy(alone, (f) => f.company!.id)].map(async ([id, own]) => {
-    // Without it the answer stands as it is.
-    try { const i = await deps.market.getInstrument(id); if (i) await addMetrics({ deps, ledger }, i, own.map((f) => f.metricKeys![0]!), 'ANNUAL', 2); } catch { /* nothing to add */ }
+    // Without it the answer stands as it is. What comes too late is not added.
+    const found = await Promise.race([enough, Promise.all([deps.market.getInstrument(id), deps.market.getMetrics(id, own.map((f) => f.metricKeys![0]!), { periodType: 'ANNUAL' })]).catch(() => null)]);
+    if (found?.[0]) for (const p of found[1]) if (p.value !== null && own.some((f) => f.metricKeys![0] === p.key && yearOf(p) >= yearOf(f) - 1)) ledger.addMetric(found[0], p);
   }));
+  clearTimeout(timer);
+  input.signal.removeEventListener('abort', stop);
 }
 const MOST_LOOK_UPS = 12;
 

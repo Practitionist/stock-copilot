@@ -131,13 +131,13 @@ describe('the demo investor holds a sample', () => {
     await db.watchlist.deleteMany({ where: { userId } });
     await again();
     assert.deepEqual(await held(), { portfolios: [['Sample portfolio', 4]], lists: [] });
-    // Retiring takes back only what is still ours.
-    await retireAccounts();
+    // Also over a time out of use.
+    await retireAccounts(); await again();
     assert.deepEqual(await held(), { portfolios: [['Sample portfolio', 4]], lists: [] });
   });
-  it('that goes when they are retired, and comes back with them', async () => {
+  it('that stays when they are retired, and is not doubled afterwards', async () => {
     await retireAccounts();
-    assert.deepEqual(await held(), { portfolios: [], lists: [] });
+    assert.deepEqual(await held(), FULL);
     await again();
     assert.deepEqual(await held(), FULL);
   });

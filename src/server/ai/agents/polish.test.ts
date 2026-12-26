@@ -111,4 +111,25 @@ describe('what changed starts from the newest year', () => {
     const lone = new EvidenceLedger(), id = lone.addMetric(EXAMPLE, point('roe', 14.29))!.id;
     assert.deepEqual(withNewestStep(answer('Example’s ROE was 14.29%.', [id], []), lone, Q).sections, []);
   });
+  it('takes one figure that fits both years for the year it is given for', () => {
+    const ledger = new EvidenceLedger(), ids = [2026, 2025].map((y) => ledger.addMetric(EXAMPLE, point('roe', 14.29, { periodEnd: `${y}-03-31` }))!.id), step = newest('ROE', '14.29%', '14.29%');
+    for (const headline of ['ROE was 14.29% in the year to 31 March 2026.', 'ROE was 14.29%.']) assert.deepEqual(texts(withNewestStep(answer(headline, ids, []), ledger, 'Example ROE')), [step], headline);
+    for (const headline of ['ROE was 14.29% in FY2026, against 14.29% in FY2025.', 'ROE was 14.29% in both FY2025 and FY2026.', 'ROE was 14.29% in FY2026, the same as a year earlier.', 'ROE was 14.29%, against 14.29% a year earlier.']) assert.deepEqual(texts(withNewestStep(answer(headline, ids, []), ledger, 'Example ROE')), [], headline);
+  });
+  it('keeps what a sentence beside the older step says without a figure, with its sources', () => {
+    const { ledger, roe, margin } = open(), sales = [900, 800].map((v, i) => ledger.addMetric(EXAMPLE, point('revenue', v, { periodEnd: `${2026 - i}-03-31`, currency: 'INR' }))!.id), old = 'ROE was 14.56% in FY2025, against 16.09% in FY2024.';
+    const block = (text: string, ids: string[]) => withNewestStep(answer('ROE was 14.29% in the year to 31 March 2026.', [roe[0]!], [{ title: 'Numbers', blocks: [{ text: `${old} ${text}`, citationIds: [roe[1]!, roe[2]!, ...ids] }] }]), ledger, 'Example ROE and revenue').sections[0]!.blocks;
+    const step = { text: newest('ROE', '14.29%', '14.56%'), citationIds: [roe[0], roe[1]] };
+    assert.deepEqual(block('Revenue rose.', sales), [step, { text: 'Revenue rose.', citationIds: sales }]);
+    assert.deepEqual(block('Net margin was 24.53% in FY2026 and revenue rose.', [margin[0]!, ...sales]), [step, { text: 'Net margin was 24.53% in FY2026 and revenue rose.', citationIds: [margin[0], ...sales] }]);
+    assert.deepEqual(block('Both fell for two years running.', []).at(-1), { text: 'Both fell for two years running.', citationIds: [roe[1], roe[2]] });
+  });
+  it('sets the newest step beside a sentence that also says something else', () => {
+    const { ledger, roe } = open(), none = ledger.addMetric(EXAMPLE, point('fcf', null))!.id;
+    for (const more of ['but free cash flow is not available', 'and revenue rose']) {
+      const block = { text: `ROE was 14.56% in FY2025, against 16.09% in FY2024, ${more}.`, citationIds: [roe[1]!, roe[2]!, none] };
+      const a = withNewestStep(answer('ROE was 14.29% in the year to 31 March 2026.', [roe[0]!], [{ title: 'Numbers', blocks: [block] }]), ledger, 'Example ROE and free cash flow');
+      assert.deepEqual(a.sections, [{ title: 'Numbers', blocks: [{ text: newest('ROE', '14.29%', '14.56%'), citationIds: [roe[0], roe[1]] }, block] }]);
+    }
+  });
 });

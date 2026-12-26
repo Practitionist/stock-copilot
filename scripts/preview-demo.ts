@@ -46,7 +46,7 @@ export const SAMPLE = {
   watchlist: 'Banks I watch', watched: ['NSE:ICICIBANK', 'NSE:AXISBANK', 'NSE:KOTAKBANK'],
 } as const;
 const GIVEN = 'demo.sample';
-/** Given once. After that it is the person's own: what they changed or deleted is not put back by the next build. */
+/** Given once in the life of an account. After that it is the person's own: what they changed or deleted is not put back by the next build. */
 async function giveSample(userId: string) {
   const ids = [...SAMPLE.holdings.map(([id]) => id), ...SAMPLE.watched];
   // Without the companies, on a database that was not filled, there is nothing to hold yet. The next build tries again.
@@ -59,16 +59,6 @@ async function giveSample(userId: string) {
     if (!(await tx.watchlist.count({ where: { userId } }))) await tx.watchlist.create({ data: { userId, name: SAMPLE.watchlist, items: { create: SAMPLE.watched.map((instrumentId) => ({ instrumentId })) } } });
     await tx.auditLog.create({ data: { action: GIVEN, target: userId, reason: 'Made-up holdings for the demo investor of a test site' } });
   });
-}
-/** Taken back when the accounts are retired, unless the person made it their own. */
-async function takeSampleBack(userIds: string[]) {
-  const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join(), userId = { in: userIds };
-  const [portfolios, lists] = await Promise.all([db.investorPortfolio.findMany({ where: { userId, name: SAMPLE.portfolio }, include: { holdings: true } }), db.watchlist.findMany({ where: { userId, name: SAMPLE.watchlist }, include: { items: true } })]);
-  const mine = portfolios.filter((p) => same(p.holdings.map((h) => `${h.instrumentId} ${h.quantity.toNumber()} ${h.avgCost.toNumber()}`), SAMPLE.holdings.map((h) => h.join(' ')))), watched = lists.filter((w) => same(w.items.map((i) => i.instrumentId), SAMPLE.watched));
-  await db.$transaction([
-    db.investorPortfolio.deleteMany({ where: { id: { in: mine.map((p) => p.id) } } }), db.watchlist.deleteMany({ where: { id: { in: watched.map((w) => w.id) } } }),
-    db.auditLog.deleteMany({ where: { action: GIVEN, target: { in: userIds } } }),
-  ]);
 }
 
 /**
@@ -99,7 +89,7 @@ export async function makeAccounts(password: string) {
   console.log(`Demo accounts: ${DEMO_ACCOUNTS.length} ready.`);
 }
 
-/** Nobody can sign in to them any more, and they are staff no more. The sample goes; what people added stays, for when the demo is switched on again. */
+/** Nobody can sign in to them any more, and they are staff no more. What they hold stays, the sample too, for when the demo is switched on again. */
 export async function retireAccounts() {
   const found = await db.user.findMany({ where: { email: { in: DEMO_ACCOUNTS.map((a) => a.email) } }, select: { id: true } }), userId = { in: found.map((u) => u.id) };
   if (found.length) await db.$transaction([
@@ -107,7 +97,6 @@ export async function retireAccounts() {
     db.user.updateMany({ where: { id: userId }, data: { role: 'investor', twoFactorEnabled: false } }),
     db.session.deleteMany({ where: { userId } }),
   ]);
-  if (found.length) await takeSampleBack(found.map((u) => u.id));
   console.log(`Demo accounts: DEMO_PASSWORD is not set. ${found.length ? `${found.length} taken out of use.` : 'There are none.'}`);
 }
 
