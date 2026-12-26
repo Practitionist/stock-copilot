@@ -35,6 +35,11 @@ export function fromMetrics(input: { series: readonly MetricSeries[]; periodType
     if (p?.value == null) return { value: null, reason: p?.reason ?? NO_REPORT };
     return p.currency && p.currency !== code ? { value: null, reason: `This period was reported in ${p.currency}, so it cannot share a scale with the others.` } : { value: p.value, reason: null };
   };
+  // Only what is drawn: a figure further back, or one we could not use, dates nothing.
+  const each = chosen.flatMap((s) => {
+    const last = kept.findLast((slot) => point(s, slot).value !== null), p = typeof last === 'string' ? at(s, last) : undefined;
+    return p ? [{ name: s.definition.label.replace(' (EBIT)', ''), end: p.periodEnd, source: p.provenance?.source ?? null, url: p.provenance?.sourceUrl ?? null }] : [];
+  });
   return {
     ...(code === 'INR' || code === 'USD' ? { currency: code } : {}),
     periods: kept.map((s) => name(typeof s === 'string' ? s : s.near)),
@@ -44,6 +49,6 @@ export function fromMetrics(input: { series: readonly MetricSeries[]; periodType
       values: kept.map((slot) => point(s, slot).value),
       reasons: kept.map((slot) => point(s, slot).reason),
     })),
-    source: { name: newest?.provenance?.source ?? null, url: newest?.provenance?.sourceUrl, asOf: newest?.periodEnd ?? null },
+    source: { name: newest?.provenance?.source ?? null, url: newest?.provenance?.sourceUrl, asOf: newest?.periodEnd ?? null, ...(each.length > 1 ? { each } : {}) },
   };
 }

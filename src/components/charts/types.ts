@@ -23,7 +23,7 @@ export interface Series {
   /** Not reported: worked out from assumptions. Drawn with a broken line. */
   dashed?: boolean;
 }
-export interface ChartSource { name: string | null; url?: string | null; asOf?: string | null }
+export interface ChartSource { name: string | null; url?: string | null; asOf?: string | null; /** The newest figure of each line, when there are several: they need not end at the same time or come from the same report. */ each?: readonly { name: string; end: string; source: string | null; url: string | null }[] }
 
 export interface TableCell { text: string; raw?: number | string | null; reason?: string | null }
 export interface ChartTable {

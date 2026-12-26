@@ -340,3 +340,22 @@ test('sums up the small line of a figure with the decimals of the figure', async
   const line = page.getByRole('img', { name: /Net bad loans.* by year/ }).first();
   await expect(line).toHaveAccessibleName(/0\.38%/); await expect(line).not.toHaveAccessibleName(/0\.4%/);
 });
+
+test('the date under a group of figures is true for each of them, and the report behind them is named', async ({ page }) => {
+  await newBoard(page, 'HDFC Bank revenue, net profit and ROE');
+  await look(page, 'Board');
+  const tiles = block(page, 'HDFC Bank: key figures');
+  await expect(tiles).toContainText('Figures to 31 Mar 2026.');
+  await expect(tiles.getByRole('link', { name: /Annual report 2025-26/ }).first()).toBeVisible();
+  await expect(tiles).not.toContainText('Mar 2025');
+});
+
+test('a company we do not have is called by its name, never answered with another of its family', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  await say(page, 'How is HDFC Bank doing?');
+  await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+  await expect(page.locator('[data-block]').first()).toBeAttached({ timeout: 30_000 });
+  await say(page, 'HDFC Life ka profit');
+  await expect(page.getByRole('region', { name: 'Chat' }).getByText('We do not have HDFC Life in our list of companies yet. HDFC Bank is a different company.')).toBeVisible();
+});

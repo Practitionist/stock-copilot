@@ -1,5 +1,6 @@
 import { answerSchema, type Answer, type MessageContent } from '../../../contracts/copilot.ts';
 import type { Citation } from '../../../contracts/common.ts';
+import type { InstrumentRef } from '../../../contracts/company.ts';
 import type { ThesisInput } from '../../../contracts/thesis.ts';
 import { LIMITS } from '../config.ts';
 import { buildFactsOnly } from '../evidence/facts-only.ts';
@@ -35,6 +36,7 @@ export interface CopilotOutcome {
   /** False when the reader did not get what they paid for: facts only, or most of the answer removed. */
   chargeable: boolean;
   cancelled: boolean;
+  /** Companies the reader may have meant. */ meant?: InstrumentRef[];
   modelId: string | null; prompts: PromptRef[]; usage: { inputTokens: number; outputTokens: number; costMicroUsd: number };
   validation: ValidationRecord; evidence: AuditEvidence; thesisDraft: ThesisInput | null;
 }
@@ -102,7 +104,7 @@ const together = (a: EvidenceIndex, b: EvidenceIndex): EvidenceIndex => ({ ...a,
 export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { code: string; text: string }, session?: CopilotSession, /** What the AI could at least say is missing. */ draft?: Answer): Promise<CopilotOutcome> {
   // "And its margin?" names nobody. The model had looked somebody up, or the board shows who it is about.
   const looked = session ? [...new Set([...session.ledger.facts.values()].flatMap((f) => (f.company ? [f.company.id] : [])))] : [];
-  const aside = looked.length ? (await Promise.all(looked.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null) : input.recent?.length ? input.recent.slice(-1) : input.board?.onBoard ?? [];
+  const aside = looked.length ? (await Promise.all(looked.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null) : input.strangers?.length ? [] : input.recent?.length ? input.recent.slice(-1) : input.board?.onBoard ?? [];
   const found = input.documents?.length ? await documentsOnly({ ...input, documents: input.documents }, deps, reason.text) : await buildFactsOnly({ aside, ...(input.many ? { many: input.many } : {}), question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
   // Written entirely by code, so it skips the clean-up meant for model text.
   // The figures shown here count too: what they give is not missing.

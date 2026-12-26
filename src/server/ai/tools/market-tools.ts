@@ -1,3 +1,5 @@
+import { namesInQuestion } from '../evidence/names.ts';
+import { mayNameAnother } from '../evidence/unlisted.ts';
 import { z } from 'zod';
 import type { FigureRef, InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
 import { isMetricKey, METRIC_BY_KEY, METRICS } from '../../../contracts/metrics.ts';
@@ -33,6 +35,9 @@ const resolveCompany = defineTool({
   description: 'Find a listed company by name or symbol. Returns instrument ids.',
   inputSchema: z.object({ query: z.string().min(1).max(80), country: z.enum(['IN', 'US']).optional() }),
   async execute({ query, country }, ctx) {
+    // "HDFC Life" finds HDFC Bank, which is another company.
+    const { unlisted } = mayNameAnother(query) ? await namesInQuestion(query, ctx.deps.market) : { unlisted: [] };
+    if (unlisted.length) return `No company called ${unlisted.map((n) => `"${n}"`).join(' or ')} is in our list. Say that we do not have it. A company with a similar name is another company.`;
     const hits = await ctx.deps.market.searchInstruments(query, { country, limit: 5 });
     hits.forEach((h) => ctx.ledger.addCompany(h));
     return hits.length ? hits.map(describe).join('\n') : 'No listed company matches that name.';

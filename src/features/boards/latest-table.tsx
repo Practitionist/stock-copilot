@@ -2,7 +2,8 @@ import { CompareBar } from '@/components/charts/compare-bar';
 import type { ChartColor } from '@/components/charts/types';
 import { NotAvailable } from '@/components/data/not-available';
 import type { MetricPoint, ResolvedBlock } from '@/contracts';
-import { formatMetric, formatPeriod, shownUnit } from '@/lib/format';
+import { olderEnd } from '@/lib/ends';
+import { formatMetric, shownUnit } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Sources, type DrawnBoard, type Names } from './block-body';
 import { leadOf } from './tiles';
@@ -12,11 +13,11 @@ type CompareBlock = Extract<ResolvedBlock, { type: 'compare' }>;
 
 /** With more companies than this each gets a row and each measure a column, so the table still fits. */
 const MOST_COLUMNS = 5;
-function ByCompany({ block, names, newest, points }: { block: CompareBlock; names: Names; newest: string | null; points: { companyId: string; point: MetricPoint }[] }) {
+function ByCompany({ block, names, points }: { block: CompareBlock; names: Names; points: { companyId: string; point: MetricPoint }[] }) {
   const d = block.data!;
   if (d.over !== 'latest') return null;
   // The company a question is about comes first on its board.
-  const [focus] = block.companyIds;
+  const [focus] = block.companyIds, ends = points.map((p) => p.point.periodEnd);
   return (
     <>
       <div role="region" aria-label={block.heading} tabIndex={0} className="max-w-full overflow-x-auto">
@@ -31,15 +32,15 @@ function ByCompany({ block, names, newest, points }: { block: CompareBlock; name
               <tr key={id}>
                 <th scope="row" className={cn('sticky left-0 z-10 border-b border-rule bg-paper py-2.5 pr-4 text-left leading-tight', id === focus ? 'font-semibold' : 'font-normal')}>{names.company(id)}</th>
                 {d.rows.map((r) => {
-                  const c = r.cells.find((x) => x.companyId === id);
-                  return <td key={r.metricKey} className={cn('tabular border-b border-rule py-2.5 pl-4 text-right whitespace-nowrap', id === focus && 'font-semibold')}>{c?.point?.value == null ? <NotAvailable reason={c?.reason} /> : formatMetric(c.point, shownUnit(r.metricKey, r.unit))}{c?.point && newest && c.point.periodEnd.slice(0, 7) !== newest.slice(0, 7) ? <span className="block text-[13px] font-normal text-ink-faint">{formatPeriod(c.point.periodEnd)}</span> : null}</td>;
+                  const c = r.cells.find((x) => x.companyId === id), older = olderEnd(c?.point?.periodEnd, ends);
+                  return <td key={r.metricKey} className={cn('tabular border-b border-rule py-2.5 pl-4 text-right whitespace-nowrap', id === focus && 'font-semibold')}>{c?.point?.value == null ? <NotAvailable reason={c?.reason} /> : formatMetric(c.point, shownUnit(r.metricKey, r.unit))}{older ? <span className="block text-[13px] font-normal text-ink-faint">{older}</span> : null}</td>;
                 })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="mt-3"><Sources date={newest} from={points.map((p) => ({ name: names.company(p.companyId), provenance: p.point.provenance }))} /></p>
+      <p className="mt-3"><Sources marked from={points.map((p) => ({ name: names.company(p.companyId), company: names.company(p.companyId), end: p.point.periodEnd, provenance: p.point.provenance }))} /></p>
     </>
   );
 }
@@ -49,8 +50,8 @@ export function LatestTable({ block, board, names }: { block: CompareBlock; boar
   const d = block.data!;
   if (d.over !== 'latest') return null;
   const points = d.rows.flatMap((r) => r.cells.flatMap((c) => (c.point ? [{ companyId: c.companyId, point: c.point }] : [])));
-  const newest = points.map((p) => p.point.periodEnd).sort().at(-1) ?? null;
-  if (block.companyIds.length > MOST_COLUMNS) return <ByCompany block={block} names={names} newest={newest} points={points} />;
+  const ends = points.map((p) => p.point.periodEnd);
+  if (block.companyIds.length > MOST_COLUMNS) return <ByCompany block={block} names={names} points={points} />;
   const color = (id: string) => ((board.board.companyIds.indexOf(id) % 7) + 1) as ChartColor;
   return (
     <>
@@ -72,6 +73,7 @@ export function LatestTable({ block, board, names }: { block: CompareBlock; boar
                       {c.point?.value == null ? <NotAvailable reason={c.reason} />
                         : c.share === null ? formatMetric(c.point, shownUnit(r.metricKey, r.unit))
                         : <CompareBar value={c.point.value} all={all} unit={shownUnit(r.metricKey, r.unit)} currency={c.point.currency === 'USD' ? 'USD' : 'INR'} color={color(c.companyId)} />}
+                      {olderEnd(c.point?.periodEnd, ends) ? <span className="block text-[13px] text-ink-faint">{olderEnd(c.point?.periodEnd, ends)}</span> : null}
                       {c.point?.caution && /growth|cagr/.test(r.metricKey) ? <span className="block text-[13px] font-semibold whitespace-normal text-warn">{leadOf(c.point.caution)}</span> : null}
                     </td>
                   ))}
@@ -81,7 +83,7 @@ export function LatestTable({ block, board, names }: { block: CompareBlock; boar
           </tbody>
         </table>
       </div>
-      <p className="mt-3"><Sources date={newest} from={points.map((p) => ({ name: names.company(p.companyId), provenance: p.point.provenance }))} /></p>
+      <p className="mt-3"><Sources marked from={points.map((p) => ({ name: names.company(p.companyId), company: names.company(p.companyId), end: p.point.periodEnd, provenance: p.point.provenance }))} /></p>
     </>
   );
 }

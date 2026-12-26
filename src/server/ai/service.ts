@@ -22,7 +22,7 @@ import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
 import { evaluateGate } from './policy/gate';
-import { answerWithoutAsking } from './ask-first';
+import { answerWithoutAsking, namesNobodyHas, notInOurList } from './ask-first';
 import { BoardDesk } from './board/desk';
 import { boardPort } from './board/port';
 import { askedChange } from './evidence/change';
@@ -31,7 +31,8 @@ import { companiesToDraw } from './board/when';
 import { asksWhatIf } from './board/what-if';
 import { drawWhatIf, layOut, runCommand } from './board/without-ai';
 import { WHAT_IF_NOTE } from './policy/notes';
-import { companiesInQuestion } from './evidence/facts-only';
+import { companiesInQuestion, namesInQuestion } from './evidence/names';
+import { mayNameAnother, strangers } from './evidence/unlisted';
 import { activeLens } from './lens-context';
 import { asJson, declineMessage, toMessage } from './messages';
 import { markApproved, newPlanMessage, openPlan, planRunKey, type ApprovedPlan } from './plan';
@@ -85,15 +86,16 @@ async function context(named: InstrumentRef[], earlier: CopilotInput['history'],
   const own = OWN_DOCUMENT.test(question) ? (await Promise.all((named.length ? named : recent).map((c) => deps.filings.listFilings(c.id, userId)))).flat().filter((f) => f.isUpload && f.status === 'INDEXED').map((f) => f.title) : [];
   return { ...(recent.length ? { recent } : {}), ...(own.length ? { ownDocuments: own.slice(0, 4) } : {}) };
 }
-interface Asked { companies: InstrumentRef[]; /** The one a group is compared with. */ focus: InstrumentRef | null; /** Said with the answer: who is in it, who did not fit, and whose figures we lack. */ notes: string[] }
+interface Asked { companies: InstrumentRef[]; /** The one a group is compared with. */ focus: InstrumentRef | null; /** Said with the answer: who is in it, who did not fit, and whose figures we lack. */ notes: string[]; /** Named, and no company of our list. */ unlisted: string[]; /** The words name a company of ours. */ inWords: boolean }
 /** Picked, and named in the words: "@Infosys compared with Wipro" is about both. A group such as "private sector banks" brings in every member we hold figures of. */
 async function companiesAsked(picked: InstrumentRef[], question: string, userId: string, board: Promise<BoardDesk>, deps: Pick<AiDeps, 'market'>, /** A chosen document wins: "all private sector banks" is then part of what is asked about it, not an order for a comparison. */ aboutDocument = false): Promise<Asked> {
-  const named = await companiesInQuestion(question, deps.market), most = BOARD_LIMITS.companies;
+  // Of a document it does not matter whether its company is in our list.
+  const words = await namesInQuestion(question, deps.market), named = words.companies, unlisted = aboutDocument ? [] : words.unlisted, most = BOARD_LIMITS.companies;
   const all = [...picked, ...named.filter((n) => !picked.some((p) => p.id === n.id))];
   const group = aboutDocument ? null : groupIn(question, all.length ? all : (await board).onBoard);
   if (!group) {
     const left = all.slice(most).map((c) => shortName(c));
-    return { companies: all.slice(0, most), focus: null, notes: left.length ? [`You named ${all.length} companies. A board holds up to ${most}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.`] : [] };
+    return { companies: all.slice(0, most), focus: null, unlisted, inWords: named.length > 0, notes: left.length ? [`You named ${all.length} companies. A board holds up to ${most}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.`] : [] };
   }
   const refs = await boardCompanies(group.members, userId), members = group.members.flatMap((id) => refs.get(id) ?? []).filter((c) => !all.some((a) => a.id === c.id));
   const companies = [...all, ...members.filter((c) => c.coverage)], out = companies.slice(most), without = members.filter((c) => !c.coverage);
@@ -104,7 +106,7 @@ async function companiesAsked(picked: InstrumentRef[], question: string, userId:
   ];
   // A follow-up such as "and its peers?" is still about the company in front.
   const { onBoard, board: shown } = await board, front = focusOf(shown) ?? (onBoard.length === 1 ? onBoard[0].id : null);
-  return { companies: companies.slice(0, most), focus: all.find((c) => group.members.includes(c.id)) ?? companies.find((c) => c.id === front) ?? null, notes };
+  return { companies: companies.slice(0, most), focus: all.find((c) => group.members.includes(c.id)) ?? companies.find((c) => c.id === front) ?? null, notes, unlisted, inWords: true };
 }
 /** The company in front on the charts of a board that compares many. */
 const focusOf = (board: Board | null): string | null => board?.blocks.flatMap((b) => (b.type === 'chart' && b.focus ? [b.focus] : []))[0] ?? null;
@@ -118,8 +120,22 @@ function manyAsked({ companies, focus }: Asked, question: string, board: BoardDe
   return { companies: onBoard, focus: onBoard.find((c) => c.id === front) ?? null, onBoard: [...new Set(board.board?.blocks.flatMap((b) => (b.type === 'chart' && b.kind === 'rank' ? b.metricKeys : [])) ?? [])] };
 }
 /** What the question named, added to an answer: who did not fit, and whose accounts we lack. */
-const withAsked = (o: CopilotOutcome, { notes }: Asked): CopilotOutcome => (notes.length ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] } } : o);
-const lacking = ({ companies }: Asked) => { const none = companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return none.length ? { uncovered: none } : {}; };
+const withAsked = (o: CopilotOutcome, { notes, unlisted }: Asked): CopilotOutcome => {
+  const all = [...(unlisted.length && o.validation.reason !== 'not_listed' ? [`We do not have ${list(unlisted)} in our list of companies, so ${unlisted.length === 1 ? 'it is' : 'they are'} left out here.`] : []), ...notes];
+  return all.length ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...all] } } : o;
+};
+/** A suggestion about a company we do not have leads nowhere. */
+async function withoutUnlisted(o: CopilotOutcome, market: AiDeps['market']): Promise<CopilotOutcome> {
+  const followUps = (await Promise.all(o.answer.followUps.map(async (f) => (mayNameAnother(f) && (await namesInQuestion(f, market)).unlisted.length ? [] : [f])))).flat();
+  return followUps.length === o.answer.followUps.length ? o : { ...o, answer: { ...o.answer, followUps } };
+}
+const lacking = ({ companies, unlisted }: Pick<Asked, 'companies' | 'unlisted'>, meant: readonly InstrumentRef[] = []) => { const absent = unlisted.length ? { unlisted } : {}, none = [...companies, ...meant].filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return { ...absent, ...(none.length ? { uncovered: none } : {}) }; };
+
+/** Documents of this person whose title or company carries one of the names. */
+async function titlesNaming(userId: string, names: readonly string[]): Promise<string[]> {
+  const rows = await db.filing.findMany({ where: { ownerUserId: userId, status: 'INDEXED', OR: names.flatMap((n) => [{ title: { contains: n, mode: 'insensitive' as const } }, { companyName: { contains: n, mode: 'insensitive' as const } }]) }, select: { title: true }, orderBy: { createdAt: 'desc' }, take: 3 });
+  return rows.map((r) => r.title);
+}
 
 /** The person's documents an answer was written with, also those it does not cite. */
 const documentsBehind = ({ evidence, citations }: CopilotOutcome, asked: readonly { id: string }[]) => [...new Set([...asked.map((d) => d.id), ...evidence.passages.flatMap((p) => (p.own ? [p.filingId] : [])), ...citations.flatMap((c) => (c.type === 'passage' && c.provenance.licence === 'USER' ? [c.filingId] : [])), ...evidence.facts.flatMap((f) => reportsBehind(f.source))])];
@@ -294,11 +310,12 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       const copilot: CopilotInput = {
         ...(many ? { many } : {}),
         allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments: documents.length ? scope.companies : instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME' && !(documents.length > 0 && asksWhatWasSaid(request.question)),
-        history: earlier, named: scope.companies, ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, ...(documents.length ? { documents } : { board }), ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
+        history: earlier, named: scope.companies, ...(scope.unlisted.length ? { unlisted: scope.unlisted } : {}), ...(!scope.companies.length && !documents.length && (earlier.length || board.onBoard.length) ? { strangers: strangers(request.question) } : {}), ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, ...(documents.length ? { documents } : { board }), ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
       // Nothing to answer from: said at once, before a model or the allowance is used.
-      const plain = blocked || approved || documents.length ? null : await answerWithoutAsking(copilot, deps, scope.companies);
+      const absent = approved || documents.length ? [] : await namesNobodyHas(copilot, { ...scope, around: instruments.length > 0 || board.onBoard.length > 0 || Boolean(copilot.recent?.length) }, deps.market);
+      const plain = absent.length ? await notInOurList(copilot, deps, absent, await titlesNaming(userId, absent)) : blocked || approved || documents.length ? null : await answerWithoutAsking(copilot, deps, scope.companies);
       if (!plain && !blocked && request.depth === 'deep' && !approved) {
         await assertDeepLeft(userId);
         const { companies: named } = scope;
@@ -327,7 +344,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         send({ type: 'progress', stage: 'reading', label: documents.length ? 'Looking through what you asked about' : 'Collecting reported figures and filing passages' });
         const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
-        outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
+        outcome = await factsOnly({ ...copilot, instruments: named.length || copilot.strangers?.length ? named : board.onBoard }, deps, blocked);
         if (!documents.length) outcome = await drawWithoutAi(named, outcome, board, request.question, many);
       } else {
         await billingService.debitForRun({ userId, runId, depth: request.depth });
@@ -339,6 +356,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
           outcome = outcome.outcome === 'FACTS_ONLY' ? await drawWithoutAi(scope.companies, outcome, board, request.question, many) : await drawUndrawn(request.question, scope.companies, outcome, board, deps);
         }
       }
+      if (outcome.answer.followUps.length) outcome = await withoutUnlisted(outcome, deps.market);
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };
       if (outcome.cancelled || controller.signal.aborted) {
@@ -350,7 +368,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       const charged = !blocked && outcome.chargeable;
-      const message = { ...toMessage(withAsked(outcome, scope), charged, board.change), ...(documents.length ? {} : lacking(scope)) };
+      const message = { ...toMessage(withAsked(outcome, scope), charged, board.change), ...(documents.length ? {} : lacking(absent.length ? { ...scope, unlisted: [...absent] } : scope, outcome.meant)) };
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),

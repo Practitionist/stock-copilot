@@ -23,6 +23,10 @@ export interface CopilotInput {
   history: { role: 'user' | 'assistant'; content: string }[];
   /** Companies the question names, also those we have no accounts of. */
   named?: InstrumentRef[];
+  /** Names in the question that are no company of our list, such as "HDFC Life". */
+  unlisted?: string[];
+  /** Words of the question that may be such a name. */
+  strangers?: string[];
   /** Set when it compares many companies at once. Their figures are fetched and drawn before a model is asked. */
   many?: Many;
   /** Companies of the conversation in the order they came up, when the question names none. */
@@ -57,6 +61,8 @@ export class CopilotSession {
     this.ledger.setUserCompanies(input.instruments);
     this.ledger.aboutDocuments = Boolean(input.documents?.length);
     for (const c of [...(input.board?.onBoard ?? []), ...(input.recent ?? []), ...(input.named ?? [])]) this.ledger.addCompany(c);
+    // Known to the checker as companies of their own, so that no figure of a sister company can be given to them.
+    for (const name of input.unlisted ?? []) this.ledger.nameCompany(`not-listed:${name}`, name);
   }
 
   get toolContext(): ToolContext {
@@ -102,6 +108,8 @@ export class CopilotSession {
     const about = instruments.length ? `Companies the user selected:\n${instruments.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n\n` : '';
     const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n${this.input.instruments.length || this.input.named?.length ? 'The question names a company itself: answer about that one, and bring in one of these only when it points back ("it", "uska", "both", "dono").' : 'The question is about the last one only, unless it says "both" or "dono" or points to an earlier one.'} Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';
     const own = this.input.ownDocuments?.length ? `The reader's own documents: ${this.input.ownDocuments.map((t) => `"${safeLabel(t, 80)}"`).join(', ')}. The question is about what one of them says, so call searchFilings, and cite its passage in the answer.\n\n` : '';
-    return `${about}${recent}${own}Question:\n${question}`;
+    const absent = this.input.unlisted?.length ? `Not in our list, so we have no figures of them: ${this.input.unlisted.map((n) => `"${safeLabel(n, 60)}"`).join(', ')}. Each is a company of its own. Never answer about it with the figures of a company that has a similar name. Our code tells the reader that it is missing.\n\n` : '';
+    const strange = this.input.strangers?.length ? `These words match no company in our list: ${this.input.strangers.map((n) => `"${safeLabel(n, 40)}"`).join(', ')}. If one is the name of a company, that company is what the question is about, not one of this conversation: look it up with resolveCompany, and if it is not found, say only that we do not have it.\n\n` : '';
+    return `${about}${recent}${own}${absent}${strange}Question:\n${question}`;
   }
 }

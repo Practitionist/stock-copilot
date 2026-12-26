@@ -42,6 +42,8 @@ export const messageContentSchema = z.discriminatedUnion('type', [
     board: boardChangeSchema.optional(),
     /** Companies the question is about that we hold no accounts of. Their annual report can be added. */
     uncovered: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+    /** Names in the question that are no company of our list. Any company's report can be added as a document. */
+    unlisted: z.array(z.string()).optional(),
   }),
   /** What a full report will look at. Nothing is read and nothing is charged until it is approved. */
   planMessageSchema,
