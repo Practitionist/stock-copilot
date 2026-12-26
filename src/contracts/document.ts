@@ -8,7 +8,7 @@ export const MAX_ASKED_DOCUMENTS = 5;
 
 /** What is shown when it is opened: its own words, chosen by rules, and questions it can answer. */
 export const openingSchema = z.object({
-  /** Made by these rules. An older one is made again. */ v: z.literal(2),
+  /** Made by these rules. An older one is made again. */ v: z.literal(3),
   points: z.array(z.object({ about: z.string(), quote: z.string(), page: z.number().nullable(), /** Who says it, in a transcript. */ who: z.string().nullable() })),
   questions: z.array(z.string()),
 });

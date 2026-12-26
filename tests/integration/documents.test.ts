@@ -8,6 +8,7 @@ import { call, closeDb, signUp, type Person } from './auth.support.ts';
 import { clearMarket, makeInstrument } from '../fixtures/market/factories.ts';
 import { linesPdf } from '../fixtures/documents/pdf.ts';
 import { CALL, EARLIER_CALL, RESULTS, TRAPPED, YEAR_CALL } from '../fixtures/documents/made-up.ts';
+import { ANNUAL, ANNUAL_BEFORE } from '../fixtures/documents/annual.ts';
 import { testReports } from '../fixtures/reports/layouts.ts';
 import * as documentRoute from '@/app/api/documents/[id]/route';
 import * as fileRoute from '@/app/api/documents/[id]/file/route';
@@ -15,7 +16,7 @@ import * as figuresRoute from '@/app/api/documents/[id]/figures/route';
 import * as linkRoute from '@/app/api/documents/link/route';
 import type { DocumentView, MessageContent } from '@/contracts';
 import { db } from '@/server/db';
-import { deleteAllUploads, filingService, saidAndReported } from '@/server/filings';
+import { deleteAllUploads, filingService, getWarnings, saidAndReported } from '@/server/filings';
 import { keepFile } from '@/server/filings/documents';
 import { documentStorage } from '@/server/filings/storage';
 import { setLinkNetworkForTests, type LinkNetwork } from '@/server/filings/link/open';
@@ -37,7 +38,7 @@ beforeEach(async () => {
   asked = [];
   // One made-up site and few people for many tests: the hourly limits of links are not what they are about.
   await db.rateLimit.deleteMany({ where: { key: { contains: 'link' } } });
-  files = { '/q2.pdf': linesPdf(CALL), '/q1.pdf': linesPdf(EARLIER_CALL), '/q4.pdf': linesPdf(YEAR_CALL), '/results.pdf': linesPdf(RESULTS), '/trapped.pdf': linesPdf(TRAPPED), '/page.pdf': new TextEncoder().encode('<html>Sign in</html>'), '/annual.pdf': testReports()[0].pdf };
+  files = { '/q2.pdf': linesPdf(CALL), '/q1.pdf': linesPdf(EARLIER_CALL), '/q4.pdf': linesPdf(YEAR_CALL), '/results.pdf': linesPdf(RESULTS), '/trapped.pdf': linesPdf(TRAPPED), '/page.pdf': new TextEncoder().encode('<html>Sign in</html>'), '/annual.pdf': testReports()[0].pdf, '/y26.pdf': linesPdf(ANNUAL), '/y25.pdf': linesPdf(ANNUAL_BEFORE) };
   setLinkNetworkForTests(network());
 });
 afterEach(async () => { setLinkNetworkForTests(null); for (const p of [asha, ravi]) await deleteAllUploads(p.id); });
@@ -236,6 +237,56 @@ describe('asking about it', () => {
     const d = await read(asha, 'q2.pdf');
     await assert.rejects(ask(ravi, 'What did they say about margins?', [d.id], null), { code: 'NOT_FOUND' });
     assert.equal(await db.conversation.count({ where: { userId: ravi.id } }), 0);
+  });
+  it('says what to look at twice in a report, sets it beside the year before, and forgets it with the report', async () => {
+    const before = await read(asha, 'y25.pdf'), now = await read(asha, 'y26.pdf'), of = async (id: string, what: string, who = asha) => (await getWarnings(who.id, id)).items.find((i) => i.id === what)!;
+    assert.deepEqual([(await db.filing.findUniqueOrThrow({ where: { id: now.id } })).warnings !== null, now.opening.questions[0]], [true, 'Any warnings in this report?']);
+    const fraud = await of(now.id, 'fraud');
+    assert.deepEqual([fraud.state, fraud.quotes[0].quote.includes('2 instances of fraud'), fraud.before?.state], ['FOUND', true, 'NONE']);
+    assert.deepEqual([(await of(now.id, 'opinion')).also?.place, (await of(now.id, 'contingent')).before?.state, (await of(now.id, 'pledge')).state], ['COMPANY', 'FOUND', 'NOT_FOUND']);
+    assert.deepEqual((await getWarnings(asha.id, now.id)).figures, { state: 'NOT_READ', basis: null, flags: [] });
+    await assert.rejects(getWarnings(ravi.id, now.id), /could not find/);
+    // One that was added before this existed gets it when it is asked for.
+    await db.filing.update({ where: { id: before.id }, data: { warnings: { v: 0 } } });
+    assert.equal((await of(before.id, 'resigned')).state, 'NONE');
+
+    const { answer, seen } = await ask(asha, 'Any warnings in this report?', [now.id], [{ text: 'must not be called' }]);
+    assert.deepEqual([answer.charged, seen.length, answer.outcome], [false, 0, 'FACTS_ONLY']);
+    assert.ok(answer.citations.length > 5 && answer.citations.every((c) => c.type === 'passage' && c.page !== null));
+    assert.ok(answer.citations.some((c) => c.type === 'passage' && c.section === 'The company (amounts in ₹ million, as the page says)' && c.quote.includes('₹ 4,200')));
+    assert.match(answer.answer.gaps.join(' '), /We are not sure of anything about these: .*pledged.*They may still be in the report/);
+
+    // Two reports: each is answered for, and what the check cannot read is named.
+    const memo = await read(asha, 'q2.pdf'), both = (await ask(asha, 'Any warnings in both reports?', [before.id, now.id, memo.id], [{ text: 'must not be called' }])).answer;
+    assert.deepEqual([...new Set(both.citations.map((c) => c.type === 'passage' && c.filingId))].sort(), [before.id, now.id].sort());
+    assert.equal(new Set(both.answer.sections.map((s) => s.title)).size, both.answer.sections.length);
+    assert.match(both.answer.gaps.at(-1)!, /annual reports only, so it left out/);
+    await filingService.deleteUpload(asha.id, memo.id);
+    // Every quote of a subject is there, because another subject may point to it.
+    const { items } = await getWarnings(asha.id, now.id);
+    for (const q of items.filter((i) => i.state === 'FOUND').flatMap((i) => i.quotes)) assert.ok(answer.citations.some((c) => c.type === 'passage' && c.quote === q.quote && c.page === q.page), q.quote);
+
+    await filingService.deleteUpload(asha.id, before.id);
+    assert.equal((await getWarnings(asha.id, now.id)).previous, null);
+    await filingService.deleteUpload(asha.id, now.id);
+    const left = JSON.stringify([await db.message.findMany({ where: { conversation: { userId: asha.id }, role: 'assistant' } }), await db.aiRun.findMany({ where: { userId: asha.id } })]);
+    for (const w of [/instances of fraud/, /Fraud that was reported/, /resigned as Chief/, /things to look at twice/]) assert.doesNotMatch(left, w);
+    await assert.rejects(getWarnings(asha.id, now.id), /could not find/);
+  });
+  it('does not write what it read in a deleted document into a new one with the same id', async () => {
+    const { id } = await read(asha, 'y26.pdf'), old = await db.filing.update({ where: { id }, data: { warnings: { v: 0 } } });
+    let asked: Promise<unknown> = Promise.resolve();
+    // It has found the document and waits for its text. Meanwhile the document goes, and another takes its id.
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE document_chunks IN ACCESS EXCLUSIVE MODE`;
+      asked = getWarnings(asha.id, id);
+      await new Promise((done) => setTimeout(done, 400));
+      await tx.filing.delete({ where: { id } });
+      await tx.filing.create({ data: { ...old, said: undefined, opening: undefined, warnings: undefined, createdAt: new Date(old.createdAt.getTime() + 60_000) } });
+    });
+    await asked;
+    assert.equal((await db.filing.findUniqueOrThrow({ where: { id } })).warnings, null);
+    await filingService.deleteUpload(asha.id, id);
   });
   describe('deleting it', () => {
     const P = (id: string, text: string) => ({ text, citationIds: [id] });

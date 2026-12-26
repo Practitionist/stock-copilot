@@ -124,7 +124,15 @@ test('renaming and sharing a board leave the keyboard on the button that started
   }
   await open();
   const on = page.getByRole('button', { name: /^(Switch the link on|Share without)/ });
+  // The new address takes the keyboard as it appears. A frame later the person may have moved on, and would be pulled back.
+  await page.evaluate(() => { const real = window.requestAnimationFrame, held: FrameRequestCallback[] = []; window.requestAnimationFrame = (f) => held.push(f); Object.assign(window, { letFramesGo: () => { window.requestAnimationFrame = real; held.forEach((f) => real(f)); } }); });
   await press(page, on);
+  await expect(page.getByRole('textbox', { name: 'Link', exact: true })).toBeFocused();
+  const copy = page.getByRole('dialog').getByRole('button', { name: /^Copy/ });
+  await copy.focus();
+  await page.evaluate(() => (window as unknown as { letFramesGo: () => void }).letFramesGo());
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(copy).toBeFocused();
   await press(page, page.getByRole('button', { name: 'Switch off' }));
   await expect(on).toBeFocused();
   await page.keyboard.press('Escape');

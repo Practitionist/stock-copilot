@@ -11,4 +11,5 @@ export { deleteAllUploads, purgeAbandonedUploads, readUpload, readUploadPart } f
 export { completeClientUpload, issueUploadUrl, uploadRequestSchema } from './client-upload';
 export { addFromLink, changeDocument, documentsToAsk, getDocument } from './documents';
 export { saidAndReported } from './said';
+export { getWarnings } from './warnings';
 export { uploadMode } from './upload-mode';

@@ -62,7 +62,7 @@ async function openingFor(row: Row): Promise<Opening> {
   if (kept.success) return kept.data;
   const parts = await db.documentChunk.findMany({ where: { filingId: row.id }, orderBy: { ordinal: 'asc' }, select: { page: true, section: true, text: true } });
   const opening = openingOf(typeOf(row.type), parts);
-  await db.filing.updateMany({ where: { id: row.id }, data: { opening } });
+  await db.filing.updateMany({ where: { id: row.id, createdAt: row.createdAt }, data: { opening } });
   return opening;
 }
 

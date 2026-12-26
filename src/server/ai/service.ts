@@ -14,6 +14,7 @@ import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
 import { asksWhatWasSaid } from './agents/documents';
 import { asksWhatFollowed, whatFollowed } from './agents/said';
+import { asksForWarnings, warningsOf } from './agents/warnings';
 import { groupIn } from './evidence/groups';
 import { topicMetrics } from './evidence/topics';
 import { MANY } from './board/compose';
@@ -354,7 +355,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       let outcome: CopilotOutcome;
-      const said = documents.length && gate.action === 'ALLOW' && asksWhatFollowed(request.question) ? await whatFollowed(userId, request.question, documents) : null;
+      const said = documents.length && gate.action === 'ALLOW' && asksWhatFollowed(request.question) ? await whatFollowed(userId, request.question, documents) : documents.length && asksForWarnings(request.question) ? await warningsOf(userId, documents) : null;
       if (said) outcome = said;
       else if (plain) outcome = plain;
       else if (blocked) {

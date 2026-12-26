@@ -71,6 +71,24 @@ function companyIn(pages: readonly PageLines[], site: string | null, most = 5): 
   return best ? best.name.slice(0, 120) : most < 60 && pages.length > most ? companyIn(pages, site, 60) : null;
 }
 
+/** "Balance Sheet as at March 31, 2026": the date most of the accounts are drawn up to. */
+function accountsTo(text: string): string | null {
+  const count = new Map<string, number>();
+  for (const m of text.matchAll(/\bas\s+(?:at|on)\s+/gi)) { const d = datesIn(text.slice(m.index + m[0].length, m.index + m[0].length + 24))[0]; if (d && d.at < 3) count.set(d.date, (count.get(d.date) ?? 0) + 1); }
+  const most = Math.max(0, ...count.values());
+  // The year before stands beside this one in every table.
+  return most < 5 ? null : [...count].filter(([, n]) => n >= most * 0.4).map(([d]) => d).sort().at(-1) ?? null;
+}
+/** The auditor writes "To the Members of Example Pumps Limited". That is the company, whoever else a long report names. */
+function addressedTo(pages: readonly PageLines[]): string | null {
+  const found = new Map<string, { name: string; n: number }>();
+  for (const { lines } of pages) for (const m of lines.join(' ').matchAll(/\bto\s+the\s+members\s+of\s+(?!the\b)((?:(?:\p{Lu}[\p{L}\d&.'’-]*|&|of|and)\s+){1,7})(limited|ltd)\b/giu)) {
+    const name = `${readable(m[1].trim())} Limited`, key = name.toLowerCase(), was = found.get(key);
+    if (/^\p{Lu}/u.test(name)) found.set(key, { name: was && m[1] === m[1].toUpperCase() ? was.name : name, n: (was?.n ?? 0) + 1 });
+  }
+  return [...found.values()].sort((a, b) => b.n - a.n)[0]?.name.slice(0, 120) ?? null;
+}
+
 const INDIAN = /₹|\bINR\b|\bRs\.?\s?\d|\bcrores?\b|\blakhs?\b|\bLimited\b|\bLtd\b|\bIndia\b/i;
 const year = (s: string) => (s.length === 2 ? 2000 + Number(s) : Number(s));
 const quarterEnd = (q: number, y: number) => [`${y - 1}-06-30`, `${y - 1}-09-30`, `${y - 1}-12-31`, `${y}-03-31`][q - 1];
@@ -100,7 +118,7 @@ function typeOf(pages: readonly PageLines[], opening: string): DocumentType {
   const wide = pages.filter((p) => p.wide).length > pages.length / 2;
   if (speeches(pages)) return 'TRANSCRIPT';
   const has = (p: RegExp) => pages.some((x) => x.lines.some((l) => p.test(l)));
-  if (pages.length > 60 && (/annual\s+(?:integrated\s+)?report/i.test(opening) || has(/independent\s+auditor['’]?s['’]?\s+report/i))) return 'ANNUAL_REPORT';
+  if (pages.length > 40 && (/annual\s+(?:integrated\s+)?report/i.test(opening) || has(/independent\s+auditor['’]?s['’]?\s+report/i))) return 'ANNUAL_REPORT';
   if (wide || /\b(?:investor|earnings|results|corporate)\s+presentation\b/i.test(pages[0]?.lines.join(' ') ?? '')) return 'PRESENTATION';
   return /\b(?:quarter|months|year|half[- ]year)\s+ended\b/i.test(opening) && /\bresults?\b|\bprofit\b/i.test(opening) ? 'QUARTERLY_REPORT' : 'OTHER';
 }
@@ -113,11 +131,11 @@ export function recognise(given: readonly PageLines[], today: string, origin: Or
   const opening = pages.slice(0, 5).flatMap((p) => p.lines).join('\n').slice(0, 20_000);
   const type = typeOf(pages, opening), whole = pages.flatMap((p) => p.lines).join('\n');
   const named = type === 'ANNUAL_REPORT' || !INDIAN.test(whole) ? undefined : quartersIn((origin.file ?? '').replace(/[_-]+/g, ' ').replace(/(?<=\p{L})(?=q[1-4])/giu, ' ')).find((q) => q.end <= today)?.end;
-  const periodEnd = (type === 'PRESENTATION' && INDIAN.test(whole) ? repeatedQuarter(whole, today) : null) ?? periodIn(opening, type) ?? named ?? null;
+  const periodEnd = (type === 'PRESENTATION' && INDIAN.test(whole) ? repeatedQuarter(whole, today) : null) ?? periodIn(opening, type) ?? named ?? (type === 'ANNUAL_REPORT' ? accountsTo(whole) : null);
   // Published after the period it is about, and not in the future.
   const fits = ({ date }: { date: string }) => date !== periodEnd && Date.parse(date) <= Date.parse(today) + 2 * DAY && (!periodEnd || (date > periodEnd && Date.parse(date) - Date.parse(periodEnd) < 400 * DAY));
   const first = pages.slice(0, 2).flatMap((p) => p.lines).join('\n').slice(0, 6000);
-  return { type, company: companyIn(pages, siteWord(origin.site)), periodEnd, date: type === 'ANNUAL_REPORT' ? null : datesIn(first).find(fits)?.date ?? null };
+  return { type, company: (type === 'ANNUAL_REPORT' ? addressedTo(pages) : null) ?? companyIn(pages, siteWord(origin.site)), periodEnd, date: type === 'ANNUAL_REPORT' ? null : datesIn(first).find(fits)?.date ?? null };
 }
 
 const long = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });

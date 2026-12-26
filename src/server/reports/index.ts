@@ -1,6 +1,6 @@
 import 'server-only';
 import { WITHOUT_ACCOUNTS } from './held';
-import { reportEditsSchema, type ReadReport, type ReportEdits, type ReportFiguresView } from '@/contracts';
+import { reportEditsSchema, type RedFlag, type ReadReport, type ReportEdits, type ReportFiguresView } from '@/contracts';
 import { displayName } from '@/lib/company-name';
 import type { Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
@@ -41,6 +41,17 @@ async function viewFrom(userId: string, f: Loaded): Promise<ReportFiguresView> {
   };
 }
 export const getReportFigures = async (userId: string, filingId: string): Promise<ReportFiguresView> => viewFrom(userId, await load(userId, filingId));
+
+/** Our accounting checks on the figures printed in this one report, as read and corrected so far. Null until they have been read. */
+export async function flagsInReport(userId: string, filingId: string): Promise<{ basis: 'CONSOLIDATED' | 'STANDALONE'; flags: RedFlag[] } | null> {
+  const report = await db.reportRead.findFirst({ where: { filingId, filing: { ownerUserId: userId } }, select: { read: true, edits: true } });
+  if (!report?.read) return null;
+  // The group's accounts when there are any, as everywhere else.
+  const read = report.read as unknown as ReadReport, edits = editsOf(report.edits), accounts = accountsOf(read, edits)[0], entityType = entityOfReport(read, edits);
+  if (!accounts) return null;
+  const annual = [...accounts.items].map(([periodEnd, items]) => ({ id: periodEnd, basis: accounts.basis, periodType: 'ANNUAL' as const, periodEnd, currency: accounts.currency, items }));
+  return { basis: accounts.basis, flags: financeEngine.detectRedFlags(financeEngine.computeMetrics({ entityType, annual, quarterly: [], price: null, shareholding: [] }), entityType) };
+}
 
 /** Keeps the person's corrections. What is in use on boards does not change until they confirm again. */
 export async function saveReportEdits(userId: string, filingId: string, revision: number, edits: ReportEdits): Promise<ReportFiguresView> {
