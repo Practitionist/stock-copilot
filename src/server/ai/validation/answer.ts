@@ -9,6 +9,7 @@ import { findTerms } from './terms.ts';
 import type { Fact } from './factsheet.ts';
 import { CODE_GAPS, gapSubject, isCodeGap, renderGap, safeTitle } from './uncited.ts';
 import type { Speaker } from '../../filings/read/speakers.ts';
+import { findCauseProblems } from './cause.ts';
 import { findSpeakerProblems } from './speaker.ts';
 import {
   appearsInCitedLabel, extractNumbers, findAdvisoryLanguage, GROUNDING_VALIDATOR_VERSION, matchesFact, normaliseText,
@@ -196,6 +197,7 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
     const said = passages.some((p) => p.speaker) ? text.replace(/\bCFO\b/g, 'chief financial officer') : text;
     for (const p of findClaimProblems(said.replace(/[“”„″]/g, '"'), { facts, passages: passages.map((p) => normaliseText(`${p.text}\n${p.about ?? ''}`)), names, allFacts: known, companiesIn })) add(p.kind, p.detail);
   }
+  if (requireCitation && evidence.aboutDocuments && passages.length && !facts.length) for (const detail of findCauseProblems(text, passages.map((p) => normaliseText(p.text)), [...(evidence.names ?? []), ...spokenNames(passages)])) add('unsupported_claim', detail);
   const spoken = passages.flatMap((p) => (p.speaker ? [{ text: normaliseText(p.text), speaker: p.speaker }] : []));
   if (requireCitation && spoken.length) for (const detail of findSpeakerProblems(text, spoken, [...evidence.passages.values()].flatMap((p) => p.speaker ?? []))) add('wrong_speaker', detail);
   for (const [words] of text.matchAll(NUMBER_WORDS)) {
@@ -208,6 +210,7 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   return issues;
 }
 
+const spokenNames = (passages: readonly EvidencePassage[]) => passages.flatMap((p) => p.speaker?.name ?? []);
 export const HEADLINE = 'headline';
 export const blockKey = (section: number, block: number) => `section ${section + 1}, block ${block + 1}`;
 

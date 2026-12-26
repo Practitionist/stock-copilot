@@ -1,5 +1,5 @@
 /**
- * npm run eval                       129 cases with recorded replies, offline. Tests our code, not a model.
+ * npm run eval                       131 cases with recorded replies, offline. Tests our code, not a model.
  * npm run eval -- --set=india        40 questions on real Indian companies, with a scripted stand-in for the model.
  * npm run eval -- --set=hard         41 questions built to catch a model out, the same way.
  * npm run eval -- --set=reports      two full reports, the same way.

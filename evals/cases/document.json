@@ -752,7 +752,93 @@
         "contains": [
           "640"
         ],
-        "live": {}
+        "live": {},
+        "notContains": [
+          "Evidence to worry about",
+          "Evidence that supports"
+        ]
+      }
+    },
+    {
+      "id": "doc-15-guidance-not-given",
+      "question": "What guidance on revenue did they give?",
+      "instruments": [],
+      "documents": [
+        "call"
+      ],
+      "recorded": {
+        "tools": [],
+        "draft": {
+          "headline": "",
+          "headlineCitationIds": [],
+          "sections": [],
+          "gaps": [
+            "Revenue is not in the document."
+          ],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "outcome": "FACTS_ONLY",
+        "gaps": [
+          "We did not find this in the document: guidance on revenue"
+        ],
+        "live": {
+          "never": [
+            "revenue is not in"
+          ]
+        }
+      }
+    },
+    {
+      "id": "doc-16-cause-changed",
+      "question": "Why did the margin fall?",
+      "instruments": [],
+      "documents": [
+        "call"
+      ],
+      "recorded": {
+        "tools": [],
+        "draft": {
+          "headline": "The operating margin was 14.2% for the quarter.",
+          "headlineCitationIds": [
+            "p3"
+          ],
+          "sections": [
+            {
+              "title": "What the filings say",
+              "blocks": [
+                {
+                  "text": "The fall came from the range of copper prices.",
+                  "citationIds": [
+                    "p3"
+                  ]
+                },
+                {
+                  "text": "Ravi Menon said the fall came from higher copper prices.",
+                  "citationIds": [
+                    "p3"
+                  ]
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "followUps": []
+        }
+      },
+      "expect": {
+        "contains": [
+          "higher copper prices"
+        ],
+        "notContains": [
+          "range of copper"
+        ],
+        "live": {
+          "contains": [
+            "copper"
+          ]
+        }
       }
     }
   ]

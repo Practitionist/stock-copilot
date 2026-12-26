@@ -21,7 +21,7 @@ export function OpeningPoints({ document: d }: { document: DocumentView }) {
         {d.opening.points.map((p) => (
           <div key={p.quote} className="py-3 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
             <dt className="font-semibold">{p.about}</dt>
-            <dd><q className="break-words">{p.quote.replace(/^[•■▪●]\s*/, '')}</q><span className="mt-0.5 block text-[13px] text-ink-faint">{p.who ? `${p.who}, ` : ''}<a href={pageHref(d, p.page)} target="_blank" rel="noreferrer" className={textLink}>page {p.page}<span className="sr-only"> in a new tab</span></a></span></dd>
+            <dd><q className="break-words">{p.quote.replace(/^(?:[•■▪●○◦‣✓➢–-]\s*|\*\s+)/, '')}</q><span className="mt-0.5 block text-[13px] text-ink-faint">{p.who ? `${p.who}, ` : ''}<a href={pageHref(d, p.page)} target="_blank" rel="noreferrer" className={textLink}>page {p.page}<span className="sr-only"> in a new tab</span></a></span></dd>
           </div>
         ))}
       </dl>

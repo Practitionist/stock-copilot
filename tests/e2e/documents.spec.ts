@@ -10,7 +10,7 @@ import { withServer } from './server.support';
 
 /* A made-up investor site, and our server reading from it. Answers come from rules here: no AI key is set. */
 const FILES: Record<string, Uint8Array | string> = {
-  'ir.example.com/q2-call.pdf': linesPdf(CALL), 'ir.example.com/q1-call.pdf': linesPdf(EARLIER_CALL), 'ir.example.com/q4-call.pdf': linesPdf(YEAR_CALL), 'ir.example.com/slides.pdf': linesPdf(SLIDES, true), 'ir.example.com/investors': '<!doctype html><title>Investors</title>',
+  'ir.example.com/q2-call.pdf': linesPdf(CALL), 'ir.example.com/q1-call.pdf': linesPdf(EARLIER_CALL), 'ir.example.com/q4-call.pdf': linesPdf(YEAR_CALL), 'ir.example.com/notes.pdf': linesPdf([['Notes on pumps', 'Revenue in FY2025 was 512 crore rupees.', ...Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a private note about how pumps are made and sold.`)]]), 'ir.example.com/slides.pdf': linesPdf(SLIDES, true), 'ir.example.com/investors': '<!doctype html><title>Investors</title>',
   'ir.example.com/scan.pdf': drawPdf([{ draws: [{ x: 40, y: 60, text: 'Page 1' }] }]), 'closed.example.com/robots.txt': 'User-agent: *\nDisallow: /', 'closed.example.com/a.pdf': linesPdf(CALL),
 };
 interface Site { server: Server; url: string; /** Milliseconds before an answer. */ wait: number }
@@ -155,6 +155,14 @@ test('two pasted links are enough: what was said is set against what followed', 
   await expect(chat.getByText('Source deleted').first()).toBeVisible();
   await expect(chat.getByText(/below the range|14\.4%/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('deleted.png') });
+});
+
+test('says so when it cannot tell whose document it is', async ({ page }) => {
+  await start(page, '/documents');
+  await link(page).fill('https://ir.example.com/notes.pdf');
+  await link(page).press('Enter');
+  await expect(page.getByText(/^Whose document is this\? We could not tell for sure\./)).toBeVisible();
+  await accessible(page);
 });
 
 test('an upload from the chat goes with the question at once', async ({ page }) => {

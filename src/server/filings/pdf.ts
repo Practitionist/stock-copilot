@@ -7,6 +7,7 @@ import type { Chunk } from './chunk';
 import { cleanText } from './html';
 import type { PageLines } from './read/lines';
 import { readDocument } from './read/read';
+import type { Origin } from './read/recognise';
 import type { Details } from './read/recognise';
 
 /**
@@ -27,7 +28,7 @@ export function assertPdf(bytes: Uint8Array): void {
   if (new TextDecoder('latin1').decode(bytes.subarray(0, 5)) !== '%PDF-') throw new AppError('INVALID_INPUT', 'This is not a PDF file. Please upload a PDF.');
 }
 
-export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promise<{ pages: number; chunks: Chunk[]; details: Details }> {
+export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS, origin?: Origin): Promise<{ pages: number; chunks: Chunk[]; details: Details }> {
   assertPdf(bytes);
   const until = Date.now() + budgetMs;
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
@@ -50,7 +51,7 @@ export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promis
       page.cleanup();
       pages.push({ page: n, lines: text.split('\n').map(cleanText).filter(Boolean), wide: width > height * 1.2 });
     }
-    const { chunks, details } = readDocument(pages, new Date().toISOString().slice(0, 10));
+    const { chunks, details } = readDocument(pages, new Date().toISOString().slice(0, 10), origin);
     if (chunks.reduce((n, c) => n + c.text.length, 0) < 200) throw new AppError('INVALID_INPUT', 'We found no readable text in this PDF. It may be a scan; we cannot read scanned pages yet.');
     return { pages: pdf.numPages, chunks, details };
   } catch (error) { throw error instanceof TooSlow ? slow() : error; } finally { void pdf.loadingTask.destroy().catch(() => undefined); }

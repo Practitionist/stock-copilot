@@ -145,6 +145,14 @@ describe('what older calls taught us', () => {
   it('"our pumps revenue business" is the pumps business', () => assert.equal(one([doc('q1', ['We expect revenues from our pumps revenue business to be in the range of ₹400 crore to ₹410 crore in Q2.']), doc('q2', ['Our pumps revenue was ₹405 crore.'])])[1]![0 as never], 'WITHIN'));
 });
 
+describe('names', () => {
+  it('an amount is not called one in constant currency, and is for the part its percentage was given for', () => {
+    const r = rows([doc('q1', ['We are guiding for a sequential pumps revenue growth of 0% to 2% in constant currency.', 'We expect our revenues to be in the range of $400 million to $410 million.', 'This translates to a sequential guidance of 0% to 2% in constant currency terms.']), doc('q2', ['Our pumps revenue was $405 million in the quarter.'])]);
+    assert.deepEqual(r.map((x) => x.subject).sort(), ['Pumps revenue', 'Pumps revenue growth on the quarter before, in constant currency']);
+    assert.equal(r.find((x) => x.subject === 'Pumps revenue')!.reason, 'EXCHANGE');
+  });
+});
+
 describe('what is still open', () => {
   it('stands in the list as well, and an undated range is shown beside later figures', () => {
     const [next] = rows([doc('q1', ['Good evening to all of you.']), doc('q2', ['For Q3 we expect the operating margin to be in the range of 14% to 15%.'])], '2026-11-01');

@@ -10,7 +10,7 @@ import { basisOf, before, comparedWith, dueIn, figure, partOf, plain, quarterIn,
 interface Part { page: number | null; section: string | null; text: string }
 type Place = SaidIn['remarks'][number];
 
-const LOOKS_AHEAD = /\b(?:guid(?:e|es|ing|ance)|expect(?:s|ed|ing)?|target(?:s|ing|ed)?|aim(?:s|ing)?|outlook|confident\s+of|mission|aspir\w+|endeavou?r|goal|(?:should|will)\s+be|plan(?:s|ning)?\s+to)\b/i;
+const LOOKS_AHEAD = /\b(?:guid(?:e|es|ing|ance)|expect(?:s|ed|ing)?|target(?:s|ing|ed)?|aim(?:s|ing)?|outlook|confident\s+of|mission|aspir\w+|endeavou?r|goal|(?:should|will)\s+(?:be|maintain|keep)|plan(?:s|ning)?\s+to)\b/i;
 /** A question, a denial, or a story about what was expected before. */
 const NOT_A_TARGET = /\?["”’)]*$|\b(?:not|never|without)\s+(?:\w+\s+)?(?:guid|giv|expect|target|commit)|n['’]t\s+(?:\w+\s+)?(?:guid|giv|expect|target|commit)|\bhad\s+(?:\w+\s+){0,3}(?:guid|expect|said|target|given)|\b(?:last|previous|prior)\s+(?:quarter|year|time)[^.]{0,60}\b(?:guid|said|expect|target)|\b(?:was|were)\s+(?:guid|expect|target)|\bexpected\s+to\s+exceed\b|\bif\s+(?:we|you|it)\b/i;
 /** Somebody else's forecast, or a figure of the whole trade. */

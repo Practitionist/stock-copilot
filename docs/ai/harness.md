@@ -70,6 +70,7 @@ Some text has no citation next to it, so the model does not get to write it free
 
 - **Section titles** come from a fixed list, with a company name if needed.
 - **Gaps** are rebuilt from one template, "Not in the sources we have: …". Anything that says more is replaced by a general line.
+- **Causes** in an answer about a person's own document must stand in one sentence of a cited passage, in the speaker's words (`validation/cause.ts`). A note about what the document lacks names exactly what is missing, such as guidance on margins. What a document says is not sorted into good and bad.
 - **Follow-up questions** are dropped if they contain an accusation, a figure or advice.
 
 ## Untrusted text

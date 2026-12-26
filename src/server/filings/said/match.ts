@@ -70,6 +70,18 @@ const quote = (doc: SaidDocument, p: SaidIn['remarks'][number]): SaidQuote => ({
 const capital = (s: string) => s.replace(/^it\b/, 'IT').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 const subjectOf = (a: About): string => capital(`${a.part ? `${a.part} ` : ''}${measureName(a.measure)}${a.on === 'LEVEL' ? '' : ' growth'}${a.on === 'QUARTER' ? ' on the quarter before' : a.on === 'YEAR' ? ' on the year before' : ''}${a.basis ? `, ${/^on /.test(a.basis) ? '' : 'in '}${a.basis === 'adjusted' || a.basis === 'organic' ? `${a.basis} terms` : a.basis}` : ''}`);
 
+/** An amount in constant currency is one at the rates of its day. Those words would only contradict what is said beside it. */
+const shown = (t: Pick<Target, 'about' | 'unit'>): About => (t.unit !== '%' && /constant/.test(t.about.basis) ? { ...t.about, basis: '' } : t.about);
+/** "We expect revenues of $2.57 to $2.63 billion. This translates to -1.5% to +0.5%", after the chief executive gave that percentage for IT services: then the amount is for IT services too. */
+function withParts(list: readonly { t: Target; due: string | null }[]): { t: Target; due: string | null }[] {
+  return list.map((x) => {
+    if (x.t.about.part !== '' || x.t.about.on !== 'LEVEL' || !x.due) return x;
+    const near = list.find((o) => o.due === x.due && o.t.about.measure === x.t.about.measure && o.t.about.on !== 'LEVEL' && o.t.about.part === '' && o.t.page === x.t.page && o.t.who === x.t.who);
+    const parts = new Set(near ? list.flatMap((o) => (o.due === x.due && o.t.about.part && o.t.about.measure === near.t.about.measure && o.t.about.on === near.t.about.on && o.t.low === near.t.low && o.t.high === near.t.high ? [o.t.about.part] : [])) : []);
+    return parts.size === 1 ? { ...x, t: { ...x.t, about: { ...x.t.about, part: [...parts][0] } } } : x;
+  });
+}
+
 /** The same promise twice in one document: the chief executive names the range, the finance chief also the part it is for. */
 function joined(list: readonly { t: Target; due: string | null }[]): { t: Target; due: string | null }[] {
   const out: { t: Target; due: string | null }[] = [];
@@ -98,7 +110,7 @@ export function compareSaid(given: readonly SaidDocument[], { today, yearEnds, h
   const laterFigures = (doc: SaidDocument, measure: string): SaidQuote[] => docs.filter((d) => when(d) > when(doc)).flatMap((d) => { const r = d.said.reported.find((x) => family(measure, x.about.measure) && x.period === 'QUARTER' && (measure !== 'revenue' || x.about.on !== 'LEVEL')); return r ? [quote(d, r)] : []; }).slice(0, 3);
 
   const groups = new Map<string, { doc: SaidDocument; t: Target; due: string | null }[]>();
-  for (const doc of docs) for (const { t, due } of joined(doc.said.targets.map((x) => ({ t: x, due: dueDate(x.due, doc.periodEnd, yearEnds) })))) {
+  for (const doc of docs) for (const { t, due } of joined(withParts(doc.said.targets.map((x) => ({ t: x, due: dueDate(x.due, doc.periodEnd, yearEnds) }))))) {
     // About a time that was over when it was said, or said in the newest document: nothing can follow yet, unless it changes an older target.
     if (due && due <= when(doc)) continue;
     const key = [t.about.measure, t.about.part, t.about.on, t.about.basis, due ?? t.text, t.unit].join('|');
@@ -113,7 +125,7 @@ export function compareSaid(given: readonly SaidDocument[], { today, yearEnds, h
     const verdicts = chain.map((g) => (choice.found && !choice.reason ? judge(g.t, choice.found.r) : null)), why = verdicts.find((v) => v && !RESULTS.has(v)) as SaidReason | undefined;
     const { found, also } = choice;
     return {
-      measure: first.about.measure, subject: subjectOf(first.about), kind: 'FIGURE', due,
+      measure: first.about.measure, subject: subjectOf(shown(first)), kind: 'FIGURE', due,
       targets: chain.map((g, i) => ({ ...quote(g.doc, g.t), range: g.t.text, result: verdicts[i] && RESULTS.has(verdicts[i]) ? (verdicts[i] as SaidResult) : null })),
       reported: found && { ...quote(found.doc, found.r), figure: found.r.text, also: also && quote(also.doc, also.r) },
       // What the company itself says about that guidance, such as a purchase that was only half counted in it.

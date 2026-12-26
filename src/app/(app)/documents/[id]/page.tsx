@@ -29,6 +29,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
         {d.hasFile ? <a href={`/api/documents/${encodeURIComponent(d.id)}/file`} className={`${textLink} px-2 text-sm`}>Download</a> : null}
         <DeleteDocument id={d.id} title={d.title} then="/documents" />
       </div>
+      {!d.company || (!d.periodEnd && d.type !== 'OTHER') ? <p className="mb-8 rounded-lg bg-sunken px-4 py-3">{!d.company ? 'Whose document is this? We could not tell for sure.' : 'Which period is it about? We could not tell for sure.'} Answers and comparisons work better when you add it under “Correct the details”.</p> : null}
       {d.compare ? <p className="mb-8 rounded-lg bg-sunken px-4 py-3">{d.compare}: <a href="#said" className={textLink}>compare what was said with what followed</a>.</p> : null}
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section aria-labelledby="inside"><h2 id="inside" className="mb-2 text-xl">What is in it</h2><OpeningPoints document={d} /></section>

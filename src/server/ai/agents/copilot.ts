@@ -26,7 +26,7 @@ import { noSuchYear } from './asked-year.ts';
 import { planMemo, runDeep, type Plan, type ReportOutput } from './deep.ts';
 import { followGuide } from './guide.ts';
 import { account } from './report.ts';
-import { documentsOnly, figuresNotThere, inDocument, notFound, saysNothing } from './documents.ts';
+import { documentsOnly, figuresNotThere, inDocument, preciseGaps, unsorted, notFound, saysNothing } from './documents.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -75,18 +75,19 @@ export function withoutRepeats(ours: readonly string[], theirs: readonly string[
 /** `asked`: who noticed that advice was asked for. Only the gate's own cases were written as two sides, so only they are called that. */
 function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost: Lost): Answer {
   const { question } = session.input;
+  if (session.input.documents?.length) answer = unsorted(answer);
   const lead = asked ? null : changeHeadline(session), papers = Boolean(session.input.documents?.length);
   const clean = cleanUncited(lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, session.ledger, question);
   const ours = papers ? [...new Set(usesOf(clean).flatMap((u) => u.citationIds))].flatMap((id) => session.ledger.facts.get(id)?.label ?? []) : [];
   const accounts = ours.length ? [`${ACCOUNTS_NOTE}${ours.slice(0, 4).join('; ')}${ours.length > 4 ? ' and others' : ''}.`] : [];
   // What a document lacks is another matter than what our database lacks, so neither takes the other's place.
-  const noted = { ...clean, gaps: papers ? [...figuresNotThere(session), ...accounts, ...ownNotes(clean, session), ...clean.gaps.map(inDocument)] : withoutRepeats(ownNotes(clean, session), clean.gaps, session.ledger) };
+  const noted = { ...clean, gaps: papers ? [...figuresNotThere(session), ...accounts, ...ownNotes(clean, session), ...preciseGaps(clean.gaps, session).map(inDocument)] : withoutRepeats(ownNotes(clean, session), clean.gaps, session.ledger) };
   if (!asked) return ledWith(noted, lost);
   // "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick.
   const companiesIn = companyFinder(session.ledger.companies.values());
   const compared = new Set(usesOf(noted).flatMap((u) => u.citationIds).flatMap((id) => [session.ledger.facts.get(id)?.company?.id ?? [], ...(session.ledger.passages.get(id)?.companyIds ?? [])].flat())).size > 1;
   const picks = parseComparison(noted.headline, companiesIn) !== null || (compared && new Set(companiesIn(noted.headline).map((c) => c.id)).size === 1);
-  return withReframe(picks ? { ...noted, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : noted, asked === 'rules' ? REFRAME_NOTE : NO_ADVICE_NOTE);
+  return withReframe(picks ? { ...noted, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : noted, asked === 'rules' && !session.input.documents?.length ? REFRAME_NOTE : NO_ADVICE_NOTE);
 }
 /** "10 saal ka dikhao": the board was changed and there is nothing to say about a figure. The reply is what the board did, in our words, and free like any plain order. */
 function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {
@@ -112,7 +113,7 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
   // The figures shown here count too: what they give is not missing.
   let { answer } = found;
   const { ledger } = found;
-  if (session && input.documents?.length) answer.gaps.splice(1, 0, ...figuresNotThere(session), ...(draft ? cleanUncited({ ...draft, headline: '', headlineCitationIds: [], sections: [] }, session.ledger, input.question).gaps.map(inDocument) : []));
+  if (session && input.documents?.length) answer.gaps.splice(1, 0, ...figuresNotThere(session), ...(draft ? cleanUncited({ ...draft, headline: '', headlineCitationIds: [], sections: [] }, session.ledger, input.question).gaps.flatMap((g) => preciseGaps([g], session)).map(inDocument) : []));
   else if (draft && session) {
     const companies = new Map([...session.ledger.companies, ...ledger.companies]), notes = { ...draft, headline: '', headlineCitationIds: [], sections: [] };
     await lookUpMissing(notes, ledger, deps, companies);

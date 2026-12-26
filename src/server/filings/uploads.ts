@@ -45,7 +45,7 @@ export async function ingestUpload(input: UploadInput): Promise<FilingSummary> {
   if (already) return toFilingSummary(already);
   await assertRoomForUpload(userId);
 
-  const { chunks, details } = await pdfToChunks(bytes);
+  const { chunks, details } = await pdfToChunks(bytes, undefined, { site: sourceUrl ? new URL(sourceUrl).hostname : null, file: given });
   // What the person chose stands. Otherwise the document says whose it is, and they can correct that.
   const instrumentId = input.instrumentId ?? (details.company ? await listed(details.company, 'IN') ?? await listed(details.company, 'US') : null);
   // "q2fy27-earnings-transcript" is the name of a file, not one a person gave.
