@@ -50,7 +50,7 @@ Case data comes from public SEC filings and made-up `TEST` rows. No real user's 
 
 `npm run eval -- --live --set=documents --folder=<folder>` asks 12 questions about real documents. The PDFs belong to their companies and are not in this repository; `evals/documents/real.json` names them.
 
-## The 63 questions on Indian companies
+## The 68 questions on Indian companies
 
 `evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings and from annual reports, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards. The plan of a report is scored apart from the report.
 
@@ -58,7 +58,7 @@ Case data comes from public SEC filings and made-up `TEST` rows. No real user's 
 | --- | --- | --- |
 | Company | 6 | The right figure, in English and Hinglish questions. Infosys in dollars, not rupees |
 | Bank | 6 | Bad loans, CASA, net interest margin and capital adequacy, as the bank prints them |
-| Peers | 20 | One bank against all private banks: places in the asked year, changes in percentage points, and charts of both |
+| Peers | 25 | One bank against all private banks: places in the asked year, changes in percentage points, and charts of both |
 | Compare | 4 | Both companies, two currencies, and one company without accounts |
 | Board | 6 | Charts, "10 saal ka dikhao", add, change, remove. The other blocks stay |
 | What-if | 3 | Only the reader's own assumption |

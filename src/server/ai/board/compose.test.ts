@@ -102,8 +102,17 @@ describe('a board without a model', () => {
     const level = new Map([['net_npa', 2022]]), old = ask('Rank private banks by net NPA in 2022', null, { level });
     assert.deepEqual(charts(old), ['rank:net_npa:-2022']);
     assert.deepEqual(charts(ask('And in 2022?', ask('Net NPA of all private banks'), { level })), ['rank:net_npa:-', 'rank:net_npa:-2022']);
+    // An old year in order is not the order of today.
+    assert.deepEqual(charts(ask('Rank private banks by net NPA now', old)), ['rank:net_npa:-2022', 'rank:net_npa:-']);
     // A chart of two of them is not the chart of all.
     const change = { keys: ['net_npa'], from: 2022, to: 2026 }, two = applyOperations(ask('Net NPA of all private banks'), [{ op: 'addBlock', block: { type: 'chart', kind: 'rank', metricKeys: ['net_npa'], since: 2022, until: 2026, companyIds: [many[0].id, many[1].id] } }], known);
     assert.ok(two.ok); assert.equal(charts(ask('Which improved its net NPA the most since 2022?', two.board, { change })).filter((c) => c === 'rank:net_npa:2022-2026').length, 2);
+  });
+  it('hears how long somebody worked as a life and not as a span, and draws the years when they are asked for', () => {
+    for (const q of ['I spent thirty-two years in banking. Show me gross NPA, year by year', 'After 30 years in the industry, show gross NPA', 'I have 5 years of experience. Gross NPA please']) assert.equal(spanIn(q), null, q);
+    assert.deepEqual([spanIn('last 5 years'), spanIn('over three years'), spanIn('thirty-two years in banking, last 5 years please')?.count], [{ count: 5, periodType: 'ANNUAL' }, { count: 3, periodType: 'ANNUAL' }, 5]);
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...BANK, id: `NSE:MANY${i}`, short: `Many ${i}` })), known = new Map(many.map((c) => [c.id, c])), held = new Map(many.map((c) => [c.id, new Set(['gross_npa'])]));
+    const kinds = (question: string) => composeBoard({ question, companies: many, board: null, known, held }).flatMap((o) => (o.op === 'addBlock' && o.block.type === 'chart' ? [o.block.kind] : []));
+    assert.deepEqual([kinds('Gross NPA of all private banks, year by year, with charts'), kinds('Gross NPA of all private banks')], [['rank', 'line'], ['rank']]);
   });
 });

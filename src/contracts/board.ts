@@ -136,11 +136,13 @@ export interface BoardSeries {
   ends: (string | null)[];
   source: Provenance | null;
   /** Percentage points from the first value to the last, on a `rank` chart of changes. */ change?: number;
+  /** The report behind each value, with its page. */ sources?: (Provenance | null)[];
+  /** On a `rank` chart: why this one stands after the order and not in it. */ apart?: string;
   /** Where the first value of such a chart comes from. `source` is that of the last. */ earlier?: Provenance | null;
 }
 export interface ChartData { kind: 'line' | 'bars' | 'combo' | 'rank'; /** The company it is about, when that company is on it. */ focus: string | null; /** Of the measure of a `rank` chart, whose series come best first. */ higherIsBetter: boolean | null; unit: MetricUnit; /** Unit of the line in a combo. */ lineUnit: MetricUnit | null; currency: 'INR' | 'USD' | null; periods: BoardPeriod[]; series: BoardSeries[] }
 export interface TilesData { tiles: { companyId: string; /** Label, unit, latest full year and history, newest first. */ series: MetricSeries; reason: string | null }[] }
-export interface CompareCell { companyId: string; point: MetricPoint | null; reason: string | null; /** Bar length, 0 to 100, against the largest in the row. Null when the row cannot share one scale. */ share: number | null }
+export interface CompareCell { companyId: string; point: MetricPoint | null; reason: string | null; /** What makes this figure unlike the others beside it. */ note?: string; /** Bar length, 0 to 100, against the largest in the row. Null when the row cannot share one scale. */ share: number | null }
 export type CompareData =
   | { over: 'latest'; rows: { metricKey: string; label: string; plain: string; unit: MetricUnit; higherIsBetter: boolean | null; cells: CompareCell[] }[] }
   | { over: 'span'; periods: BoardPeriod[]; series: BoardSeries[] };

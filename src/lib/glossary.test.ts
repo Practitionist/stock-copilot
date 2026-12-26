@@ -16,6 +16,7 @@ test('a source says reported or calculated in words, never a formula code', () =
   assert.equal(say('Apple Inc.: Operating margin (EBIT), year to 26 September 2026', 'margin@1'), 'Calculated by us from the filing: profit before interest and tax, divided by revenue.');
   assert.match(say('Apple Inc.: Revenue, quarter to 26 September 2026', 'revenue@1', 'sec-edgar (derived, full year minus nine months)'), /^Calculated by us/);
   assert.match(say('Growth (calculated: a from f1)', 'growth@1'), /^Calculated by us/);
+  assert.equal(say('HDFC Bank: Gross bad loans, year to 31 March 2026', 'stated@1', 'Annual report 2025-26, HDFC Bank, page 400'), 'As printed by the bank');
   assert.equal(say('Companies that meet the filters', null), 'Reported');
 });
 test('a term is explained once, where it first appears', () => {

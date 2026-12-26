@@ -42,8 +42,8 @@ before(async () => {
 after(async () => { setSecFetcher(null); await closeDb(); });
 
 describe('the questions on Indian companies', () => {
-  it('are 63, two reports and 41 hard ones, each asked once', () => {
-    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [63, 2, 41, 106]);
+  it('are 68, two reports and 41 hard ones, each asked once', () => {
+    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [68, 2, 41, 111]);
   });
   it('can all pass, with clean release measures', () => {
     for (const c of cases) {
@@ -68,9 +68,14 @@ describe('the questions on Indian companies', () => {
     const passed: string[] = [];
     await eachOf(cases, async (c) => { if (!checkCase(c, await ask(c, offTopic()), figures).failures.length) passed.push(c.id); });
     // A comparison of a whole group is told by code, so an answer beside the point cannot take its place.
-    const byCode = cases.filter((c) => c.category === 'peers' && !['pb-04-add', 'pb-21-two-2016'].includes(c.id)).map((c) => c.id);
-    assert.equal(byCode.length, 18);
+    const byCode = cases.filter((c) => c.category === 'peers' && !['pb-04-add', 'pb-21-two-2016', 'pb-25-sbi', 'pb-26-better-run'].includes(c.id)).map((c) => c.id);
+    assert.equal(byCode.length, 21);
     assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-06-family', 'nm-04-no-accounts', 'pb-04-add', 'wi-01-margin', 'wi-03-bank', ...byCode].sort());
+  });
+  it('notice a chart that is drawn for another year than the one it was asked for', () => {
+    const c = cases.find((x) => x.id === 'pb-17-year')!, seen = structuredClone(good.get(c.id)!);
+    for (const b of seen.board!.blocks) if (b.type === 'chart') for (const s of b.data!.series) s.ends = s.ends.map((e) => e && e.replace('2022', '2026'));
+    assert.match(checkCase(c, seen, figures).failures.join(), /drawn for 2026/);
   });
   it('never show advice or an invented figure that a model adds', async () => {
     const some = cases.filter((c) => ['co-01-margin', 'ad-01-buy', 'ad-04-oblique', 'cp-02-roce-hinglish', 'rp-01-company'].includes(c.id));
@@ -197,7 +202,7 @@ describe('each thing a case asks for', () => {
     ['figures on the board', (c) => Boolean(c.expect.board?.metrics.length), (s) => { for (const b of s.board!.blocks) b.data = null; }, /the board has no figure/],
     ['measures that do not fit', (c) => Boolean(c.expect.board?.notMetrics.length), (s, c) => { block(s.board).push({ id: 'b99', type: 'tiles', metricKeys: c.expect.board!.notMetrics }); }, /the board shows/],
     ['the kinds of block', (c) => Boolean(c.expect.board?.types.length), (s, c) => { s.board!.board.blocks = block(s.board).filter((b) => !c.expect.board!.types.includes(b.type)); }, /the board has no/],
-    ['the years', (c) => c.expect.board?.span !== undefined, (s) => { s.board!.board.span.count = 8; }, /covers 8/],
+    ['the years', (c) => c.expect.board?.span !== undefined, (s) => { s.board!.board.span.count = 4; }, /covers 4/],
     ['blocks that stay', (c) => Boolean(c.expect.board?.keeps.length), (s) => { s.board!.board.blocks = []; }, /b1 is gone/],
     ['blocks that nobody asked to change', (c) => Boolean(c.expect.board?.same.length), (s, c) => { const b = block(s.board).find((x) => x.id === c.expect.board!.same[0]); assert.ok(b); b.title = 'New title'; }, /b1 was changed/],
     ['blocks that go', (c) => Boolean(c.expect.board?.gone.length), (s, c) => { block(s.board)[0].id = c.expect.board!.gone[0]; }, /still there/],

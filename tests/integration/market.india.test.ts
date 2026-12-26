@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { closeDb } from './auth.support.ts';
 import { clearMarket, makeInstrument, statementItems } from '../fixtures/market/factories.ts';
-import { loadAnnualReports, loadBankReports } from '@/server/market/bank-reports';
+import { addPrivateBanks, loadAnnualReports, loadBankReports } from '@/server/market/bank-reports';
 import { PRIVATE_SECTOR_BANKS } from '@/server/market/small-list';
 import { answerFromRecordings, RECORDED_COMPANIES } from '../../scripts/seed/recorded.ts';
-import { screenQuerySchema } from '@/contracts';
+import { screenQuerySchema, type ResolvedBlock } from '@/contracts';
 import { db } from '@/server/db';
 import { newBoard } from '@/lib/board/rules';
 import { resolveBoard } from '@/server/boards/resolve';
@@ -126,19 +126,33 @@ describe('Indian companies from their annual reports, filed in the US or publish
   it('load the other private banks, and mark every listed one of them as such', async () => {
     const few = await db.instrument.count();
     assert.deepEqual(await loadBankReports(), { tagged: 1, loaded: 1 }, 'only the banks that are there');
-    await upsertInstruments((await readCompanyList('')).filter((r) => PRIVATE_SECTOR_BANKS.includes(r.id)));
+    assert.deepEqual((await addPrivateBanks()).sort(), PRIVATE_SECTOR_BANKS.filter((b) => b !== 'NSE:HDFCBANK').sort()); assert.deepEqual(await addPrivateBanks(), []);
     assert.equal(await db.instrument.count(), few + 19);
     assert.deepEqual(await loadBankReports(), { tagged: 20, loaded: 7 });
     const banks = await db.instrument.findMany({ where: { industry: 'Private sector bank' } });
     assert.deepEqual([banks.length, banks.filter((b) => b.coverage).map((b) => b.symbol).sort()], [20, ['AXISBANK', 'HDFCBANK', 'ICICIBANK', 'IDFCFIRSTB', 'INDUSINDBK', 'KOTAKBANK', 'RBLBANK']]);
     const [axis] = await marketService.getMetrics('NSE:AXISBANK', ['gross_npa'], { limit: 1 });
     assert.deepEqual([axis.value, axis.stated?.label], [1.24, 'Gross non-performing advances to Gross Advances']);
+    const rank = { ...newBoard('Banks', ['NSE:HDFCBANK', 'NSE:AXISBANK', 'NSE:KOTAKBANK', 'NSE:RBLBANK']), blocks: [
+      { id: 'b1', type: 'chart' as const, kind: 'rank' as const, metricKeys: ['provision_coverage'] }, { id: 'b2', type: 'compare' as const, over: 'latest' as const, metricKeys: ['provision_coverage', 'credit_cost', 'nim'] }, { id: 'b3', type: 'chart' as const, kind: 'line' as const, metricKeys: ['gross_npa'] }] };
+    const moved = { ...rank, blocks: [2022, 2024].map((since, i) => ({ id: `c${i}`, type: 'chart' as const, kind: 'rank' as const, metricKeys: ['net_npa'], since, until: 2026 })) }, [over, later] = (await resolveBoard({ id: 'x', board: moved, version: 1, updatedAt: new Date() } as never, null)).blocks;
+    assert.deepEqual(over.cautions, ['HDFC Bank merged with HDFC Ltd in July 2023, so the years before and after are not like for like.']); assert.equal(later.cautions, undefined);
+    const [order, table, lines] = (await resolveBoard({ id: 'x', board: rank, version: 1, updatedAt: new Date() } as never, null)).blocks as [Extract<ResolvedBlock, { type: 'chart' }>, Extract<ResolvedBlock, { type: 'compare' }>, Extract<ResolvedBlock, { type: 'chart' }>];
+    assert.deepEqual(order.data!.series.map((s) => [s.companyId.slice(4), Boolean(s.apart)]), [['RBLBANK', false], ['AXISBANK', false], ['HDFCBANK', false], ['KOTAKBANK', true]]);
+    const cells = Object.fromEntries((table.data as Extract<typeof table.data, { over: 'latest' }>).rows.map((r) => [r.metricKey, Object.fromEntries(r.cells.map((c) => [c.companyId.slice(4), c.note ?? '']))]));
+    assert.equal(cells.provision_coverage.KOTAKBANK, 'measured another way'); assert.equal(cells.nim.HDFCBANK, ''); assert.equal(cells.credit_cost.HDFCBANK, 'worked out by us from its accounts');
+    const hdfc = lines.data!.series.find((s) => s.companyId === 'NSE:HDFCBANK')!;
+    assert.deepEqual(hdfc.sources!.slice(-2).map((s) => s?.source), ['Annual report 2025-26, HDFC Bank, page 400', 'Annual report 2025-26, HDFC Bank, page 400']); assert.match(hdfc.sources![0]!.source, /page \d+$/);
+    const nim = (await marketService.getMetrics('NSE:RBLBANK', ['nim'], { limit: 1 }))[0]; assert.match(nim.stated!.alsoFrom!.sourceUrl, /#page=6$/);
     // The ratios are all we hold of it, so its accounts are said to be missing and its own report can still be added.
     try { assert.match((await marketService.getCompany('NSE:AXISBANK'))!.dataGaps.join('\n'), /Financial statements: [\s\S]+as the bank states them itself/); }
     finally { await db.instrument.deleteMany({ where: { id: { in: PRIVATE_SECTOR_BANKS.filter((b) => b !== 'NSE:HDFCBANK') } } }); }
   });
   it('say on a chart of changes that HDFC Bank merged in between', async () => {
     const board = { ...newBoard('Growth', ['NSE:HDFCBANK', 'NSE:WIPRO']), blocks: [{ id: 'b1', type: 'chart' as const, kind: 'rank' as const, metricKeys: ['revenue_growth_yoy'], since: 2023, until: 2025 }] };
+    const year = { ...board, blocks: [{ ...board.blocks[0], since: undefined, until: 2024 }] }, [one] = (await resolveBoard({ id: 'x', board: { ...year, companyIds: ['NSE:HDFCBANK', 'NSE:WIPRO'] }, version: 1, updatedAt: new Date() } as never, null)).blocks;
+    // Growth of one year still sets two years against each other.
+    assert.match((one.cautions ?? []).join(), /the merger with HDFC Ltd in July 2023/);
     const [b] = (await resolveBoard({ id: 'x', board, version: 1, updatedAt: new Date() } as never, null)).blocks;
     assert.ok(b.data, b.reason ?? ''); assert.match((b.cautions ?? []).join(), /the merger with HDFC Ltd in July 2023/);
   });

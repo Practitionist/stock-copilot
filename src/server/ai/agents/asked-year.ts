@@ -12,7 +12,7 @@ import { QUARTER } from '../validation/missing.ts';
 import { sayFacts } from '../validation/settle.ts';
 
 /** The two sentences about what we lack. They cite nothing, because there is nothing to cite. */
-export const LACK = /We do not have [^.]+ for \d{4}(?: or \d{4})*\. Our figures run from \d{4} to \d{4}\.(?: The nearest year is \d{4}:)?\s*/;
+export const LACK = /^(?:We do not have [^.]+ for \d{4}(?: or \d{4})*\. Our figures run from \d{4} to \d{4}\.(?: The nearest year is \d{4}:)?\s*|We do not have figures for [^.]+\. The answer is about [^.]+\.\s*)/;
 const MOST_YEARS = 20;
 const yearOf = (p: { periodEnd: string }) => Number(p.periodEnd.slice(0, 4));
 /**
@@ -27,13 +27,15 @@ export async function noSuchYear(question: string, companies: readonly Instrumen
   const keys = inAskedOrder(question, [...new Set(companies.flatMap((c) => topicMetrics(question, c.entityType).asked))]).slice(0, 4);
   if (!keys.length || (topicMetrics(clause, companies[0].entityType).asked.length > 0 && keys.some((k) => !topicMetrics(clause, companies[0].entityType).asked.includes(k)))) return null;
   const points = await Promise.all(companies.map(async (c) => ({ c, all: (loaded?.get(c.id) ?? await market.getMetrics(c.id, keys, { periodType: 'ANNUAL', limit: MOST_YEARS })).filter((p) => p.periodType === 'ANNUAL' && p.status === 'OK' && p.value !== null && keys.includes(p.key)) })));
-  const held = points.flatMap((p) => p.all.map(yearOf)), lost = years.filter((y) => !held.includes(y));
+  const heldOf = (some: readonly string[]) => points.flatMap((p) => p.all.filter((x) => some.includes(x.key)).map(yearOf)), lostOf = (k: string) => { const have = heldOf([k]); return have.length ? years.filter((y) => !have.includes(y)) : []; };
+  // Each measure by itself: that one of them has the year says nothing about the other. The first that lacks it is told, with those like it.
+  const without = keys.filter((k) => lostOf(k).length), short = without.filter((k) => lostOf(k).join() === lostOf(without[0]).join()), held = heldOf(short), lost = without.length ? lostOf(without[0]) : [];
   if (!held.length || !lost.length) return null;
-  const who = companies.length >= ENOUGH + 1 ? 'any of these companies' : list(companies.map((c) => shortName(c))), names = list(keys.map(labelOf)), first = Math.min(...held), last = Math.max(...held);
+  const who = companies.length >= ENOUGH + 1 ? 'any of these companies' : list(companies.map((c) => shortName(c))), names = list(short.map(labelOf)), first = Math.min(...held), last = Math.max(...held);
   const lack = `We do not have ${names} for ${who} for ${lost.join(' or ')}. Our figures run from ${first} to ${last}.`;
   // One of the asked years is there: that one is the answer, and only the lack is said before it.
-  const near = lost.length === years.length ? nearestYear(lost.at(-1)!, held) : null;
+  const near = lost.length === years.length && short.length === keys.length ? nearestYear(lost.at(-1)!, held) : null;
   const facts = near === null ? [] : points.flatMap(({ c, all }) => keys.flatMap((k): Fact[] => { const p = all.find((x) => x.key === k && yearOf(x) === near), f = p && ledger.addMetric(c, p); return f ? [f] : []; }));
   const said = facts.length && companies.length <= ENOUGH ? sayFacts(facts, { measures: 6, years: 1, brief: true }) : null;
-  return { text: said ? `${lack} The nearest year is ${near}: ${said.text}` : lack, lack, citationIds: said?.citationIds ?? [], years: lost, keys };
+  return { text: said ? `${lack} The nearest year is ${near}: ${said.text}` : lack, lack, citationIds: said?.citationIds ?? [], years: lost, keys: short };
 }

@@ -69,11 +69,11 @@
         {"doc": 2024, "page": null, "metric": "capital_adequacy", "label": "total capital adequacy ratio", "values": {"2024": 16.33}, "note": "after the proposed dividend"},
         {"doc": 2023, "page": null, "metric": "capital_adequacy", "label": "total capital adequacy ratio", "values": {"2023": 18.34}},
         {"doc": 2022, "page": null, "metric": "capital_adequacy", "label": "Total capital adequacy ratio", "values": {"2022": 19.16}},
-        {"doc": 2025, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing loans", "values": {"2025": 76.2}},
-        {"doc": 2024, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing assets", "values": {"2024": 80.3}},
-        {"doc": 2023, "page": null, "metric": "provision_coverage", "label": "Provision coverage ratio on non-performing assets", "values": {"2023": 82.8}},
-        {"doc": 2022, "page": null, "metric": "provision_coverage", "label": "Provision coverage ratio on non-performing assets", "values": {"2022": 79.2}},
-        {"doc": 2026, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing loans", "values": {"2026": 75.8}}
+        {"doc": 2025, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing loans", "values": {"2025": 76.2}, "note": "its results announcement does not say whether loans already written off are counted"},
+        {"doc": 2024, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing assets", "values": {"2024": 80.3}, "note": "its results announcement does not say whether loans already written off are counted"},
+        {"doc": 2023, "page": null, "metric": "provision_coverage", "label": "Provision coverage ratio on non-performing assets", "values": {"2023": 82.8}, "note": "its results announcement does not say whether loans already written off are counted"},
+        {"doc": 2022, "page": null, "metric": "provision_coverage", "label": "Provision coverage ratio on non-performing assets", "values": {"2022": 79.2}, "note": "its results announcement does not say whether loans already written off are counted"},
+        {"doc": 2026, "page": null, "metric": "provision_coverage", "label": "Provisioning coverage ratio on non-performing loans", "values": {"2026": 75.8}, "note": "its results announcement does not say whether loans already written off are counted"}
       ]},
     {"id": "NSE:AXISBANK", "name": "Axis Bank",
       "documents": {
@@ -120,7 +120,7 @@
         {"doc": 2026, "page": 48, "metric": "capital_adequacy", "label": "Capital Adequacy Ratio", "values": {"2022": 22.69, "2023": 21.8, "2024": 20.55, "2025": 22.25, "2026": 22.4}},
         {"doc": 2026, "page": 48, "metric": "roa", "label": "Return on Assets", "values": {"2022": 2.13, "2023": 2.47, "2024": 2.61, "2026": 1.97}},
         {"doc": 2026, "page": 48, "metric": "roa", "label": "Return on Assets", "values": {"2025": 2.65}, "note": "2024-25 includes a one-off gain on selling a part of an insurance company; without it the bank gives 2.21%"},
-        {"doc": 2026, "page": 278, "metric": "provision_coverage", "label": "Provision Coverage Ratio", "values": {"2025": 80.38, "2026": 80.49}, "note": "counting loans already written off in the books"},
+        {"doc": 2026, "page": 278, "metric": "provision_coverage", "label": "Provision Coverage Ratio", "values": {"2025": 80.38, "2026": 80.49}, "note": "counting loans already written off in the books", "unlike": "it counts loans already written off, and most of the others do not"},
         {"doc": 2026, "page": 278, "metric": "roe", "label": "Return on Equity", "values": {"2026": 11.08}},
         {"doc": 2026, "page": 278, "metric": "roe", "label": "Return on Equity", "values": {"2025": 12.57}, "note": "2024-25 leaves out a one-off gain on selling a part of an insurance company"},
         {"doc": 2026, "page": 278, "metric": "cost_of_funds", "label": "Cost of Funds", "values": {"2025": 5.1, "2026": 4.67}}

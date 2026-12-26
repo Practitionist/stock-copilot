@@ -333,6 +333,14 @@ test('shows how far each bank moved, with both reports and figures that add up',
   await moved.getByText('Table', { exact: true }).click();
   await expect(moved.getByRole('row', { name: /^Axis Bank/ })).toHaveText(/17\.07%.*16\.42%.*−0\.65 points/);
 });
+test('stands a bank that measures it another way beside the order, with the reason', async ({ page }) => {
+  await newBoard(page, 'Rank all private banks on provision coverage');
+  await look(page, 'Board');
+  const b = block(page, 'Provision coverage: year to Mar 2026');
+  await expect(b.getByRole('list').first().getByRole('listitem')).toHaveCount(6);
+  await expect(b.getByText(/^Not in the order: Kotak Mahindra Bank, because it counts loans already written off/)).toBeVisible();
+  await expect(b.getByRole('list', { name: /not in the order/ }).getByRole('listitem')).toHaveText(/^Kotak Mahindra Bank80\.5%$/);
+});
 test('sums up the small line of a figure with the decimals of the figure', async ({ page }) => {
   await newBoard(page, 'What is the net NPA of HDFC Bank?');
   await look(page, 'Board');

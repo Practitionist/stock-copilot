@@ -33,7 +33,7 @@ function ByCompany({ block, names, points }: { block: CompareBlock; names: Names
                 <th scope="row" className={cn('sticky left-0 z-10 border-b border-rule bg-paper py-2.5 pr-4 text-left leading-tight', id === focus ? 'font-semibold' : 'font-normal')}>{names.company(id)}</th>
                 {d.rows.map((r) => {
                   const c = r.cells.find((x) => x.companyId === id), older = olderEnd(c?.point?.periodEnd, ends);
-                  return <td key={r.metricKey} className={cn('tabular border-b border-rule py-2.5 pl-4 text-right whitespace-nowrap', id === focus && 'font-semibold')}>{c?.point?.value == null ? <NotAvailable reason={c?.reason} /> : formatMetric(c.point, shownUnit(r.metricKey, r.unit))}{older ? <span className="block text-[13px] font-normal text-ink-faint">{older}</span> : null}</td>;
+                  return <td key={r.metricKey} className={cn('tabular border-b border-rule py-2.5 pl-4 text-right whitespace-nowrap', id === focus && 'font-semibold')}>{c?.point?.value == null ? <NotAvailable reason={c?.reason} /> : formatMetric(c.point, shownUnit(r.metricKey, r.unit))}{older ? <span className="block text-[13px] font-normal text-ink-faint">{older}</span> : null}{c?.note ? <span className="block max-w-40 text-[13px] font-normal whitespace-normal text-ink-faint">{c.note}</span> : null}</td>;
                 })}
               </tr>
             ))}
@@ -74,6 +74,7 @@ export function LatestTable({ block, board, names }: { block: CompareBlock; boar
                         : c.share === null ? formatMetric(c.point, shownUnit(r.metricKey, r.unit))
                         : <CompareBar value={c.point.value} all={all} unit={shownUnit(r.metricKey, r.unit)} currency={c.point.currency === 'USD' ? 'USD' : 'INR'} color={color(c.companyId)} />}
                       {olderEnd(c.point?.periodEnd, ends) ? <span className="block text-[13px] text-ink-faint">{olderEnd(c.point?.periodEnd, ends)}</span> : null}
+                      {c.note ? <span className="ml-auto block max-w-40 text-[13px] whitespace-normal text-ink-faint">{c.note}</span> : null}
                       {c.point?.caution && /growth|cagr/.test(r.metricKey) ? <span className="block text-[13px] font-semibold whitespace-normal text-warn">{leadOf(c.point.caution)}</span> : null}
                     </td>
                   ))}

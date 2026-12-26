@@ -1,3 +1,4 @@
+import { mergersOf } from '../market/providers/sec/india.ts';
 import type { MetricPoint } from '../../contracts/company.ts';
 import { list, lower } from '../../lib/board/rules.ts';
 import { formatByUnit } from '../../lib/format.ts';
@@ -38,3 +39,15 @@ export function statedNotes(entries: readonly Pick<Entry, 'company' | 'series'>[
     return [...[...bases].map(([text, who]) => (mixed ? `${names(who)}: ${text[0].toLowerCase()}${text.slice(1)}` : about(text))), ...(others.length ? [`${names(others)}: worked out by us from its accounts, so it is not fully like the others.`] : []), ...measured(own)];
   }))];
 }
+
+/** From how many printed figures on a figure we worked out ourselves is the odd one out. */
+const MOST_PRINT = 3;
+/** Why the figure of one company cannot be put in order with the rest, or null. `all`: the figures of that measure, one for each company. */
+export function unlikeOthers(p: MetricPoint | undefined, all: readonly (MetricPoint | undefined)[]): string | null {
+  if (!p || p.value === null) return null;
+  return p.stated ? p.stated.unlike ?? null : all.filter((x) => x?.stated && x.value !== null).length >= MOST_PRINT ? OURS : null;
+}
+export const OURS = 'we worked it out from its accounts, and the others print it themselves';
+
+/** A ratio before a merger and one after it are of two different companies in all but name. Said beside a change that runs across the day. */
+export const mergedBetween = (id: string, name: string, from: string, to: string): string[] => mergersOf(id).filter((m) => m.on > from && m.on <= to).map((m) => `${name} merged ${m.name.replace(/^the merger /, '')}, so the years before and after are not like for like.`);

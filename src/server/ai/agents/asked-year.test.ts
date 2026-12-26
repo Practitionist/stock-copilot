@@ -21,3 +21,11 @@ describe('a year we do not have', () => {
     for (const q of ['Gross NPA of Alpha Bank in 2022', 'Gross NPA of Alpha Bank', 'Alpha Bank in the quarter to June 2016: net NPA', 'What happened at Alpha Bank in 2016?']) assert.equal(await ask(q), null, q);
   });
 });
+
+describe('a year we have for one measure and not for another', () => {
+  it('is said for the one that lacks it', async () => {
+    const mixed = { market: { getMetrics: async (id: string, keys: string[]) => (await deps.market.getMetrics(id, keys)).filter((p) => p.key !== 'nim' || !p.periodEnd.startsWith('2022')) } } as unknown as AiDeps;
+    const r = await noSuchYear('Rank the banks by net NPA and NIM in 2022', two, new EvidenceLedger(), mixed);
+    assert.equal(r!.text, 'We do not have net interest margin for Alpha Bank and Beta Bank for 2022. Our figures run from 2021 to 2026.'); assert.deepEqual([r!.keys, r!.citationIds], [['nim'], []]);
+  });
+});

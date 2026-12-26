@@ -95,6 +95,7 @@ export function comparisonProblem(sentence: string, cited: readonly Fact[], comp
   const pairs = mine.flatMap((a) => theirs.filter((b) => b.periodEnd === a.periodEnd && b.periodType === a.periodType && b.metricKeys![0] === a.metricKeys![0]).map((b) => [a, b] as const)).filter(([a]) => !named.length || named.includes(yearOf(a)));
   if (!pairs.length || named.some((y) => !pairs.some(([a]) => yearOf(a) === y)) || (!named.length && newest(mine) !== newest(theirs))) return `compares "${what}" of two companies, but the cited figures are not both there for the same period`;
   for (const [a, b] of pairs) {
+    if (a.unlike || b.unlike) return `compares "${what}" of two companies that measure it in different ways: ${(a.unlike ? a : b).company!.name}: ${a.unlike ?? b.unlike}. Give each figure by itself`;
     if (a.unit === 'currency' && (!a.currency || a.currency !== b.currency)) return `compares "${what}" in two currencies`;
     if (Math.sign(a.value! - b.value!) !== p.sign || displayValue(a.value, a.unit, a.currency) === displayValue(b.value, b.unit, b.currency)) return `says "${what}" is ${p.sign > 0 ? 'higher' : 'lower'} at ${a.company!.name} than at ${b.company!.name}, but the cited figures do not`;
   }

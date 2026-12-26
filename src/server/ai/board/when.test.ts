@@ -10,6 +10,7 @@ describe('whether rules draw what an answer left undrawn', () => {
   it('draws for a question about figures', () => {
     for (const q of ['What was the ROCE of Example Industries?', 'How is Example doing?', 'Example Industries ka margin batao', 'Example Industries kaisi company hai? Simple mein samjhao', 'Any red flags in the accounts of Example Industries?', 'Example Industries ka net profit ka chart bana do', 'Write a full report on the margins of Example Industries']) assert.deepEqual(ids(q), [EXAMPLE.id], q);
     assert.deepEqual(ids('Gross NPA aur net NPA batao', { named: [BANK], cited: [BANK.id] }), [BANK.id]);
+    assert.deepEqual(ids('Compare the ROCE and say which is the better run book'), [EXAMPLE.id], 'an order to say is no document');
     assert.deepEqual(ids('How much debt does it have?', { named: [BANK], cited: [BANK.id] }), [BANK.id]);
   });
   it('takes the company from the figures of the answer when the words name none', () => {

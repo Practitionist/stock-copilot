@@ -19,7 +19,7 @@ const lineageSchema = z.object({
   /** Set when the metric would compare figures reported under two definitions. */
   definitionBreak: z.object({ items: z.array(z.string()), since: z.string() }).optional(),
   /** Set when the figure is the company's own and not worked out by us. */
-  stated: z.object({ label: z.string(), basis: z.string(), measuredBy: z.string().nullable(), also: z.number().nullable(), alsoPage: z.number().optional() }).optional(),
+  stated: z.object({ label: z.string(), basis: z.string(), measuredBy: z.string().nullable(), also: z.number().nullable(), alsoPage: z.number().optional(), alsoFrom: z.object({ source: z.string(), sourceUrl: z.string() }).optional(), unlike: z.string().optional() }).optional(),
 });
 export type Lineage = z.infer<typeof lineageSchema>;
 
@@ -119,7 +119,7 @@ export async function recomputeMetrics(instrumentId: string): Promise<{ stored: 
   for (const [k, r] of rows) if (own.has(r.key)) rows.delete(k);
   const newest = latestPeriods(stated.map((s) => ({ key: s.key, periodType: 'ANNUAL', periodEnd: s.periodEnd, status: 'OK' })));
   for (const s of stated) {
-    const inputs: Lineage = { statementIds: [], items: [], licence: 'PUBLIC', source: s.source, sourceUrl: s.sourceUrl, asOf: s.periodEnd, currency: null, stated: { label: s.label, basis: s.basis, measuredBy: s.measuredBy, also: s.also, ...(s.alsoPage ? { alsoPage: s.alsoPage } : {}) } };
+    const inputs: Lineage = { statementIds: [], items: [], licence: 'PUBLIC', source: s.source, sourceUrl: s.sourceUrl, asOf: s.periodEnd, currency: null, stated: { label: s.label, basis: s.basis, measuredBy: s.measuredBy, also: s.also, ...(s.alsoPage ? { alsoPage: s.alsoPage } : {}), ...(s.alsoFrom ? { alsoFrom: s.alsoFrom } : {}), ...(s.unlike ? { unlike: s.unlike } : {}) } };
     rows.set(`${s.key}|ANNUAL|${s.periodEnd}`, { instrumentId, key: s.key, periodType: 'ANNUAL', periodEnd: toDate(s.periodEnd), value: s.value, status: 'OK', missing: [], formulaVersion: STATED, inputs, isLatest: newest.get(`${s.key}|ANNUAL`) === s.periodEnd });
   }
   const data = [...rows.values()];

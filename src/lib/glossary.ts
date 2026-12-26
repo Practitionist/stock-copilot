@@ -51,6 +51,8 @@ export const FORMULA_WORDS: Record<string, string | null> = {
 
 /** One line under a figure in the source sheet: reported by the company, or worked out by us and how. */
 export function howWorkedOut(fact: { label: string; formulaVersion: string | null; provenance: { source: string } }): string {
+  // The version of a figure that was copied and not worked out.
+  if (fact.formulaVersion === 'stated@1') return 'As printed by the bank';
   const metric = metricInLabel(fact.label);
   const words = metric ? FORMULA_WORDS[metric.key] : undefined;
   if (words) return `Calculated by us from the filing: ${words}.`;

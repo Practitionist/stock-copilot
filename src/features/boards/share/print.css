@@ -11,6 +11,10 @@
   .board-sheet .sheet-block { break-inside: avoid; }
   .board-sheet .sheet-long { break-inside: auto; }
   .board-sheet .sheet-long > * > figure, .board-sheet figure, .board-sheet tr, .board-sheet li, .board-sheet blockquote { break-inside: avoid; }
+  .board-sheet .sheet-panels, .board-sheet .sheet-panels figure:not(.break-inside-avoid *) { break-inside: auto; }
+  .board-sheet .sheet-panels .break-inside-avoid { break-inside: avoid; }
+  /* Three in a row, so that those of ten companies fit on one page. */
+  .board-sheet .small-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; row-gap: 8px; }
   .board-sheet :is(h1, h2, h3, h4) { break-after: avoid; }
   .board-sheet thead { display: table-header-group; }
   .board-sheet [role='region'] { max-height: none; overflow: visible; }

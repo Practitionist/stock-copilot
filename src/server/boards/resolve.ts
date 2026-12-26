@@ -27,7 +27,7 @@ import { viewerMarket } from '@/server/reports/viewer-market';
 import { columnsFor, PLAIN_LOOK } from '@/features/screener/look';
 import { boardCompanies } from './companies';
 import { currencyNote, lineUp, type Entry } from './line-up';
-import { statedNotes } from './stated';
+import { mergedBetween, statedNotes, unlikeOthers } from './stated';
 import type { BoardRecord } from './store';
 
 type PassageCitation = Extract<Citation, { type: 'passage' }>;
@@ -111,8 +111,8 @@ function periodOf(b: BoardBlock, data: unknown): string | undefined {
   if (b.type === 'chart' && b.kind === 'rank' && b.since === undefined && data) return low((data as { periods: { label: string }[] }).periods[0].label);
   if (b.type !== 'compare' || b.over !== 'latest' || !data) return undefined;
   const ends = new Set((data as { rows: { cells: { point: MetricPoint | null }[] }[] }).rows.flatMap((r) => r.cells.flatMap((c) => (c.point?.value != null ? [c.point.periodEnd.slice(0, 10)] : [])))), newest = [...ends].sort().at(-1);
-  // A cell of an older year says so itself.
-  return newest && [...ends].every((e) => e.slice(5) === newest.slice(5)) ? `year to ${formatPeriod(newest)}` : undefined;
+  // One year in the heading only when it is the year of every cell.
+  return newest && ends.size === 1 ? `year to ${formatPeriod(newest)}` : undefined;
 }
 type ScreenResult = Awaited<ReturnType<typeof marketService.runScreen>> | { problem: string };
 /** A screen that fails must not take the rest of the board with it. */
@@ -239,6 +239,7 @@ function whyEmpty(reasons: readonly (string | null)[], periodType: 'ANNUAL' | 'Q
 
 /** The year each column ended in. */
 const yearsOf = (periods: readonly unknown[], series: readonly { ends: readonly (string | null)[] }[]) => periods.map((_, i) => Number(series.flatMap((x) => x.ends[i] ?? [])[0]?.slice(0, 4)));
+const companyOf = (entries: readonly Entry[], x: { companyId: string }) => entries.find((e) => e.company.id === x.companyId)!.company;
 /** The figure behind one value, with the report it came from, which may be older than the newest one. */
 const pointAt = (entries: readonly Entry[], x: { companyId: string; ends: readonly (string | null)[] }, at: number) => entries.find((e) => e.company.id === x.companyId)!.series.history.find((p) => p.periodType === 'ANNUAL' && p.periodEnd.slice(0, 10) === x.ends[at]);
 /** The newest full year that every company with this measure has. When there is none, the one that most of them have. */
@@ -251,9 +252,12 @@ function ranking(entries: readonly Entry[], focus: string | null, s: Sources, ye
   const later = year === undefined ? series.filter((x) => x.values.some((v, i) => v !== null && years[i] > shown!)).map((x) => x.name) : [];
   if (later.length) missing.push(`Only ${list(later)} ${later.length === 1 ? 'has' : 'have'} a newer figure so far.`);
   const { definition: d } = entries[0].series, best = d.higherIsBetter === false ? 1 : -1;
-  const order = series.filter((x) => x.values[at] !== null).sort((a, b) => (a.values[at]! - b.values[at]!) * best);
-  const drawn = order.map((x) => ({ ...x, values: [x.values[at]], reasons: [null], ends: [x.ends[at]], source: pointAt(entries, x, at)?.provenance ?? x.source }));
-  return { data: { kind: 'rank', focus, higherIsBetter: d.higherIsBetter, unit: d.unit, lineUnit: null, currency: drawn.find((x) => x.currency)?.currency ?? null, periods: [periods[at]], series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))] };
+  if (!series.some((x) => x.values[at] !== null)) return empty(`We hold no figure of ${shown} for these companies. ${missing.join(' ')}`.trim());
+  const same = entries.map((e) => pointAt(entries, series.find((x) => x.companyId === e.company.id)!, at)), apart = new Map(series.flatMap((x) => { const why = unlikeOthers(pointAt(entries, x, at), same); return why ? [[x.companyId, why] as const] : []; }));
+  // What is measured another way stands after the order, with its reason.
+  const order = series.filter((x) => x.values[at] !== null).sort((a, b) => Number(apart.has(a.companyId)) - Number(apart.has(b.companyId)) || (a.values[at]! - b.values[at]!) * best);
+  const drawn = order.map((x) => ({ ...x, values: [x.values[at]], reasons: [null], ends: [x.ends[at]], source: pointAt(entries, x, at)?.provenance ?? x.source, ...(apart.has(x.companyId) ? { apart: apart.get(x.companyId)! } : {}) }));
+  return { data: { kind: 'rank', focus, higherIsBetter: d.higherIsBetter, unit: d.unit, lineUnit: null, currency: drawn.find((x) => x.currency)?.currency ?? null, periods: [periods[at]], series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))], cautions: cautionsOf(drawn.map((x) => companyOf(entries, x)), drawn.map((x) => ({ company: companyOf(entries, x), points: [pointAt(entries, x, 0) ?? []].flat() }))) };
 }
 
 /** How far one percentage moved at each company between the same two years, the most improved first. */
@@ -262,14 +266,20 @@ function changing(entries: readonly Entry[], focus: string | null, s: Sources, s
   const years = yearsOf(periods, series), newest = sharedYear(series.flatMap((x) => x.values.flatMap((v, i) => (v === null ? [] : [years[i]]))));
   const from = years.indexOf(since), to = years.indexOf(until ?? newest ?? -1);
   if (from < 0 || to <= from) return empty(`We do not hold the figures of ${from < 0 ? since : until ?? 'a later year'} for these companies.`);
-  const both = series.filter((x) => x.values[from] !== null && x.values[to] !== null);
-  const missing = series.filter((x) => !both.includes(x)).map((x) => `${x.name}: not in the comparison, because we have no figure for ${periods[x.values[from] === null ? from : to].short}.`);
+  const ends = (at: number) => entries.map((e) => pointAt(entries, series.find((x) => x.companyId === e.company.id)!, at)), apart = series.flatMap((x) => { const why = unlikeOthers(pointAt(entries, x, from), ends(from)) ?? unlikeOthers(pointAt(entries, x, to), ends(to)); return why ? [{ x, why }] : []; });
+  const both = series.filter((x) => x.values[from] !== null && x.values[to] !== null && !apart.some((o) => o.x === x));
+  const missing = [...apart.map(({ x, why }) => `${x.name}: not in the order, because ${why}.`), ...series.filter((x) => !both.includes(x) && !apart.some((o) => o.x === x)).map((x) => `${x.name}: not in the comparison, because we have no figure for ${periods[x.values[from] === null ? from : to].short}.`)];
   if (both.length < 2) return empty(missing.join(' '));
   const { definition: d } = entries[0].series, best = d.higherIsBetter === false ? 1 : -1;
   const drawn = both.map((x) => ({ ...x, change: pointsBetween(x.values[from]!, x.values[to]!).points, values: [x.values[from], x.values[to]], reasons: [null, null], ends: [x.ends[from], x.ends[to]], source: pointAt(entries, x, to)?.provenance ?? x.source, earlier: pointAt(entries, x, from)?.provenance ?? null })).sort((a, b) => (a.change - b.change) * best || a.name.localeCompare(b.name));
-  return { data: { kind: 'rank', focus, higherIsBetter: d.higherIsBetter, unit: d.unit, lineUnit: null, currency: null, periods: [periods[from], periods[to]], series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))], cautions: cautionsOf(both.map((x) => entries.find((e) => e.company.id === x.companyId)!.company), both.map((x) => ({ company: entries.find((e) => e.company.id === x.companyId)!.company, points: [from, to].flatMap((i) => pointAt(entries, x, i) ?? []) }))) };
+  return { data: { kind: 'rank', focus, higherIsBetter: d.higherIsBetter, unit: d.unit, lineUnit: null, currency: null, periods: [periods[from], periods[to]], series: drawn }, reason: null, notes: [...notes, ...missing, ...statedNotes(entries, endsOf(drawn))], cautions: both.flatMap((x) => { const company = companyOf(entries, x), own = cautionsOf([company], [{ company, points: [from, to].flatMap((i) => pointAt(entries, x, i) ?? []) }]).map((t) => `${company.short}: ${t[0].toLowerCase()}${t.slice(1)}`); return own.length ? own : mergedBetween(company.id, company.short, x.ends[from]!, x.ends[to]!); }) };
 }
 
+/** Said in the cell itself when a figure is not like the others of its row or of the table: it must not be read as one of them. */
+function noteOf(p: MetricPoint, row: readonly MetricPoint[]): { note?: string } {
+  if (p.stated?.unlike) return { note: 'measured another way' };
+  return p.stated || !row.some((x) => x.stated) ? {} : { note: 'worked out by us from its accounts' };
+}
 function latestTable(b: Of<'compare'>, mine: BoardCompany[], s: Sources): Filled {
   const rows = b.metricKeys.flatMap((key) => {
     const entries = mine.flatMap((c) => entry(s, c, key));
@@ -280,10 +290,13 @@ function latestTable(b: Of<'compare'>, mine: BoardCompany[], s: Sources): Filled
     const most = Math.max(...known.map((p) => Math.abs(p.value!)), 0);
     const cells = entries.map(({ company, series: { latest }, reason }): CompareCell => ({
       companyId: company.id, point: latest?.value != null ? latest : null, reason: latest?.value != null ? null : reason ?? latest?.reason ?? 'We hold no full-year figure for this measure.',
+      ...(latest?.value != null ? noteOf(latest, known) : {}),
       share: latest?.value != null && oneScale && most > 0 ? (Math.abs(latest.value) / most) * 100 : null,
     }));
     return [{ metricKey: key, label: d.label, plain: d.plain, unit: d.unit, higherIsBetter: d.higherIsBetter, cells }];
   });
+  // A row that is ours alone, in a table of ratios the banks print.
+  if (rows.some((r) => r.cells.some((c) => c.point?.stated))) for (const r of rows) for (const c of r.cells) if (c.point && !c.point.stated && !c.note && r.unit === 'percent') c.note = 'worked out by us from its accounts';
   if (!rows.length || !mine.length) return empty('There is nothing to show here.');
   // The day the newest full year of each company ended. Valuation figures carry the date of the price instead.
   const ends = new Map(mine.map((c) => [c.short, rows.flatMap((r) => { const p = r.cells.find((x) => x.companyId === c.id)?.point; return p ? [p.periodEnd] : []; }).sort().at(-1)]));

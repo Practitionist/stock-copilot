@@ -8,7 +8,7 @@ import { asksWhatIf } from './what-if.ts';
 /** Words about the board itself. */
 export const ABOUT_BOARD = /\b(?:chart|board|table|graph|tiles?|block)s?\b/i;
 /** A document, or what somebody said in one. The report we write ourselves is not meant. */
-const DOCUMENT = /(?<!\b(?:full|detailed|complete|poor[ai])\s+)\breports?\b|\b(?:notes?|documents?|filings?|pdfs?|files?|upload\w*|transcripts?|concalls?|letters?|says?|said|mention\w*|management|commentary)\b/i;
+const DOCUMENT = /(?<!\b(?:full|detailed|complete|poor[ai])\s+)\breports?\b|\b(?:notes?|documents?|filings?|pdfs?|files?|upload\w*|transcripts?|concalls?|letters?|says|say(?!\s+(?:which|who|whether|if|what|in)\b)|said|mention\w*|management|commentary)\b/i;
 const MEANING = /(?<!\bi\s+)\bmean(?:s|ing)?\b|\b(?:matlab|defin\w+|stands?\s+for|formula|calculat\w*|worked\s+out|explain\s+what|kise\s+kehte|kya\s+hot[aei])\b/i;
 const OVERALL = /\b(?:kais[aei]|overview|summar\w*|samjha\w*|tell\s+me\s+about)\b/i;
 const DRAWN = '(?:boards?|charts?|graphs?|tables?)', NOT = String.raw`(?:do\s+not|don['’]?t|never|mat|nahi|bina|without|no|not)`;

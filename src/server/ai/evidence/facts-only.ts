@@ -1,5 +1,6 @@
+import { currencyName } from '../../../lib/format.ts';
 import { yearCompared } from '../../finance/change.ts';
-import { changesTold, lackingNotes, type Many } from '../agents/many.ts';
+import { changesTold, lackingNotes, loadMany, type Many } from '../agents/many.ts';
 import type { Answer, InstrumentRef } from '../../../contracts/index.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { endSentence } from '../../../lib/text.ts';
@@ -55,23 +56,18 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
   // Many companies are read measure by measure, in order. Company by company nobody could compare them.
   const many = instruments.length >= 5;
   if (many) {
-    const keys = input.many?.keys ?? [...new Set(instruments.flatMap((i) => { const { asked } = topicMetrics(question, i.entityType); return asked.length ? asked : overviewMetrics(i.entityType).filter((k) => METRIC_BY_KEY.get(k)?.unit !== 'currency'); }))].slice(0, 5);
-    const facts: Known[] = [];
-    if (input.many) for (const c of input.many.companies) for (const p of newestFirst(input.many.points.get(c.id) ?? [])) ledger.addMetric(c, p);
-    if (input.many?.change) {
-      const { change } = input.many;
-      for (const k of change.keys) { const told = changesTold(k, input.many, [...ledger.facts.values()]); if (told.length) sections.push({ title: `How far each moved ${change.newest ? `since ${change.from}` : `from ${change.from} to ${change.to}`}`, blocks: told }); }
+    // The same figures and the same rule for the year as with a model, whether or not they were fetched already.
+    const group = input.many ?? await loadMany({ companies: instruments, focus: null }, question, deps), all = () => [...ledger.facts.values()];
+    for (const c of group.companies) for (const p of newestFirst(group.points.get(c.id) ?? [])) ledger.addMetric(c, p);
+    if (group.change) for (const k of group.change.keys) { const { from, to, newest } = group.change, told = changesTold(k, group, all()); if (told.length) sections.push({ title: `How far each moved ${newest ? `since ${from}` : `from ${from} to ${to}`}`, blocks: told }); }
+    for (const k of group.keys) {
+      const d = METRIC_BY_KEY.get(k)!, low = d.higherIsBetter === false, have = all().filter((f) => f.metricKeys?.[0] === k && f.value !== null && !f.unlike), year = String(yearCompared(group.year, have.map((f) => Number(f.periodEnd!.slice(0, 4)))));
+      // Rupees and dollars have no order together, so each currency has its own.
+      const kinds = Map.groupBy(have.filter((f) => f.periodEnd!.startsWith(year)), (f) => (d.unit === 'currency' ? f.currency ?? '' : ''));
+      for (const [currency, some] of kinds) sections.push({ title: `${d.label} in ${year}${kinds.size > 1 && currency ? `, in ${currencyName(currency)}` : ''}, ${low ? 'lowest' : 'highest'} first`, blocks: some.sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!)).map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
     }
-    if (input.many) for (const k of keys) { const mine = [...ledger.facts.values()].filter((f) => f.metricKeys?.[0] === k && f.value !== null), year = yearCompared(input.many.year, mine.map((f) => Number(f.periodEnd!.slice(0, 4)))); facts.push(...mine.filter((f) => f.periodEnd!.startsWith(String(year)))); }
-    else for (const i of instruments) facts.push(...(await addMetrics({ deps, ledger }, i, keys, 'ANNUAL', 1)).facts.filter((f) => f.value !== null));
-    for (const k of keys) {
-      const d = METRIC_BY_KEY.get(k)!, low = d.higherIsBetter === false, mine = facts.filter((f) => f.metricKeys?.[0] === k).sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!));
-      if (mine.length) sections.push({ title: `${d.label}${input.many ? ` in ${mine[0].periodEnd!.slice(0, 4)}` : ''}, ${low ? 'lowest' : 'highest'} first`, blocks: mine.map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
-      const absent = instruments.filter((i) => !mine.some((f) => f.company!.id === i.id));
-      if (absent.length && !input.many) gaps.push(`${d.label} is not available for ${list(absent.map(nameOf))}.`);
-    }
+    gaps.push(...lackingNotes({ input: { question, many: group }, ledger }));
   }
-  if (input.many) gaps.push(...lackingNotes({ input: { question, many: input.many }, ledger }));
   // What a lender owes stands in its accounts and in no measure, so it is looked up for each, however many they are.
   for (const i of many ? instruments : []) if (asksWhatLenderOwes(question, i.entityType)) { const found = await lenderDebt(i, 1, { deps, ledger }); sections.push(...found.sections); gaps.push(...found.gaps); }
   for (const instrument of many ? [] : instruments) {
