@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useRouter } from 'next/navigation';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -108,6 +109,7 @@ export function ImportHoldings({ defaultName, primary }: { defaultName: string; 
     const done = await unwrap(confirmImportAction(name, csv, choices, { mode, seen }));
     reset('');
     setRound(round + 1);
+    focusNext(() => document.querySelector('#holdings h2'));
     toast({ title: `Imported ${plural(done.imported, 'company', 'companies')}` });
     router.push(`/portfolio?p=${done.portfolioId}`);
     // Going to the address already shown loads nothing, and leaving it can drop the action's own update. Ask outright.
@@ -146,7 +148,7 @@ export function ImportHoldings({ defaultName, primary }: { defaultName: string; 
           <p className="text-sm text-ink-soft">Several lines for one company are added together. Companies you hold that are not in this file stay as they are.</p>
           <div className="flex flex-wrap gap-2">
             <Button pending={action.pending} disabled={count === 0 || mode === null || !name.trim()} onClick={() => void confirm()}>Import {plural(count, 'line')}</Button>
-            <Button variant="secondary" onClick={() => reset('')}>Cancel</Button>
+            <Button variant="secondary" onClick={(e) => { const form = e.currentTarget.closest('section'); reset(''); focusNext(() => form?.querySelector('input')); }}>Cancel</Button>
           </div>
           {mode === null ? <p className="text-sm">Choose above what happens to the companies you already hold.</p> : null}
         </>

@@ -25,8 +25,11 @@ test('a report goes straight to storage, is read, downloaded and deleted', async
   const policy = (await page.goto('/documents', { waitUntil: 'networkidle' }))!.headers()['content-security-policy'];
   expect(policy).toContain(` ${store.url}`);
   await choose(page, REPORT);
-  await upload(page);
+  await page.getByRole('button', { name: 'Upload', exact: true }).focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('link', { name: 'Download Annual report' })).toBeVisible();
+  // The button has nothing to send now, so the keyboard is on what it just made.
+  await expect(page.getByRole('link', { name: 'Annual report', exact: true })).toBeFocused();
   const sent = store.requests.filter((r) => r.method === 'PUT' && r.path.startsWith('reports/incoming/'));
   expect(sent.map((r) => r.body.equals(REPORT))).toEqual([true]);
   expect(sent[0].path).toMatch(/^reports\/incoming\/[^/]+\/[0-9a-f-]{36}\.pdf$/);
@@ -37,6 +40,7 @@ test('a report goes straight to storage, is read, downloaded and deleted', async
   await page.getByRole('button', { name: 'Delete Annual report' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('Nothing uploaded yet.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your documents' })).toBeFocused();
   expect(store.keys()).toEqual([]);
   expect(problems).toEqual([]);
 });

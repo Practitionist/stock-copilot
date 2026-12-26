@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { Ellipsis } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
@@ -48,6 +49,7 @@ export function BoardList({ boards: initial }: { boards: BoardPreview[] }) {
   };
   const rename = async (board: BoardPreview, title: string) => {
     setRenaming(null);
+    focusNext(() => document.querySelector(`[data-board="${CSS.escape(board.id)}"] button`));
     if (!title || title === board.title) return;
     const put = (t: string) => setBoards((all) => all.map((b) => (b.id === board.id ? { ...b, title: t } : b)));
     put(title);
@@ -68,7 +70,7 @@ export function BoardList({ boards: initial }: { boards: BoardPreview[] }) {
       {found.length ? (
         <ul className="divide-y divide-rule border-y border-rule">
           {found.map((b) => (
-            <li key={b.id} className="relative flex items-center gap-3 py-3 sm:gap-6">
+            <li key={b.id} data-board={b.id} className="relative flex items-center gap-3 py-3 sm:gap-6">
               <span className="block w-20 shrink-0 sm:w-44"><MiniBoard picture={b.picture} height={48} /></span>
               <div className="min-w-0 flex-1">
                 {renaming === b.id ? <RenameBox title={b.title} onDone={(title) => void rename(b, title)} />

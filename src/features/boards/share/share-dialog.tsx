@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -38,6 +39,7 @@ function Share({ boardId, version }: { boardId: string; version: number }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const box = useRef<HTMLInputElement>(null);
+  const on = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const abort = new AbortController();
     request<ShareView>(url, { signal: abort.signal }).then(setView).catch((e: unknown) => { if (!abort.signal.aborted) setProblem(errorText(e)); });
@@ -56,7 +58,7 @@ function Share({ boardId, version }: { boardId: string; version: number }) {
     setView(made);
     if (made.path) { setAddress(`${window.location.origin}${made.path}`); setSaid('The link is on. Copy it now, because it is shown only once.'); requestAnimationFrame(() => box.current?.select()); } else setSaid('The link now shows this version.');
   });
-  const stop = () => run('stop', async () => { await request(url, { method: 'DELETE' }); setView({ ...view, link: null }); setAddress(null); setSaid('The link is off. It no longer opens the board.'); });
+  const stop = () => run('stop', async () => { await request(url, { method: 'DELETE' }); focusNext(() => on.current); setView({ ...view, link: null }); setAddress(null); setSaid('The link is off. It no longer opens the board.'); });
   const copy = async () => { try { await navigator.clipboard.writeText(address!); setSaid('Copied.'); } catch { box.current?.select(); setSaid('Your browser blocked copying. The link is selected, so you can copy it yourself.'); } };
   const live = link && !link.expired;
   return (
@@ -89,7 +91,7 @@ function Share({ boardId, version }: { boardId: string; version: number }) {
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {shown.length ? <Button variant={live ? 'secondary' : 'primary'} pending={pending === 'share'} disabled={pending !== null} onClick={() => void share('share', false)}>{live ? 'Make a new link' : leftOut.length ? `Share without ${leftOut.length === 1 ? 'this part' : `these ${parts(leftOut.length)}`}` : 'Switch the link on'}</Button> : null}
+        {shown.length ? <Button ref={on} variant={live ? 'secondary' : 'primary'} pending={pending === 'share'} disabled={pending !== null} onClick={() => void share('share', false)}>{live ? 'Make a new link' : leftOut.length ? `Share without ${leftOut.length === 1 ? 'this part' : `these ${parts(leftOut.length)}`}` : 'Switch the link on'}</Button> : null}
         {live ? <Button variant="danger" pending={pending === 'stop'} disabled={pending !== null} onClick={() => void stop()}>Switch off</Button> : null}
       </div>
       <p role="status" className="text-sm text-ink-soft">{said}</p>

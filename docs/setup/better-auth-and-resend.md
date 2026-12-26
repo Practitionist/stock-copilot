@@ -200,3 +200,17 @@ npm run build
 ```
 
 Then, in the browser: sign up, sign out, sign in, open an admin page as an investor (it must refuse), and change the session cookie by hand (it must sign you out).
+
+## Contact details to set before launch
+
+The grievance page and the forgot-password page show who to write to. Set both in the host's environment settings, then redeploy:
+
+| Variable | What it is |
+| --- | --- |
+| `GRIEVANCE_OFFICER_NAME` | The grievance officer's name, as it should be shown. |
+| `GRIEVANCE_CONTACT_EMAIL` | An address someone reads. |
+
+While they are unset, both pages say that no contact address is published and that a password cannot be reset on the test version. Never fill in a made-up address.
+
+Once set, someone who lost their password can write in. Confirm the account is theirs, then run `scripts/manage-user.mjs` to set a temporary password.
+

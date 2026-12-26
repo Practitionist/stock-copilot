@@ -18,5 +18,5 @@ export const MORE_NAV: readonly NavItem[] = [
   { href: '/settings', label: 'Settings', icon: Settings },
   { href: '/settings/privacy', label: 'Privacy centre', icon: ShieldCheck },
 ];
-/** Phone bottom bar: these four plus More. */
+/** Phone bottom bar: these four plus More. A screen from 640 px wide has room for all of PRIMARY_NAV. */
 export const PHONE_NAV = PRIMARY_NAV.slice(0, 4);

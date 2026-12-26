@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
@@ -178,6 +179,8 @@ export function AskScreen(props: AskScreenProps) {
   /** A report confirmed since the answer was written has filled the gap. */
   const offer = (uncovered: readonly { id: string; name: string }[]) => <AddReport companies={uncovered.filter((c) => !props.ownFigures.includes(c.id) && !board?.companies.some((b) => b.id === c.id && b.coverage))} from={conversationId} uploads={props.uploads !== null} />;
 
+  // The note and its button go, so the keyboard moves to the box they were about.
+  const consented = () => { setAiConsent(true); focusNext(() => input.current); };
   const composer = (
     <Composer
       size={started ? 'thread' : 'start'} question={question} onQuestion={(q) => { setQuestion(q); setLinkProblem(null); }} companies={companies.filter((c) => !board?.companies.some((b) => b.id === c.id))} onCompanies={setCompanies} onBoard={board?.companies ?? []}
@@ -200,7 +203,7 @@ export function AskScreen(props: AskScreenProps) {
         {status}
         <Workspace
           title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
-          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} />{fresh ? <div className="mx-auto max-w-2xl px-4 pb-5"><DocumentStart documents={documents} onPick={pick} /></div> : null}</>}
+          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={consented} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} />{fresh ? <div className="mx-auto max-w-2xl px-4 pb-5"><DocumentStart documents={documents} onPick={pick} /></div> : null}</>}
           board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} uncovered={uncovered} corner={corner} offer={offer} />}
         />
       </>
@@ -212,7 +215,7 @@ export function AskScreen(props: AskScreenProps) {
       {status}
       <h1 className="text-[1.75rem] sm:text-4xl">Ask about a company</h1>
       <p className="mt-2 mb-6 max-w-prose text-ink-soft">You get a short answer and a board of charts you can change. Every figure is checked against its source first.</p>
-      <AiNote ai={props.ai} consent={aiConsent} onConsent={() => setAiConsent(true)} />
+      <AiNote ai={props.ai} consent={aiConsent} onConsent={consented} />
       {composer}
       <div className="mt-8">
         {documents.length ? <DocumentStart documents={documents} onPick={pick} /> : company ? <Suggestions company={company} own={props.ownFigures.includes(company.id)} uploads={props.uploads !== null} uploaded={props.uploadedFor.includes(company.id)} initial={props.companies[0]?.id === company.id ? props.suggestions : null} onPick={pick} />

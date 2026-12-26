@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DataCategory, PrivacyOverview } from '@/contracts';
 import { NOTICE_VERSION } from '@/contracts';
+import { getAllowance } from '@/server/billing/ledger';
 import { db } from '@/server/db';
 import { policy } from '@/server/policy';
 import { listConsents } from './consent';
@@ -44,10 +45,13 @@ export async function getPrivacyOverview(userId: string): Promise<PrivacyOvervie
 /** Everything we hold about the person, by table. Also logs that a download was made. */
 export async function exportUserData(userId: string) {
   const data: Record<string, object[]> = {};
+  // First, because the first look in a period issues that period's allowance, which the tables below then include.
+  const allowance = await getAllowance(userId);
+  const plan = await db.plan.findUnique({ where: { id: allowance.planId }, select: { name: true } });
   // Together, but listed in the usual order. The connection pool sets how many run at once.
   const rows = await Promise.all(tableNames.map((name) => USER_TABLES[name].load(db, { id: userId })));
   tableNames.forEach((name, i) => { data[name] = rows[i]; });
   const now = new Date();
   await db.privacyRequest.create({ data: { userId, type: 'EXPORT', status: 'COMPLETED', dueAt: now, completedAt: now } });
-  return { generatedAt: now.toISOString(), noticeVersion: NOTICE_VERSION, leftOut: ['Password, sign-in tokens and two-factor keys, to keep your account safe', 'The original files you uploaded. Their text is here, and you can download the files from Documents'], data };
+  return { generatedAt: now.toISOString(), noticeVersion: NOTICE_VERSION, plan: { name: plan?.name ?? allowance.planId, quickAnswers: allowance.quick, fullReports: allowance.deep, resetsAt: allowance.resetsAt }, leftOut: ['Password, sign-in tokens and two-factor keys, to keep your account safe', 'The original files you uploaded. Their text is here, and you can download the files from Documents'], data };
 }

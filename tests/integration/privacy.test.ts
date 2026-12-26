@@ -4,6 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { Browser, PASSWORD, blockNetwork, call, closeDb, seedCatalogue, signUp, type Person } from './auth.support.ts';
 import { getIdentity, getSessionUser } from '@/server/auth/session';
 import { db } from '@/server/db';
+import { getAllowance } from '@/server/billing/ledger';
 import { documentStorage } from '@/server/filings/storage';
 import { assertConsent, purgeExpiredRecords } from '@/server/privacy';
 import { STAFF_AUTHORED, USER_TABLES, countTables, type UserTable } from '@/server/privacy/inventory';
@@ -102,6 +103,14 @@ describe('download', () => {
     const text = JSON.stringify(response.body);
     assert.ok(!text.includes('SECRETVALUE') && !text.includes('"password"') && !text.includes('"token"') && !text.includes(other.email));
     assert.equal((await call(exportRoute.GET, new Browser().request('/api/privacy/export'))).status, 401);
+  });
+
+  it('gives the plan and allowance the site shows, not columns nothing reads', async () => {
+    const p = await signUp();
+    const { body } = await call(exportRoute.GET, p.browser.request('/api/privacy/export'));
+    const shown = await getAllowance(p.id);
+    assert.deepEqual(body.plan, { name: (await db.plan.findUniqueOrThrow({ where: { id: shown.planId } })).name, quickAnswers: shown.quick, fullReports: shown.deep, resetsAt: shown.resetsAt });
+    assert.doesNotMatch(JSON.stringify(body), /planTier|creditBalance|Starter Free|onboardingStep|onboardingPreferences/);
   });
 });
 

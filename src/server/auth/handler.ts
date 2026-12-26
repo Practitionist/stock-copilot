@@ -14,7 +14,7 @@ export async function handleAuth(request: Request): Promise<Response> {
   // Staff actions exist only under /api/admin, where each one is checked and audited.
   if (path === '/admin' || path.startsWith('/admin/')) return refuse(404, 'NOT_FOUND', 'Not found.');
   if (isEmailPath(path) && !emailEnabled()) {
-    return refuse(503, 'NOT_CONFIGURED', 'We cannot send emails yet, so nothing was sent. To get back into your account, contact us through the grievance page. We will confirm it is you and set a temporary password.');
+    return refuse(503, 'NOT_CONFIGURED', 'We cannot send emails yet, so nothing was sent. The forgot password page says what you can do.');
   }
   const limits = accountLimits(path, request.method === 'POST' ? await request.clone().json().catch(() => null) : null, request.headers);
   limits.catch(() => undefined); // the hook reports it; nobody may be waiting yet

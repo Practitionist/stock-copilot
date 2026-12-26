@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -27,12 +28,12 @@ export function InboxList({ items, unread, charts }: { items: NotificationView[]
   };
   const all = async () => {
     setPending(true);
-    try { await markRead(null); setRead(new Set(items.map((i) => i.id))); router.refresh(); } catch (e) { toast({ title: 'Not marked as read', description: errorText(e), tone: 'error' }); } finally { setPending(false); }
+    try { await markRead(null); setRead(new Set(items.map((i) => i.id))); focusNext(() => document.getElementById('unread-count')); router.refresh(); } catch (e) { toast({ title: 'Not marked as read', description: errorText(e), tone: 'error' }); } finally { setPending(false); }
   };
   return (
     <>
       <div className="flex min-h-11 items-center justify-between gap-3">
-        <p role="status" className="text-sm text-ink-soft">{unread === 0 ? 'Everything is read.' : `${unread} unread`}</p>
+        <p id="unread-count" role="status" className="text-sm text-ink-soft">{unread === 0 ? 'Everything is read.' : `${unread} unread`}</p>
         {unread > 0 ? <Button variant="quiet" size="sm" pending={pending} onClick={() => void all()}>Mark all as read</Button> : null}
       </div>
       <ul className="divide-y divide-rule border-y border-rule">

@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ export function CancelPlan({ planName, accessUntil }: { planName: string; access
   const cancel = () => action.run(async () => {
     await api('/api/billing/cancel', 'POST');
     setOpen(false);
+    focusNext(() => document.querySelector('main h1'));
     router.refresh();
   });
   return (

@@ -77,7 +77,7 @@ async function Portfolio({ loading }: { loading: Promise<Loaded> }) {
         <>
           <Section title="Summary" className="pt-0"><Summary portfolio={portfolio} /></Section>
           <Section title="How it is spread"><HoldingsMaps maps={holdingMaps(portfolio)} /></Section>
-          <Section title="Holdings"><Holdings portfolio={portfolio} trends={trends} /></Section>
+          <Section id="holdings" title="Holdings"><Holdings portfolio={portfolio} trends={trends} /></Section>
           <Section title="Import holdings" description="From another broker, or a newer file from the same one. You see what changes before anything is saved."><ImportHoldings key={portfolio.id} defaultName={portfolio.name} primary={false} /></Section>
         </>
       )}

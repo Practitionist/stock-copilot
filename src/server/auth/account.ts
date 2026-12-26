@@ -11,7 +11,7 @@ export interface AccountView {
   /** 'password' and/or 'google'. Google-only accounts confirm sensitive actions by signing in again. */
   signInMethods: string[];
 }
-const DEFAULTS = { market: 'IN', explainLevel: 'PLAIN', baseCurrency: 'INR', digest: true, theme: 'system' } as const;
+const DEFAULTS = { market: 'IN', explainLevel: 'PLAIN', baseCurrency: 'INR', digest: false, theme: 'system' } as const;
 
 export async function getAccount(userId: string): Promise<AccountView> {
   const row = await db.user.findUniqueOrThrow({ where: { id: userId }, include: { preference: true, accounts: { select: { providerId: true } } } });

@@ -28,7 +28,8 @@ const inUpload = (s: Subject) => ({ filing: { ownerUserId: s.id } });
  * Secrets (passwords, tokens, two-factor keys) are left out of the download on purpose.
  */
 export const USER_TABLES = {
-  User: table('account', 'delete', 'user', (s) => ({ id: s.id })),
+  // Left out: columns from an earlier design that nothing reads. The plan and allowance are in the other tables.
+  User: table('account', 'delete', 'user', (s) => ({ id: s.id }), { omit: { planTier: true, creditBalance: true, onboardingStep: true, onboardingPreferences: true } }),
   Session: table('account', 'delete', 'session', own, { omit: { token: true } }),
   Account: table('account', 'delete', 'account', own, { omit: { password: true, accessToken: true, refreshToken: true, idToken: true } }),
   TwoFactor: table('account', 'delete', 'twoFactor', own, { omit: { secret: true, backupCodes: true } }),

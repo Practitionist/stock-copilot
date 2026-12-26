@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { Browser, blockNetwork, call, closeDb, signUp } from './auth.support.ts';
 import { clearMarket, makeFiling, makeInstrument, makeMetric } from '../fixtures/market/factories.ts';
@@ -6,6 +7,7 @@ import * as cronRoute from '@/app/api/cron/[job]/route';
 import { db } from '@/server/db';
 import { resetEnvForTests } from '@/server/env';
 import { sendDigests } from '@/server/jobs/digest';
+import { getAccount } from '@/server/auth/account';
 import { followUp } from '@/server/jobs/follow-up';
 import { runJob, startJob } from '@/server/jobs/job-run';
 import { coverageTargets, sweepStuckRuns } from '@/server/jobs/jobs';
@@ -105,16 +107,30 @@ describe('after new data', () => {
     assert.equal((await db.thesis.findUniqueOrThrow({ where: { id: thesis.id } })).status, 'BROKEN');
     assert.equal(await db.notification.count({ where: { userId: p.id, type: 'THESIS_CHANGED' } }), 1);
   });
-  it('sends one digest a week, only to people with news who want it', async () => {
-    const [reader, quiet, optedOut] = [await signUp(), await signUp(), await signUp()];
+  it('sends one digest a week, only to people with news who chose it', async () => {
+    const [reader, quiet, optedOut, never] = [await signUp(), await signUp(), await signUp(), await signUp()];
     const [i, silent] = [await makeInstrument(), await makeInstrument()];
     await makeFiling(i.id, [], { filedAt: new Date('2026-12-22') });
     await makeFiling(i.id, [], { filedAt: new Date('2026-12-22'), ownerUserId: quiet.id, licence: 'USER' });
-    for (const [p, id] of [[reader, i.id], [quiet, silent.id], [optedOut, i.id]] as const) await db.watchlist.create({ data: { userId: p.id, name: 'W', items: { create: [{ instrumentId: id }] } } });
-    await db.userPreference.upsert({ where: { userId: optedOut.id }, create: { userId: optedOut.id, digest: false }, update: { digest: false } });
+    for (const [p, id] of [[reader, i.id], [quiet, silent.id], [optedOut, i.id], [never, i.id]] as const) await db.watchlist.create({ data: { userId: p.id, name: 'W', items: { create: [{ instrumentId: id }] } } });
+    for (const [p, digest] of [[reader, true], [quiet, true], [optedOut, false]] as const) await db.userPreference.upsert({ where: { userId: p.id }, create: { userId: p.id, digest }, update: { digest } });
     const now = new Date('2026-12-24T06:00:00Z');
     await sendDigests(now); await sendDigests(now);
-    const notes = await db.notification.findMany({ where: { type: 'DIGEST', userId: { in: [reader.id, quiet.id, optedOut.id] } } });
+    const notes = await db.notification.findMany({ where: { type: 'DIGEST', userId: { in: [reader.id, quiet.id, optedOut.id, never.id] } } });
     assert.deepEqual(notes.map((n) => [n.userId, n.body]), [[reader.id, '1 new filing from 1 company you follow.']]);
+  });
+  it('leaves the digest off until it is chosen, and switches it off for those who never saved their preferences', async () => {
+    const [fresh, never, saved] = [await signUp(), await signUp(), await signUp()];
+    assert.equal((await getAccount(fresh.id)).preferences.digest, false);
+    const setUp = new Date('2026-12-01T00:00:00Z'), later = new Date('2026-12-02T00:00:00Z');
+    for (const [p, updatedAt] of [[never, setUp], [saved, later]] as const) {
+      await db.userPreference.upsert({ where: { userId: p.id }, create: { userId: p.id, digest: true, updatedAt }, update: { digest: true, updatedAt } });
+      await db.user.update({ where: { id: p.id }, data: { onboardedAt: setUp } });
+    }
+    const sql = readFileSync('prisma/migrations/0016_digest_off/migration.sql', 'utf8');
+    await db.$executeRawUnsafe(sql.slice(sql.indexOf('UPDATE')));
+    const on = async (p: { id: string }) => (await db.userPreference.findUniqueOrThrow({ where: { userId: p.id } })).digest;
+    assert.deepEqual([await on(never), await on(saved)], [false, true]);
+    assert.equal((await db.userPreference.create({ data: { userId: fresh.id } })).digest, false);
   });
 });

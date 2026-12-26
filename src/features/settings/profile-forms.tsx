@@ -69,7 +69,7 @@ export function PreferencesForm({ preferences }: { preferences: AccountView['pre
       <RadioGroup name="explainLevel" legend="How much should answers explain?" defaultValue={preferences.explainLevel}
         options={[{ value: 'PLAIN', label: 'Plain', description: 'Explains terms as they come up.' }, { value: 'DETAILED', label: 'Detailed', description: 'Assumes you know the terms.' }]} />
       <Field label="Appearance" hint="On this device."><Select name="theme" value={theme} onChange={(e) => setChosen(e.target.value)} options={[{ value: 'system', label: 'Same as this device' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></Field>
-      <Switch name="digest" label="Weekly digest" description="A summary of changes to your theses." defaultChecked={preferences.digest} />
+      <Switch name="digest" label="Weekly digest" description="A note in your inbox once a week about companies you follow and your theses. It is not an email." defaultChecked={preferences.digest} />
       <ErrorText>{action.error}</ErrorText>
       <div><Button type="submit" pending={action.pending} disabled={!hydrated}>Save preferences</Button></div>
     </form>

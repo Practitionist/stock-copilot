@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
@@ -65,7 +66,7 @@ export function NomineeForm({ nominee }: { nominee: { name: string; contact: str
       <ErrorText>{action.error}</ErrorText>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="secondary" pending={action.pending} disabled={!hydrated}>Save nominee</Button>
-        {nominee ? <Button variant="quiet" onClick={() => void remove()}>Remove</Button> : null}
+        {nominee ? <Button variant="quiet" onClick={(e) => { const form = e.currentTarget.form; focusNext(() => form?.querySelector('input')); void remove(); }}>Remove</Button> : null}
       </div>
     </form>
   );
