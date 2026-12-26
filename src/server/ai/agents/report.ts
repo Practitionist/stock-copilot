@@ -5,8 +5,13 @@ import { list } from '../../../lib/board/rules.ts';
 import { shortName } from '../../../features/company/name.ts';
 import { longDate } from '../evidence/format.ts';
 import { safeLabel } from '../evidence/untrusted.ts';
+import { fundingOf } from '../evidence/lender-debt.ts';
+import { NOT_PAID, topicMetrics } from '../evidence/topics.ts';
 import { pickComparable } from '../tools/filing-tools.ts';
-import type { EvidenceIndex } from '../validation/answer.ts';
+import { addMetrics } from '../tools/market-tools.ts';
+import { checkText, type EvidenceIndex } from '../validation/answer.ts';
+import type { Fact } from '../validation/factsheet.ts';
+import { sayFacts } from '../validation/settle.ts';
 import type { CopilotSession } from './session.ts';
 
 /** What a full report can be made from. A plan may promise that and nothing else, and what was approved is answered step by step. */
@@ -36,6 +41,33 @@ export interface Finding { text: string; citationIds: string[] }
 export interface StepResult { step: string; findings: Finding[]; why: string | null }
 const inAnswer = (r: StepResult, cited: ReadonlySet<string>) => r.findings.some((f) => f.citationIds.some((id) => cited.has(id)));
 const citedIn = (a: Answer) => new Set([...a.headlineCitationIds, ...a.sections.flatMap((s) => s.blocks.flatMap((b) => b.citationIds))]);
+
+const FUNDING: readonly [RegExp, string][] = [[/\b(?:loans?|loan\s+book|lending|lends?|advances)\b/i, 'x:loans'], [/\bdeposits?\b/i, 'x:deposits'], [/\b(?:borrow\w*|debts?|owes?|funding)\b/i, 'x:debt']];
+const BAD_LOANS = new RegExp(NOT_PAID, 'gi');
+/**
+ * A step about figures we hold is never lost to the words of the model. Each measure of a refused sentence is told by our
+ * own code, and when nothing of the step is left, the measures its own words name. Newest year against the one before.
+ */
+export async function toldByCode(step: string, refused: readonly Finding[], kept: readonly Finding[], { input, ledger, deps }: CopilotSession): Promise<Finding[]> {
+  const measure = (f: Fact | undefined) => (f?.metricKeys?.length === 1 && f.company && !f.derived && f.periodType === 'ANNUAL' ? `${f.company.id} ${f.metricKeys[0]}` : null);
+  const of = (list: readonly Finding[]) => new Set(list.flatMap((x) => x.citationIds.flatMap((id) => measure(ledger.facts.get(id)) ?? [])));
+  const said = of(kept);
+  const tell = (wanted: Iterable<string>): Finding[] => [...wanted].filter((m) => !said.has(m)).flatMap((m) => {
+    const mine = [...ledger.facts.values()].filter((f) => f.value !== null && measure(f) === m), told = sayFacts(mine, { measures: 1, years: 2 });
+    return told && !checkText({ where: 'finding', ...told, requireCitation: true }, ledger).length ? [told] : [];
+  }).slice(0, MOST_TOLD);
+  const first = tell(of(refused));
+  if (first.length || kept.length) return first;
+  const wanted = new Set<string>(), words = step.replace(BAD_LOANS, ' ');
+  for (const i of input.instruments) {
+    const lines = i.entityType === 'BANK' || i.entityType === 'NBFC' ? FUNDING.filter(([p]) => p.test(words)).map(([, k]) => k) : [], { asked } = topicMetrics(step, i.entityType);
+    // A look-up that fails leaves the step as it was: said to be missing.
+    try { await Promise.all([lines.length ? fundingOf(i, 2, { deps, ledger }, { loans: true }) : null, asked.length ? addMetrics({ deps, ledger }, i, asked, 'ANNUAL', 2) : null]); } catch { continue; }
+    for (const k of [...lines, ...asked]) wanted.add(`${i.id} ${k}`);
+  }
+  return tell(wanted);
+}
+const MOST_TOLD = 5;
 
 /** Of one step this many sentences go back in at most. The rest is detail. */
 const PUT_BACK = 4;

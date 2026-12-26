@@ -6,6 +6,8 @@ import { lowerFirst } from '../tools/market-tools.ts';
 import { checkText } from '../validation/answer.ts';
 import { companyFinder } from '../validation/binding.ts';
 import { saysChange, labelOf } from '../validation/changes.ts';
+import { sayFacts } from '../validation/settle.ts';
+import type { Fact } from '../validation/factsheet.ts';
 import { saysMovement } from '../validation/direction.ts';
 import { extractNumbers, matchesFact, normaliseText } from '../validation/grounding.ts';
 import { clausesOf, gives, isIt, notesIn, SAYS_MISSING, saysTheSame } from '../validation/missing.ts';
@@ -45,6 +47,27 @@ function gapsApart(a: Answer, ledger: EvidenceLedger, find: Finder): Answer {
     return false;
   })));
   return { ...out, gaps: [...a.gaps, ...moved] };
+}
+const LONG_VIEW = /\b(?:years|since|trends?|histor\w*|decade|long(?:er)?[\s-]?term|over\s+time|saalon|saalo|pehle\s+se)\b|\b(?:19|20)\d\d\b|\bfy\s?'?\d\d/i;
+const SPAN_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+/**
+ * "7.39% in 2026, against 20.88% in 2023" beside sentences that look one year back reads as if it did too. It is set
+ * against the year before when we have that, and otherwise says how far back it goes. A question about more years keeps them.
+ */
+export function yearByYear(a: Answer, ledger: EvidenceLedger, question: string): Answer {
+  const find = companyFinder(ledger.companies.values()), yearOf = (f: Fact) => Number(f.periodEnd!.slice(0, 4));
+  const again = (text: string, ids: readonly string[]): Block | null => {
+    if (sentencesOf(text).length !== 1) return null;
+    const facts = ids.flatMap((id) => ledger.facts.get(id) ?? []).filter((f) => f.value !== null && f.metricKeys?.length === 1 && f.company && f.periodType === 'ANNUAL' && f.periodEnd && gives(text, f, find));
+    if (facts.length !== 2 || facts.length !== ids.length || facts[0]!.metricKeys![0] !== facts[1]!.metricKeys![0] || facts[0]!.company!.id !== facts[1]!.company!.id) return null;
+    const [now, then] = yearOf(facts[0]!) > yearOf(facts[1]!) ? [facts[0]!, facts[1]!] : [facts[1]!, facts[0]!], span = yearOf(now) - yearOf(then), m = /, against (\S+(?: (?:lakh )?crore| (?:billion|million))?) in the year to /.exec(text);
+    if (span < 2 || !m || !SPAN_WORDS[span - 2]) return null;
+    const before = LONG_VIEW.test(question) ? undefined : [...ledger.facts.values()].find((f) => f.value !== null && !f.derived && f.periodType === 'ANNUAL' && f.metricKeys?.length === 1 && f.metricKeys[0] === now.metricKeys![0] && f.company?.id === now.company!.id && f.periodEnd && yearOf(f) === yearOf(now) - 1);
+    if (before) { const told = sayFacts([now, before], { measures: 1, years: 2 }); if (told) return told; }
+    return { text: text.replace(m[0], `, against ${m[1]} ${SPAN_WORDS[span - 2]} years earlier, in the year to `), citationIds: [...ids] };
+  };
+  const head = again(a.headline, a.headlineCitationIds);
+  return { ...withBlocks(a, (b) => [again(b.text, b.citationIds) ?? b]), ...(head ? { headline: head.text, headlineCitationIds: head.citationIds } : {}) };
 }
 const ABOUT_ACCOUNTING = /\b(?:accruals?|accounting|accounts?|red\s+flags?|fraud\w*|manipulat\w*|earnings\s+quality|cook\w*|forensic|asli|sach)\b/i;
 /** The accruals ratio means nothing to most readers, so it is said only when the question is about the accounts. */
@@ -110,7 +133,12 @@ export function withAllPlaces(a: Answer, keys: readonly string[], ledger: Eviden
     return list && !checkText({ where: '', ...list, text: list.text.replace(/, (?:lowest|highest) first:/, ':'), requireCitation: true, title: NUMBERS }, ledger).length ? [list] : [];
   });
   if (!lists.length) return a;
-  const whole = (b: Block) => lists.some((l) => b.citationIds.every((id) => l.citationIds.includes(id))), rest = withBlocks(a, (b, title) => (title.startsWith(NUMBERS) && whole(b) ? [] : [b])), at = rest.sections.findIndex((s) => s.title === NUMBERS);
+  // A bank that stands beside the order is told once, with the reason.
+  const listed = new Set(lists.flatMap((l) => l.citationIds)), find = companyFinder(ledger.companies.values()), years = new Set(cited([...listed]).map((f) => `${f.metricKeys![0]} ${f.periodEnd!.slice(0, 4)}`));
+  const beside = [...ledger.facts.values()].filter((f) => f.unlike && f.value !== null && !f.derived && f.company && f.metricKeys?.length === 1 && f.periodType === 'ANNUAL' && years.has(`${f.metricKeys[0]} ${f.periodEnd?.slice(0, 4)}`)), told = new Set([...listed, ...beside.map((f) => f.id)]);
+  const again = (b: Block, s: string) => { const facts = cited(b.citationIds).filter((f) => f.value !== null && gives(s, f, find)); return facts.length > 0 && facts.every((f) => told.has(f.id)); };
+  for (const f of beside) { const list = lists.find((l) => cited(l.citationIds)[0]!.metricKeys![0] === f.metricKeys![0])!; list.text = `${list.text} ${shortName(f.company!)}, at ${displayValue(f.value, f.unit, f.currency)}, is not in this order, because ${f.unlike}.`; list.citationIds = [...list.citationIds, f.id]; }
+  const rest = withBlocks({ ...a, gaps: a.gaps.filter((g) => !(beside.length && /\bbeside the order and not in it, because\b/.test(g))) }, (b, title) => (title.startsWith(NUMBERS) ? (b.citationIds.every((id) => told.has(id)) ? [] : onlyThe(b, (s) => !again(b, s))) : [b])), at = rest.sections.findIndex((s) => s.title === NUMBERS);
   const sections = at < 0 ? [{ title: NUMBERS, blocks: lists }, ...rest.sections] : rest.sections.map((s, i) => (i === at ? { ...s, blocks: [...lists, ...s.blocks] } : s));
   const ends = new Set(cited(a.headlineCitationIds).map((f) => f.periodEnd?.slice(0, 10)));
   return { ...rest, sections, ...(ends.size === 1 && !/\b20\d\d\b/.test(a.headline) ? { headline: `In the year to ${longDate([...ends][0]!)}, ${a.headline}` } : {}) };
