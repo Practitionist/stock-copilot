@@ -29,9 +29,9 @@ import { findTerms } from '../validation/terms.ts';
 import { noSuchYear } from './asked-year.ts';
 import { planMemo, runDeep, type Plan, type ReportOutput } from './deep.ts';
 import { followGuide } from './guide.ts';
-import { account } from './report.ts';
+import { account, worthCharging } from './report.ts';
 import { documentsOnly, figuresNotThere, inDocument, preciseGaps, unsorted, notFound, saysNothing } from './documents.ts';
-import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons } from './polish.ts';
+import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons, yearByYear } from './polish.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -107,7 +107,8 @@ function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost:
   // What a document lacks is another matter than what our database lacks, so neither takes the other's place.
   const noted = { ...clean, gaps: papers ? [...figuresNotThere(session), ...accounts, ...ownNotes(clean, session), ...preciseGaps(clean.gaps, session).map(inDocument)] : withoutRepeats(ownNotes(clean, session), clean.gaps.filter((g) => !A_PICTURE.test(g)), session.ledger) };
   const sided = asked ? sidesByCompany(noted, session.ledger) : noted;
-  const full = papers ? sided : inPlainWords({ ...(many && !many.change ? withAllPlaces(sided, many.keys, session.ledger) : sided), gaps: withReasons(noted.gaps, session.ledger) });
+  const placed = papers ? sided : !many ? yearByYear(sided, session.ledger, question) : many.change ? sided : withAllPlaces(sided, many.keys, session.ledger);
+  const full = papers ? placed : inPlainWords({ ...placed, gaps: withReasons(placed.gaps, session.ledger) });
   if (!asked) return ledWith(full, lost, session.input, companyFinder(session.ledger.companies.values()));
   return withReframe(picks ? { ...full, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : full, asked === 'rules' && hasBothSides(full) ? REFRAME_NOTE : NO_ADVICE_NOTE);
 }
@@ -177,7 +178,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
   const { done, notes } = account(o.answer, steps);
   if (o.outcome === 'FACTS_ONLY') return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, 'This is not the full report of your plan. None of its steps could be written up.'] } };
   // Half a report is not what was paid for.
-  return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] }, chargeable: o.chargeable && written === true && done * 2 >= steps.length };
+  return { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] }, chargeable: o.chargeable && written === true && worthCharging(done, steps) };
 }
 async function run(asked: CopilotInput, deps: AiDeps, report: { of?: ReportOutput }): Promise<CopilotOutcome> {
   let input = asked;

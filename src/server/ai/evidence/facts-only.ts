@@ -3,7 +3,6 @@ import { yearCompared } from '../../finance/change.ts';
 import { changesTold, lackingNotes, loadMany, type Many } from '../agents/many.ts';
 import type { Answer, InstrumentRef } from '../../../contracts/index.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
-import { formatPeriod } from '../../../lib/format.ts';
 import { endSentence } from '../../../lib/text.ts';
 import { list } from '../../../lib/board/rules.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';

@@ -368,6 +368,13 @@ test('a company we do not have is called by its name, never answered with anothe
   await expect(page.getByRole('region', { name: 'Chat' }).getByText('We do not have HDFC Life in our list of companies yet. HDFC Bank is a different company.')).toBeVisible();
 });
 
+test('the last bar of a ranking has room above the line of its sources', async ({ page }) => {
+  await newBoard(page, 'Rank all private banks on provision coverage for FY2026');
+  await look(page, 'Board');
+  const chart = block(page, /^Provision coverage/).first(), bar = await chart.getByRole('list').last().boundingBox(), line = await chart.getByText(/^Figures to/).boundingBox();
+  expect(line!.y - (bar!.y + bar!.height)).toBeGreaterThan(12);
+});
+
 test('Back on a phone closes what is open first, and keeps the chat', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'a computer has no Back button under the thumb');
   await newBoard(page, 'What was the net margin of Infosys?');

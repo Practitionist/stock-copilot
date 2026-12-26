@@ -49,6 +49,7 @@ async function fillEverything(p: Person) {
   await db.savedScreen.create({ data: { userId, name: m, query: { m } } });
   await db.thesis.create({ data: { userId, instrumentId, title: m, summary: m, claims: { create: { ordinal: 0, text: m, kind: 'TEXT', checks: { create: { triggerKey: 'x', result: 'HOLDS', explanation: m } } } } } });
   await db.watchlist.create({ data: { userId, name: m, items: { create: { instrumentId } } } });
+  await db.companyLook.create({ data: { userId, instrumentId, visitAt: new Date(), state: { m } } });
   await db.investorPortfolio.create({ data: { userId, name: m, holdings: { create: { instrumentId, quantity: 1, avgCost: 2 } } } });
   const filing = await db.filing.create({ data: { ownerUserId: userId, instrumentId, type: 'OTHER', title: m, source: 'upload', licence: 'USER', chunks: { create: { ordinal: 0, text: m, tokenCount: 2 } }, report: { create: { status: 'CONFIRMED', read: { m }, edits: { m } } }, figures: { create: { basis: 'CONSOLIDATED', periodEnd: new Date('2026-03-31'), reportEnd: new Date('2026-03-31'), entityType: 'GENERAL', currency: 'INR', items: { m }, places: { m } } } } });
   await db.statementPeriod.create({ data: { instrumentId, filingId: filing.id, basis: 'CONSOLIDATED', periodType: 'ANNUAL', periodEnd: new Date('2026-03-31'), version: Math.floor(Math.random() * 1e9), fiscalLabel: 'FY2026', currency: 'INR', items: { m }, source: 'upload', licence: 'USER' } });
@@ -212,6 +213,14 @@ describe('erasure', () => {
     assert.ok(await db.conversation.findUnique({ where: { id: conversation.id } }));
   });
 
+  it('purges the rest when one part fails, and still says that it failed', async () => {
+    const old = new Date(Date.now() - 370 * 86_400_000), run = await db.aiRun.create({ data: { userId: null, createdAt: old, kind: 'QUICK_ANSWER', input: {} } });
+    const audit = await db.auditLog.create({ data: { action: 'x', target: 'y', createdAt: old } });
+    await db.$executeRaw`CREATE FUNCTION test_locked() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'consents are locked'; END $$`;
+    await db.$executeRaw`CREATE TRIGGER test_locked BEFORE DELETE ON consent_records EXECUTE FUNCTION test_locked()`;
+    try { await assert.rejects(purgeExpiredRecords(), /consents are locked/); } finally { await db.$executeRaw`DROP FUNCTION test_locked() CASCADE`; }
+    assert.deepEqual([await db.aiRun.count({ where: { id: run.id } }), await db.auditLog.count({ where: { id: audit.id } })], [0, 0]);
+  });
   it('purges kept records only when their time is up, and never a live account', async () => {
     const p = await signUp();
     const old = new Date(Date.now() - 370 * 86_400_000);

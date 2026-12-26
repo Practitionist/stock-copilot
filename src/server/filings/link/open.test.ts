@@ -29,7 +29,7 @@ const network: LinkNetwork = {
 };
 beforeEach(() => { site = { 'https://ir.example.com/q2.pdf': { headers: { 'content-type': 'application/pdf' }, body: PDF } }; asked = []; looked = []; names = { 'ir.example.com': ['23.45.67.89'], 'cdn.example.com': ['23.45.67.90'] }; setLinkNetworkForTests(network); });
 afterEach(() => { setLinkNetworkForTests(null); mock.restoreAll(); });
-const get = (url = 'https://ir.example.com/q2.pdf', before: (bytes: number) => Promise<void> = async () => undefined, limits = {}) => fetchPdf(url, before, limits);
+const get = (url = 'https://ir.example.com/q2.pdf', size: (bytes: number) => Promise<void> = async () => undefined, limits = {}, site: (host: string) => Promise<void> = async () => undefined) => fetchPdf(url, { site, size }, limits);
 const fails = (why: RegExp, url?: string, limits = {}) => assert.rejects(get(url, undefined, limits), (e: Error) => why.test(e.message) || assert.fail(e.message));
 
 describe('opening a link', () => {
@@ -77,6 +77,15 @@ describe('redirects', () => {
     assert.equal((await get('https://ir.example.com/go')).bytes.length, PDF.length);
     assert.deepEqual(asked.map((a) => a.url), ['https://ir.example.com/robots.txt', 'https://ir.example.com/go', 'https://cdn.example.com/robots.txt', 'https://cdn.example.com/file.pdf']);
     assert.ok(asked.every((a) => !a.headers.cookie && !a.headers.referer));
+  });
+  it('names every site once before anything is asked of it, so that each can be counted', async () => {
+    const met: string[] = [];
+    to('https://cdn.example.com/file.pdf'); site['https://cdn.example.com/file.pdf'] = { body: PDF };
+    await get('https://ir.example.com/go', undefined, {}, async (host) => { met.push(`${host} after ${asked.length}`); });
+    assert.deepEqual(met, ['ir.example.com after 0', 'cdn.example.com after 2']);
+    asked = [];
+    await assert.rejects(get('https://ir.example.com/go', undefined, {}, async (host) => { if (host.startsWith('cdn')) throw new Error('enough'); }), /enough/);
+    assert.ok(asked.every((a) => a.url.startsWith('https://ir.example.com/')));
   });
   it('checks each step like the first', async () => {
     names['inner.example.com'] = [near('192 168 0 10')];

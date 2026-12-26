@@ -393,6 +393,8 @@ erDiagram
 ```mermaid
 erDiagram
   User ||--o| UserPreference : "userId"
+  User ||--o{ CompanyLook : "userId"
+  Instrument ||--o{ CompanyLook : "instrumentId"
   User ||--o{ Watchlist : "userId"
   Watchlist ||--o{ WatchlistItem : "watchlistId"
   Instrument ||--o{ WatchlistItem : "instrumentId"
@@ -408,6 +410,13 @@ erDiagram
     String baseCurrency
     Boolean digest
     String theme
+  }
+  CompanyLook {
+    String userId PK
+    String instrumentId PK
+    Json state
+    DateTime visitAt
+    Json before
   }
   Watchlist {
     String id PK

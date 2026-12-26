@@ -34,6 +34,22 @@ model WatchlistItem {
   @@map("watchlist_items")
 }
 
+// What the "What's new" page last showed about a company this person follows, so that the next visit shows only what came
+// after. Holds dates, rule names and ids, no figures and no words of a document.
+model CompanyLook {
+  userId       String     @map("user_id")
+  instrumentId String     @map("instrument_id")
+  state        Json // server/whats-new/state.ts: what the latest visit showed
+  visitAt      DateTime   @map("visit_at") @db.Timestamptz(6) // when that visit began
+  before       Json? // what the visit before it showed; null while there has been one only
+  beforeAt     DateTime?  @map("before_at") @db.Timestamptz(6)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@id([userId, instrumentId])
+  @@map("company_looks")
+}
+
 model InvestorPortfolio {
   id        String    @id @default(cuid())
   userId    String    @map("user_id")

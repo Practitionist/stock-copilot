@@ -25,7 +25,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (wait) return <TooManyViews title="Inbox" wait={wait} />;
   return (
     <>
-      <PageHeader title="Inbox" description="What changed in your theses and the companies you follow. Nothing is emailed." />
+      <PageHeader title="Inbox" description="What changed in your theses and the companies you follow. Nothing is emailed." actions={<LinkButton href="/portfolio/whats-new" variant="secondary" size="sm" prefetch={false}>What’s new</LinkButton>} />
       <Suspense key={JSON.stringify(query)} fallback={<SkeletonText lines={6} label="Loading your inbox" />}><Inbox userId={user.id} query={query} /></Suspense>
     </>
   );

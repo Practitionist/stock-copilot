@@ -27,9 +27,10 @@ export function ViewSwitch({ chart, table, source, fileName }: { chart: ReactNod
   const button = 'min-h-11 px-3 text-sm sm:min-h-8';
   return (
     <>
-      <div hidden={view !== 'chart'}>{chart}</div>
-      <div ref={ref} hidden={view !== 'table'}>{table}</div>
-      <div className="mt-3 flex items-start justify-between gap-x-4 border-t border-rule pt-1.5">
+      {/* The room above the line belongs to the picture: a board pushes the line down with a margin of its own. */}
+      <div hidden={view !== 'chart'} className="pb-3">{chart}</div>
+      <div ref={ref} hidden={view !== 'table'} className="pb-3">{table}</div>
+      <div className="flex items-start justify-between gap-x-4 border-t border-rule pt-1.5">
         <div className="min-w-0 grow basis-0 py-1.5 text-[13px] text-ink-faint sm:py-1">{source}</div>
         <div className="-mr-1 flex shrink-0 flex-wrap items-center justify-end">
           {view === 'table' ? <button type="button" onClick={download} className={cn(button, 'text-pen underline decoration-pen/40 underline-offset-4')}>Download CSV</button> : null}

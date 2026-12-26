@@ -18,6 +18,7 @@ import { asksForWarnings, warningsOf } from './agents/warnings';
 import { groupIn } from './evidence/groups';
 import { topicMetrics } from './evidence/topics';
 import { MANY } from './board/compose';
+import { cannotDo, whatWeHold } from './agents/report';
 import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents/copilot';
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
@@ -202,6 +203,12 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
   async function assertDeepLeft(userId: string): Promise<void> {
     if ((await billingService.getAllowance(userId)).deep.remaining <= 0) throw new AppError('ALLOWANCE_EXHAUSTED', 'You have used all your full reports. You can wait for your next allowance, buy a top-up or change plan.');
   }
+  /** A step of the person's own that nothing we hold can answer is said before it starts, while they can still change it. */
+  async function assertDoable(deps: AiDeps, userId: string, { own, request }: ApprovedPlan): Promise<void> {
+    if (!own.length) return;
+    const held = await whatWeHold({ input: { userId, instruments: await resolveInstruments(deps, request.instrumentIds) }, deps });
+    for (const step of own) { const why = cannotDo(step, held); if (why) throw new AppError('INVALID_INPUT', `This step cannot be done: "${step}". ${why.charAt(0).toUpperCase()}${why.slice(1)}. Change it or take it out.`); }
+  }
   /** Asked before the run exists, so a plan that cannot start now stays waiting instead of being used up. */
   async function assertCanStart(userId: string): Promise<void> {
     const p = await aiPermission({ userId, reserveMicroUsd: RESERVE_MICRO_USD.deep, configured: available() });
@@ -250,6 +257,7 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       const run = await existing;
       if (run) return replay(run, input);
       approved = await openPlan(userId, input.request.plan, input.request.idempotencyKey);
+      await assertDoable(deps, userId, approved);
       await assertCanStart(userId);
       await input.beforeReport?.();
     }

@@ -96,6 +96,25 @@ describe('a plan before a full report', () => {
     const kept = messages[1].content as PlanMessage;
     assert.deepEqual([kept.status, kept.plan.steps], ['APPROVED', mine]);
   });
+  it('is not free when the person adds steps that find nothing, and is when our side fails most of it', async () => {
+    // Researchers find ROCE. For a step about "nothing" they come back empty, and for one about "trouble" they fail.
+    const run = async (steps: string[]) => {
+      const p = await investor(), { plan } = await planned(p);
+      const mock = mockRuntime((_, prompt) => (/Write the memo from the findings/.test(prompt) ? answer : /Your task:[^"]*trouble/.test(prompt) ? { error: new Error('down') } : /Your task:[^"]*nothing/.test(prompt) ? { json: { findings: [], gaps: [] } } : /tool-result|tool-call/.test(prompt) ? { json: { findings: [{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }], gaps: [] } } : getRoce) as never);
+      const r = await approve(p, plan.planId, steps, { ...models(), deps: fakeDeps({ runtime: mock.runtime }) });
+      assert.ok(r.message?.type === 'answer' && r.message.outcome === 'VERIFIED', JSON.stringify(r.message));
+      return debits(r.runId);
+    };
+    const more = (word: string) => [1, 2, 3, 4].map((n) => `Look for ${word} number ${n}`);
+    assert.deepEqual(await run([STEPS[0], 'See how returns moved', ...more('nothing')]), { DEBIT: -1 });
+    assert.deepEqual(await run([STEPS[0], 'See how returns moved', ...more('trouble')]), { DEBIT: -1, REFUND: 1 });
+  });
+  it('says at once that a step of the person’s own cannot be done, and keeps the plan waiting', async () => {
+    const p = await investor(), { plan } = await planned(p), m = models(), none = { ...m, deps: { ...m.deps, filings: { ...m.deps.filings, listFilings: async () => [] } } };
+    await assert.rejects(approve(p, plan.planId, [STEPS[0], 'Read what an earlier report said on debt'], none), refusedWith('INVALID_INPUT', /cannot be done: "Read what an earlier report said on debt"\. We have no report of .*Change it or take it out/));
+    assert.equal(m.calls(), 0);
+    assert.equal(((await getOwnRun(p.id, plan.planId)).message as PlanMessage).status, 'WAITING');
+  });
   it('starts one run however often it is approved', async () => {
     const p = await investor();
     const { plan } = await planned(p);

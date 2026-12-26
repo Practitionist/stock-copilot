@@ -120,6 +120,7 @@ No row says Covered yet.
 | **FR-INB-01** The user sees thesis changes, new filings, resolved promises, results due, ... | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
 | **FR-INB-02** The same event is never sent twice | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
 | **FR-INB-03** Alerts can be marked read. The digest can be turned off | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
+| **FR-INB-05** What changed since the user last looked | `src/server/whats-new`, `src/app/(app)/portfolio/whats-new` | Exists | `src/server/whats-new/news.test.ts`, `tests/integration/whats-new.test.ts`, `tests/e2e/whats-new.spec.ts` | Exists |
 | **FR-INB-04** The digest can be sent by email | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
 
 ## My documents

@@ -70,15 +70,16 @@ sections: 2 to 6 parts of the board that would show the evidence best, the most 
 Do not answer the question. No figures, no findings, no advice, no promise of what will be found, no words an investor new to this would not know.
 `);
 
-export const WORKER = definePrompt('worker', '1.0.0', `
+export const WORKER = definePrompt('worker', '1.1.0', `
 You are one of several researchers. Do only your task, using the tools. Return findings: each is one or two sentences with citationIds.
-Return at most 8 findings, the most important first. Put what you could not find in gaps, without numbers.
+Return at most 8 findings, the most important first. Compare a figure with the year before. Go further back only when the question asks for a longer view, and then say how many years it spans. Put what you could not find in gaps, without numbers.
 `);
 
-export const WRITER = definePrompt('writer', '1.2.0', `
+export const WRITER = definePrompt('writer', '1.3.0', `
 Write the memo from the findings and the evidence below. Do not add anything that is not there.
 The reader approved the PLAN. Follow the order of its steps and put the board parts it names on the board. Every step that has findings gets at least one block. Our code says which steps could not be done, so do not write about that.
 Bring conflicting evidence together and say that it conflicts. Put the points that matter most first. Prefer the source's exact words where wording matters.
+Compare a figure with the year before. Go further back only when the question asks for a longer view, and then say how many years it spans.
 `);
 
 export const REPAIR = definePrompt('repair', '1.1.0', `

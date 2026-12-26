@@ -1,4 +1,5 @@
 import type { Answer, InstrumentRef, StatementLines } from '../../../contracts/index.ts';
+import { loanItem } from '../../../features/company/figures.ts';
 import type { AiDeps } from '../types.ts';
 import { displayValue, periodLabel } from './format.ts';
 import type { EvidenceLedger, FactInput } from './ledger.ts';
@@ -27,7 +28,7 @@ export async function fundingOf(instrument: InstrumentRef, periods: number, { de
       provenance: l.provenance, periodEnd: l.periodEnd, about: { metricKeys: [key], periodType: l.periodType, company: { id: instrument.id, name, country: instrument.country } }, // a level of its year, also where it is worked out
     })];
   };
-  const amount = (what: string, key: 'borrowings' | 'deposits' | 'grossAdvances', name: string) => ({ what, facts: lines.flatMap((l) => add(l, what, name, { value: l.values[key] ?? null, unit: 'currency', formulaVersion: null })) });
+  const amount = (what: string, key: 'borrowings' | 'deposits' | 'grossAdvances' | 'netAdvances', name: string) => ({ what, facts: lines.flatMap((l) => add(l, what, name, { value: l.values[key] ?? null, unit: 'currency', formulaVersion: null })) });
   return [
     amount('Borrowings', 'borrowings', 'x:debt'),
     ...(instrument.entityType === 'BANK' ? [amount('Deposits', 'deposits', 'x:deposits')] : []),
@@ -36,7 +37,8 @@ export async function fundingOf(instrument: InstrumentRef, periods: number, { de
       const share = part === null || whole === null ? null : deps.finance.calculate('percentage_share', { part, whole });
       return add(l, 'Equity to assets', 'x:equity_to_assets', { value: share?.value ?? null, unit: 'percent', formulaVersion: share?.formulaVersion ?? null });
     }) },
-    ...(loans ? [amount('Total loans', 'grossAdvances', 'x:loans')] : []),
+    // Most Indian balance sheets print loans only after the money set aside for bad ones.
+    ...(loans ? [loanItem(lines) === 'grossAdvances' ? amount('Total loans', 'grossAdvances', 'x:loans') : amount('Loans (after money set aside for bad ones)', 'netAdvances', 'x:loans')] : []),
   ];
 }
 /** The same for an answer without a model, in place of the debt ratios a lender has no use for. */

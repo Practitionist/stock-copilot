@@ -17,6 +17,7 @@ import { EditPortfolio, NewPortfolio } from '@/features/portfolio/manage';
 import { holdingMaps } from '@/features/portfolio/spread';
 import { Summary } from '@/features/portfolio/summary';
 import { Section } from '@/features/settings/parts';
+import { WhatsNewLine } from '@/features/whats-new/line';
 import { requireUser } from '@/server/auth/session';
 import { tooManyViews } from '@/server/lib/rate-limit';
 import { getPortfolio, listPortfolios } from '@/server/portfolio';
@@ -39,6 +40,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader title="Portfolio" description="What you own, what you paid for it, and whether you wrote down why. No advice on what to do with it."
         actions={<Suspense fallback={null}><AddAction loading={loading} /></Suspense>} />
+      <Suspense fallback={<p className="mb-6 border-l-2 border-rule pl-3 text-ink-soft">Looking for what is new…</p>}><WhatsNewLine userId={user.id} /></Suspense>
       <Suspense fallback={<SkeletonText lines={7} label="Loading your portfolio" />}><Portfolio loading={loading} /></Suspense>
     </>
   );

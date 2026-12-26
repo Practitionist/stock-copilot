@@ -73,17 +73,17 @@ export async function ingestUpload(input: UploadInput): Promise<FilingSummary> {
   }
 }
 
-/** Removes the stored file first: if that fails the row stays, so the file is never orphaned out of reach. */
+/** All or nothing: the file goes last, before the rows are let go. If either fails the document is still there, and deleting it again works. */
 export async function deleteUpload(userId: string, filingId: string): Promise<void> {
   const filing = await db.filing.findFirst({ where: { id: filingId, ownerUserId: userId } });
   if (!filing) throw new AppError('NOT_FOUND', 'We could not find that document.');
-  if (filing.storageKey) await documentStorage().delete(filing.storageKey);
   // The file of a link may be on its way into storage at this moment, to check figures against. It goes too.
   const onItsWay = !filing.storageKey && filing.sourceUrl && uploadMode().available ? `uploads/${userId}/${filing.contentHash}.pdf` : null;
   await db.$transaction(async (tx) => {
     // Saved answers and thesis checks may quote it. Whatever rests on it goes with the document.
     await removeSource(tx, userId, filing);
     await tx.filing.deleteMany({ where: { id: filingId, ownerUserId: userId } });
+    if (filing.storageKey) await documentStorage().delete(filing.storageKey);
   }, { timeout: 60_000 });
   if (onItsWay) await documentStorage().delete(onItsWay);
 }

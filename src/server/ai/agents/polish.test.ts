@@ -4,7 +4,7 @@ import type { Answer } from '../../../contracts/copilot.ts';
 import type { MetricPoint } from '../../../contracts/index.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import { BANK, EXAMPLE, US } from '../testing/fixtures.ts';
-import { hasBothSides, inPlainWords, polished, sidesByCompany, whyMissing, withAllPlaces, withReasons } from './polish.ts';
+import { hasBothSides, inPlainWords, polished, sidesByCompany, whyMissing, withAllPlaces, withReasons, yearByYear } from './polish.ts';
 
 const NEEDS_DEBT = 'Not enough data. Missing: total debt.';
 const point = (key: string, value: number | null, over: Partial<MetricPoint> = {}): MetricPoint => ({ key, periodType: 'ANNUAL', periodEnd: '2026-03-31', value, currency: null, status: value === null ? 'INSUFFICIENT_DATA' : 'OK', reason: value === null ? NEEDS_DEBT : null, formulaVersion: 't@1', provenance: null, ...over });
@@ -64,4 +64,26 @@ it('uses plain words', () => {
   assert.equal(whyMissing('Not enough data. Missing: inventory, inventory a year earlier.'), 'It needs inventory and inventory a year earlier, which the data we read does not have.');
   assert.equal(whyMissing('Not a meaningful measure for banks.'), 'Not a meaningful measure for banks.');
   assert.equal(whyMissing(null), null);
+});
+describe('a figure beside an older one', () => {
+  const two = () => { const ledger = new EvidenceLedger(), add = (value: number, periodEnd: string) => ledger.addMetric(EXAMPLE, point('profit_growth_yoy', value, { periodEnd }))!.id; return { ledger, add, now: add(7.39, '2026-03-31'), old: add(20.88, '2023-03-31') }; };
+  const said = (ids: string[]) => answer('Here is what we found.', [], [{ title: 'Growth and profit', blocks: [{ text: 'Example’s profit growth was 7.39% in the year to 31 March 2026, against 20.88% in the year to 31 March 2023.', citationIds: ids }] }]);
+  it('is set against the year before when we have it', () => {
+    const { ledger, add, now, old } = two(), before = add(9.1, '2025-03-31'), a = yearByYear(said([now, old]), ledger, 'Is it healthy? Explain in simple words.');
+    assert.deepEqual(a.sections[0]!.blocks, [{ text: 'Example Industries’ profit growth was 7.39% in the year to 31 March 2026, against 9.1% in the year to 31 March 2025.', citationIds: [now, before] }]);
+  });
+  it('says how far back it goes when that was asked, or nothing nearer is there', () => {
+    const { ledger, add, now, old } = two(), far = 'Example’s profit growth was 7.39% in the year to 31 March 2026, against 20.88% three years earlier, in the year to 31 March 2023.';
+    assert.equal(texts(yearByYear(said([now, old]), ledger, 'Is it healthy?'))[0], far);
+    add(9.1, '2025-03-31');
+    for (const q of ['How has growth changed over the last five years?', 'What changed since 2023?']) assert.equal(texts(yearByYear(said([now, old]), ledger, q))[0], far, q);
+  });
+});
+it('says each bank of a comparison once, and one that is measured otherwise with its reason', () => {
+  const ledger = new EvidenceLedger(), names: [string, number][] = [['Alpha', 75.8], ['Beta', 73.57], ['Delta', 67.21], ['Omega', 80.49]];
+  const ids = names.map(([n, v]) => ledger.addMetric({ ...BANK, id: `NSE:${n.toUpperCase()}`, symbol: n.toUpperCase(), name: `${n} Bank Limited` }, point('provision_coverage', v))!.id);
+  ledger.facts.get(ids[3]!)!.unlike = 'it counts loans already written off, and most of the others do not';
+  const a = withAllPlaces(answer('Alpha Bank had the highest provision coverage of the three banks in 2026, at 75.8%.', [ids[0]!], [{ title: 'What the numbers show', blocks: [{ text: 'Omega Bank’s provision coverage was 80.49% in the year to 31 March 2026. Beta Bank’s provision coverage was 73.57% in the year to 31 March 2026.', citationIds: [ids[3]!, ids[1]!] }] }], ['Provision coverage: Omega Bank, at 80.49% in 2026, stands beside the order and not in it, because it counts loans already written off, and most of the others do not.', 'Something else.']), ['provision_coverage'], ledger);
+  assert.deepEqual(texts(a), ['Provision coverage in the year to 31 March 2026, highest first: Alpha Bank 75.8%, Beta Bank 73.57%, Delta Bank 67.21%. Omega Bank, at 80.49%, is not in this order, because it counts loans already written off, and most of the others do not.']);
+  assert.deepEqual(a.gaps, ['Something else.']);
 });

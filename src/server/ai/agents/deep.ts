@@ -6,7 +6,7 @@ import { workerTools, writerTools } from '../tools/index.ts';
 import { CODE_GAPS } from '../validation/uncited.ts';
 import { checkText, isSafeUncited } from '../validation/answer.ts';
 import { draftSchema, outputOf, type AgentOutput } from './draft.ts';
-import { cannotDo, canShow, whatWeHold, withEveryStep, type StepResult } from './report.ts';
+import { cannotDo, canShow, toldByCode, whatWeHold, withEveryStep, type StepResult } from './report.ts';
 import type { CopilotSession } from './session.ts';
 
 export const planSchema = z.object({ steps: z.array(z.string().max(PLAN_LIMITS.stepChars)).min(1).max(PLAN_LIMITS.maxSteps), sections: z.array(planSectionSchema).max(8) });
@@ -43,12 +43,15 @@ export async function runDeep(session: CopilotSession): Promise<ReportOutput> {
   const held = await whatWeHold(session);
   let failure: string | null = null;
   const steps = await Promise.all(plan.steps.map(async (step): Promise<StepResult & { gaps: string[] }> => {
-    const why = cannotDo(step, held);
-    if (why) return { step, findings: [], why, gaps: [] };
+    const why = cannotDo(step, held), theirs = input.plan?.own?.includes(step) ?? false;
+    if (why) return { step, findings: [], why, gaps: [], theirs };
     const { output, stop } = await session.call('deep.worker', [SYSTEM, WORKER], `${session.brief()}\n\nYour task:\n- ${step}`, findingsSchema, LIMITS.worker, { tools: workerTools(session.toolContext) });
-    if (!output) { failure ??= stop; return { step, findings: [], why: 'the research for it did not finish', gaps: [] }; }
-    const findings = output.findings.filter((f) => checkText({ where: 'finding', text: f.text, citationIds: f.citationIds, requireCitation: true }, ledger).length === 0);
-    return { step, findings, why: findings.length ? null : output.findings.length ? 'what it found did not pass our checks' : 'it found nothing in our sources', gaps: output.gaps };
+    if (stop === 'cancelled' || input.signal.aborted) return { step, findings: [], why: 'the research for it did not finish', gaps: [] };
+    if (!output) failure ??= stop;
+    const all = output?.findings ?? [], passed = all.filter((f) => checkText({ where: 'finding', text: f.text, citationIds: f.citationIds, requireCitation: true }, ledger).length === 0);
+    const findings = [...passed, ...await toldByCode(step, all.filter((f) => !passed.includes(f)), passed, session)];
+    if (!output) return { step, findings, why: findings.length ? null : 'the research for it did not finish', gaps: [] };
+    return { step, findings, why: findings.length ? null : output.findings.length ? 'what it found did not pass our checks' : 'it found nothing in our sources', gaps: output.gaps, theirs: theirs && !output.findings.length && !findings.length };
   }));
   if (input.signal.aborted) return { answer: null, failure: 'cancelled' };
 

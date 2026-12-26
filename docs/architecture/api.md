@@ -152,6 +152,7 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | `GET`, `PATCH`, `DELETE /api/theses/[id]` | Session, own | Read, edit or archive, delete |
 | `POST /api/theses/draft` | Session, 15 an hour | A draft from the person's words. Saves nothing |
 | `POST /api/theses/[id]/recheck` | Session, own, 20 an hour | Check now |
+| `POST /api/whats-new/seen` | Session, 60 per 10 min | Sent by the page once it is on screen: what it showed of each followed company |
 | `GET`, `PATCH /api/notifications`, `PATCH .../[id]` | Session, own | Alerts, mark all or one as read |
 
 ### Boards: in code

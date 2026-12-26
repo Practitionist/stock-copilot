@@ -145,10 +145,11 @@ In-app alerts. Email stays off until a sending domain exists.
 
 | ID | Requirement | Priority | Phase | Accepted when |
 | --- | --- | --- | --- | --- |
-| FR-INB-01 | The user sees thesis changes, new filings, resolved promises, results due, billing notices and a weekly digest. | Must | R1 | Types match `Notification.type` in the schema. |
+| FR-INB-01 | The user sees thesis changes, new filings, resolved promises, results due, billing notices and, for those who switch it on, a weekly note about what is new. | Must | R1 | Types match `Notification.type` in the schema. |
 | FR-INB-02 | The same event is never sent twice. | Must | R1 | `(userId, dedupeKey)` is unique in the database. |
-| FR-INB-03 | Alerts can be marked read. The digest can be turned off. | Should | R1 | No digest is written when `UserPreference.digest` is false. |
+| FR-INB-03 | Alerts can be marked read. The weekly note is off until the user switches it on. | Should | R1 | No note is written when `UserPreference.digest` is false. The same news is never sent twice. |
 | FR-INB-04 | The digest can be sent by email. | Could | R2 | Needs `AUTH_EMAIL_ENABLED=true`, a verified domain and `EMAIL_UPDATES` consent. |
+| FR-INB-05 | One page tells the user what changed since they last looked, for the companies they own, watch or wrote a reason for. | Should | R1 | A first visit shows the newest year against the one before and says so. A later visit shows only what came after. Each change has its date and source. No prices, advice or ranking; companies follow the user’s own lists. Companies without figures are named. |
 
 ## My documents
 
