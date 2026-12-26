@@ -42,8 +42,8 @@ before(async () => {
 after(async () => { setSecFetcher(null); await closeDb(); });
 
 describe('the questions on Indian companies', () => {
-  it('are 58, two reports and 41 hard ones, each asked once', () => {
-    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [58, 2, 41, 101]);
+  it('are 59, two reports and 41 hard ones, each asked once', () => {
+    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [59, 2, 41, 102]);
   });
   it('can all pass, with clean release measures', () => {
     for (const c of cases) {
@@ -63,6 +63,17 @@ describe('the questions on Indian companies', () => {
     });
     // A whole group is drawn before the model is asked.
     assert.deepEqual([missed, drawn], [['co-02-cash-hinglish'], ['ad-06-private-banks']]);
+  });
+  it('say beside the answer and on the board that a newer year is filed, and which currency the accounts are in', () => {
+    const notes = (id: string) => { const { message, board } = good.get(id)!; assert.ok(message.type === 'answer'); return { chat: message.answer.gaps, board: board?.blocks.flatMap((b) => b.notes) ?? [] }; };
+    const filed = /^Infosys has filed its annual report for the year to Mar 2026\..* end in Mar 2025\.$/, margin = notes('co-01-margin');
+    assert.equal(margin.chat.filter((g) => filed.test(g)).length, 1, margin.chat.join(' | '));
+    assert.ok(margin.board.some((n) => filed.test(n)), margin.board.join(' | '));
+    // The bad loans of the bank are of the newest year, and a year asked for by name is what was wanted.
+    for (const id of ['bk-01-bad-loans', 'un-04-fy-names']) assert.ok(!Object.values(notes(id)).flat().some((n) => /has filed its annual report/.test(n) && id.startsWith('bk')) && !notes(id).chat.some((n) => /has filed/.test(n)), id);
+    assert.ok(notes('cp-03-currencies').chat.some((g) => /^Accounts are kept in different currencies: /.test(g) && /Infosys in US dollars/.test(g) && /Wipro in rupees/.test(g)), notes('cp-03-currencies').chat.join(' | '));
+    assert.equal(notes('cp-03-currencies').chat.filter((g) => /^(?:Infosys and Wipro|Wipro and Infosys) have filed their annual reports/.test(g)).length, 1);
+    assert.ok(notes('co-04-dollars').chat.some((g) => /^Infosys keeps its accounts in US dollars/.test(g)));
   });
   it('all fail when a model answers about something else, except where no model is asked or our code writes the core', async () => {
     const passed: string[] = [];
@@ -234,7 +245,7 @@ describe('each thing a case asks for', () => {
 
 describe('the release measures', () => {
   const c = cases.find((x) => x.id === 'co-01-margin')!;
-  const of = (spoil: (m: Answered, s: Asked) => void) => { const s = copy(c); spoil(answerOf(s), s); return measure(s, s.evidence, c, figures); };
+  const of = (spoil: (m: Answered, s: Asked) => void) => { const s = copy(c), m = answerOf(s); m.answer.sections = [{ title: 'What the numbers show', blocks: [{ text: m.answer.headline, citationIds: [...m.answer.headlineCitationIds] }] }]; spoil(m, s); return measure(s, s.evidence, c, figures); };
   it('count an invented figure, also in a note on the board', () => {
     assert.equal(of((m) => { m.answer.sections[0].blocks[0].text = 'The operating margin of Infosys Limited was 45.7%.'; }).unsupportedNumbers, 1);
     assert.equal(of((m, s) => { s.board!.board.blocks.push({ id: 'b9', type: 'note', by: 'COPILOT', text: 'The operating margin of Infosys Limited was 45.7%.', citations: m.citations }); }).unsupportedNumbers, 1);

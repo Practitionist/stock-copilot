@@ -24,13 +24,13 @@ function ByCompany({ block, names, points }: { block: CompareBlock; names: Names
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">{block.heading}</caption>
           <thead><tr>
-            <th scope="col" className="sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-left align-bottom font-semibold text-ink-soft">Company</th>
+            <th scope="col" className="sticky-col sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-left align-bottom font-semibold text-ink-soft">Company</th>
             {d.rows.map((r) => <th key={r.metricKey} scope="col" className="min-w-20 border-b border-rule-strong py-2 pl-4 text-right align-bottom leading-tight font-semibold">{wideLabel(r.metricKey)}{r.higherIsBetter === null ? null : <span className="mt-0.5 block text-[13px] font-normal text-ink-faint">{r.higherIsBetter ? 'higher is better' : 'lower is better'}</span>}</th>)}
           </tr></thead>
           <tbody>
             {block.companyIds.map((id) => (
               <tr key={id}>
-                <th scope="row" className={cn('sticky left-0 z-10 border-b border-rule bg-paper py-2.5 pr-4 text-left leading-tight', id === focus ? 'font-semibold' : 'font-normal')}>{names.company(id)}</th>
+                <th scope="row" className={cn('sticky-col sticky left-0 z-10 border-b border-rule bg-paper py-2.5 pr-4 text-left leading-tight', id === focus ? 'font-semibold' : 'font-normal')}>{names.company(id)}</th>
                 {d.rows.map((r) => {
                   const c = r.cells.find((x) => x.companyId === id), older = olderEnd(c?.point?.periodEnd, ends);
                   return <td key={r.metricKey} className={cn('tabular border-b border-rule py-2.5 pl-4 text-right whitespace-nowrap', id === focus && 'font-semibold')}>{c?.point?.value == null ? <NotAvailable reason={c?.reason} /> : formatMetric(c.point, shownUnit(r.metricKey, r.unit))}{older ? <span className="block text-[13px] font-normal text-ink-faint">{older}</span> : null}</td>;
@@ -59,7 +59,7 @@ export function LatestTable({ block, board, names }: { block: CompareBlock; boar
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">{block.heading}</caption>
           <thead><tr>
-            <th scope="col" className="sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-left font-semibold text-ink-soft">Measure</th>
+            <th scope="col" className="sticky-col sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-4 text-left font-semibold text-ink-soft">Measure</th>
             {block.companyIds.map((id) => <th key={id} scope="col" className="border-b border-rule-strong py-2 pl-5 text-right font-semibold">{names.company(id)}</th>)}
           </tr></thead>
           <tbody>
@@ -67,7 +67,7 @@ export function LatestTable({ block, board, names }: { block: CompareBlock; boar
               const all = r.cells.map((c) => c.point?.value ?? null);
               return (
                 <tr key={r.metricKey}>
-                  <th scope="row" className="sticky left-0 z-10 w-44 min-w-32 border-b border-rule bg-paper py-2.5 pr-4 text-left leading-tight font-normal">{r.label}</th>
+                  <th scope="row" className="sticky-col sticky left-0 z-10 w-44 min-w-32 border-b border-rule bg-paper py-2.5 pr-4 text-left leading-tight font-normal">{r.label}</th>
                   {r.cells.map((c) => (
                     <td key={c.companyId} className="tabular border-b border-rule py-2.5 pl-5 text-right whitespace-nowrap">
                       {c.point?.value == null ? <NotAvailable reason={c.reason} />

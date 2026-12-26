@@ -1,0 +1,120 @@
+import type { Answer } from '../../../contracts/copilot.ts';
+import { shortName } from '../../../features/company/name.ts';
+import { displayValue, longDate } from '../evidence/format.ts';
+import type { EvidenceLedger } from '../evidence/ledger.ts';
+import { lowerFirst } from '../tools/market-tools.ts';
+import { checkText } from '../validation/answer.ts';
+import { companyFinder } from '../validation/binding.ts';
+import { saysChange, labelOf } from '../validation/changes.ts';
+import { saysMovement } from '../validation/direction.ts';
+import { extractNumbers, matchesFact, normaliseText } from '../validation/grounding.ts';
+import { clausesOf, gives, isIt, notesIn, SAYS_MISSING, saysTheSame } from '../validation/missing.ts';
+import { countable, saysPlace } from '../validation/ranking.ts';
+import { sentencesOf } from '../validation/sentences.ts';
+
+/*
+ * The last touches on a checked answer, made by code: nothing is said twice, what we lack is no bad news about a company,
+ * and what is asked for is said in full. Every figure stays the one that was checked.
+ */
+type Block = Answer['sections'][number]['blocks'][number];
+type Finder = ReturnType<typeof companyFinder>;
+const FOR = 'Evidence that supports the company', AGAINST = 'Evidence to worry about', NUMBERS = 'What the numbers show';
+const withBlocks = (a: Answer, change: (b: Block, title: string) => Block[]): Answer => ({ ...a, sections: a.sections.map((s) => ({ ...s, blocks: s.blocks.flatMap((b) => change(b, s.title)) })).filter((s) => s.blocks.length) });
+/** Keeps some sentences of a block, as they are written. */
+const onlyThe = (b: Block, keep: (sentence: string) => boolean): Block[] => { const all = sentencesOf(b.text), left = all.filter(keep); return left.length === all.length ? [b] : left.length ? [{ ...b, text: left.map((s) => (/[.!?]$/.test(s) ? s : `${s}.`)).join(' ') }] : []; };
+const DAY = /\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*\s+\d{4}\b/giu;
+const saysMore = (s: string) => saysPlace(s) || saysChange(s) || s.split(/\P{L}+/u).some(saysMovement);
+
+/** A sentence whose every figure stands in the headline already, for the same measure, company and year. */
+function withoutHeadlineAgain(a: Answer, ledger: EvidenceLedger, find: Finder): Answer {
+  // A side that loses a sentence would no longer be a fair side.
+  return withBlocks(a, (b, title) => (title === FOR || title === AGAINST || b.citationIds.some((id) => ledger.passages.has(id)) ? [b] : onlyThe(b, (s) => {
+    if (a.headline.includes(s)) return false;
+    const facts = b.citationIds.flatMap((id) => ledger.facts.get(id) ?? []).filter((f) => f.value !== null && gives(s, f, find));
+    const loose = extractNumbers(normaliseText(s).replace(DAY, ' ')).some((n) => n.context === 'value' && !facts.some((f) => matchesFact({ ...n, claimedSign: 0 }, f)));
+    return !facts.length || loose || (saysMore(s) && !saysMore(a.headline)) || !facts.every((f) => a.headlineCitationIds.includes(f.id) && gives(a.headline, f, find));
+  })));
+}
+/** "Its free cash flow is not available" under "Evidence to worry about" reads like bad news. It is a gap in our data. */
+function gapsApart(a: Answer, ledger: EvidenceLedger, find: Finder): Answer {
+  const moved: string[] = [];
+  const out = withBlocks(a, (b) => (b.citationIds.some((id) => ledger.passages.has(id)) ? [b] : onlyThe(b, (s) => {
+    const clauses = clausesOf(s, find);
+    if (!SAYS_MISSING.test(s) || !clauses.length || clauses.some((c) => !c.missing)) return true;
+    for (const n of notesIn(s, find)) if (![...a.gaps, ...moved].some((g) => saysTheSame(n, g, find))) moved.push(n);
+    return false;
+  })));
+  return { ...out, gaps: [...a.gaps, ...moved] };
+}
+const ABOUT_ACCOUNTING = /\b(?:accruals?|accounting|accounts?|red\s+flags?|fraud\w*|manipulat\w*|earnings\s+quality|cook\w*|forensic|asli|sach)\b/i;
+/** The accruals ratio means nothing to most readers, so it is said only when the question is about the accounts. */
+const withoutAccruals = (a: Answer, ledger: EvidenceLedger): Answer => {
+  const out = withBlocks(a, (b) => { const facts = b.citationIds.map((id) => ledger.facts.get(id)); return facts.length && facts.every((f) => f?.metricKeys?.length === 1 && f.metricKeys[0] === 'accruals_ratio') ? [] : [b]; });
+  return out.sections.length ? out : a;
+};
+export function polished(a: Answer, { ledger, question, quick, keepsHeadline }: { ledger: EvidenceLedger; question: string; quick: boolean; /** Otherwise its figures are only said in the sections. */ keepsHeadline: boolean }): Answer {
+  const find = companyFinder(ledger.companies.values()), moved = gapsApart(a, ledger, find), apart = keepsHeadline ? withoutHeadlineAgain(moved, ledger, find) : moved;
+  return quick && !ABOUT_ACCOUNTING.test(question) ? withoutAccruals(apart, ledger) : apart;
+}
+
+/**
+ * Each side is told company by company when there are several. "Wipro in favour, Infosys to worry about" is a tip in
+ * disguise, so unless every company has both sides nobody's figures are called good or bad.
+ */
+export function sidesByCompany(a: Answer, ledger: EvidenceLedger): Answer {
+  const isSide = (title: string) => title === FOR || title === AGAINST;
+  const whose = (b: Block) => { const ids = new Set(b.citationIds.flatMap((id) => ledger.facts.get(id)?.company?.id ?? [...(ledger.passages.get(id)?.companyIds ?? [])])); return ids.size === 1 ? [...ids][0]! : null; };
+  const of = (title: string) => new Set(a.sections.filter((s) => s.title === title).flatMap((s) => s.blocks.map(whose))), [good, bad] = [of(FOR), of(AGAINST)], all = new Set([...good, ...bad]);
+  if (all.size < 2) return a;
+  const nameOf = (id: string | null) => { const c = id && ledger.companies.get(id); return c ? shortName(c) : null; };
+  if (all.has(null) || good.size !== all.size || bad.size !== all.size) {
+    const neutral = [...Map.groupBy(a.sections.filter((s) => isSide(s.title)).flatMap((s) => s.blocks), whose)].map(([id, blocks]) => ({ title: nameOf(id) ? `${NUMBERS}: ${nameOf(id)}` : NUMBERS, blocks }));
+    return { ...a, sections: [...Map.groupBy([...a.sections.filter((s) => !isSide(s.title)), ...neutral], (s) => s.title)].map(([title, same]) => ({ title, blocks: same.flatMap((s) => s.blocks) })) };
+  }
+  return { ...a, sections: a.sections.flatMap((s) => (isSide(s.title) ? [...Map.groupBy(s.blocks, whose)].map(([id, blocks]) => ({ title: s.title === FOR ? `Evidence that supports ${nameOf(id)}` : `Evidence to worry about at ${nameOf(id)}`, blocks })) : [s])) };
+}
+/** Whether both sides are really there. Only then are they promised. */
+export const hasBothSides = (a: Answer): boolean => a.sections.some((s) => s.title.startsWith('Evidence that supports')) && a.sections.some((s) => s.title.startsWith(AGAINST));
+
+/** Why there is no figure, in a sentence for someone who is not an accountant. */
+export function whyMissing(reason: string | null | undefined): string | null {
+  const needs = /^Not enough data\. Missing: (.+?)\.?$/.exec(reason ?? '')?.[1];
+  return needs ? `It needs ${needs.replace(/, ([^,]+)$/, ' and $1')}, which the data we read does not have.` : reason?.trim() ? reason.trim() : null;
+}
+/** The reason stands once beside each note about a figure we looked up and do not have. */
+export function withReasons(gaps: readonly string[], ledger: Pick<EvidenceLedger, 'facts' | 'companies'>): string[] {
+  const find = companyFinder(ledger.companies.values()), said = new Set<string>();
+  return gaps.map((g) => {
+    if (!g.startsWith('Not in the sources we have:')) return g;
+    const lacks = clausesOf(g, find), why = [...new Set([...ledger.facts.values()].flatMap((f) => (f.value === null && f.company && lacks.some((c) => c.who.length > 0 && isIt(c, f)) ? whyMissing(f.reason) ?? [] : [])))];
+    if (why.length !== 1 || said.has(why[0]!)) return g;
+    said.add(why[0]!);
+    return `${g} ${why[0]}`;
+  });
+}
+
+/** Every company's figure of one year, in order: "Net NPA in the year to 31 March 2026, lowest first: HDFC Bank 0.38%, ...". */
+function placesOf(key: string, year: string, ledger: EvidenceLedger): Block | null {
+  const mine = [...ledger.facts.values()].filter((f) => countable(f) && f.metricKeys![0] === key && f.periodType === 'ANNUAL' && f.periodEnd!.startsWith(year));
+  if (mine.length < 3) return null;
+  const low = lowerFirst(key), order = mine.sort((x, y) => (low ? x.value! - y.value! : y.value! - x.value!)), ends = new Set(mine.map((f) => f.periodEnd!.slice(0, 10))), label = labelOf(key);
+  return { text: `${label.charAt(0).toUpperCase()}${label.slice(1)} in ${ends.size === 1 ? `the year to ${longDate([...ends][0]!)}` : year}, ${low ? 'lowest' : 'highest'} first: ${order.map((f) => `${shortName(f.company!)} ${displayValue(f.value, f.unit, f.currency)}`).join(', ')}.`, citationIds: order.map((f) => f.id) };
+}
+/** A comparison of many names its year, and lists every place in place of only the first and the last. */
+export function withAllPlaces(a: Answer, keys: readonly string[], ledger: EvidenceLedger): Answer {
+  const cited = (ids: readonly string[]) => ids.flatMap((id) => ledger.facts.get(id) ?? []);
+  const lists = keys.slice(0, 4).flatMap((key) => {
+    const year = cited([a.headlineCitationIds, ...a.sections.flatMap((s) => s.blocks.map((b) => b.citationIds))].flat()).find((f) => f.metricKeys?.[0] === key && f.value !== null)?.periodEnd?.slice(0, 4), list = year ? placesOf(key, year, ledger) : null;
+    // That they stand in order is our own doing. The rest is checked like any other sentence.
+    return list && !checkText({ where: '', ...list, text: list.text.replace(/, (?:lowest|highest) first:/, ':'), requireCitation: true, title: NUMBERS }, ledger).length ? [list] : [];
+  });
+  if (!lists.length) return a;
+  const whole = (b: Block) => lists.some((l) => b.citationIds.every((id) => l.citationIds.includes(id))), rest = withBlocks(a, (b, title) => (title.startsWith(NUMBERS) && whole(b) ? [] : [b])), at = rest.sections.findIndex((s) => s.title === NUMBERS);
+  const sections = at < 0 ? [{ title: NUMBERS, blocks: lists }, ...rest.sections] : rest.sections.map((s, i) => (i === at ? { ...s, blocks: [...lists, ...s.blocks] } : s));
+  const ends = new Set(cited(a.headlineCitationIds).map((f) => f.periodEnd?.slice(0, 10)));
+  return { ...rest, sections, ...(ends.size === 1 && !/\b20\d\d\b/.test(a.headline) ? { headline: `In the year to ${longDate([...ends][0]!)}, ${a.headline}` } : {}) };
+}
+
+/** "YoY" is accountants' shorthand. */
+const plainly = (text: string) => text.replace(/\s*\(YoY\)/g, '').replace(/\bYoY\b/g, 'on a year earlier');
+export const inPlainWords = (a: Answer): Answer => ({ ...a, headline: plainly(a.headline), sections: a.sections.map((s) => ({ ...s, blocks: s.blocks.map((b) => ({ ...b, text: b.citationIds.length ? plainly(b.text) : b.text })) })), gaps: a.gaps.map(plainly), followUps: a.followUps.map(plainly) });

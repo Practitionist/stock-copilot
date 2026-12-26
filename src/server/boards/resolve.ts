@@ -20,6 +20,7 @@ import { log } from '@/server/lib/log';
 import { indianFiler, mergersOf } from '@/server/market/providers/sec/india';
 import { marketService } from '@/server/market';
 import type { SharedMarket } from '@/server/market/kept';
+import { newerFiled, newerNotes, type Unread } from '@/server/market/filed';
 import { latestPeriods } from '@/server/market/metrics';
 import type { OwnFigures } from '@/server/reports/private-figures';
 import { reportsBehind } from '@/server/reports/source';
@@ -80,7 +81,7 @@ export async function resolveBoard(record: BoardRecord, viewerId: string | null,
   const market = viewerMarket(viewerId, board.companyIds, shared);
   const yearly = measured.some((b) => b.type === 'tiles' || (b.type === 'chart' && b.kind === 'rank') || (b.type === 'compare' && b.over === 'latest'));
 
-  const [companies, history, lines, years, flags, screens, quotes, readable, own] = await Promise.all([
+  const [companies, history, lines, years, flags, screens, quotes, readable, own, unread] = await Promise.all([
     boardCompanies(board.companyIds, viewerId),
     keys.length ? market.getHistory(board.companyIds, keys, [...new Set([span.periodType, ...(yearly ? ['ANNUAL' as const] : [])])]) : [],
     Promise.all(lineIds.map(async (id) => [id, await market.getStatementLines(id, { periodType: span.periodType, limit: span.count })] as const)).then((r) => new Map(r)),
@@ -89,7 +90,7 @@ export async function resolveBoard(record: BoardRecord, viewerId: string | null,
     Promise.all(of('screen').map(async (b) => [b.id, await runScreen(b)] as const)).then((r) => new Map(r)),
     loadPassages(passages, viewerId),
     cited.length ? db.filing.findMany({ where: { AND: [{ id: { in: cited } }, visibleFiling(viewerId)] }, select: { id: true } }).then((r) => new Set(r.map((f) => f.id))) : new Set<string>(),
-    market.own(),
+    market.own(), newerFiled(board.companyIds),
   ]);
   const points = new Map(history.map((h) => [h.instrument.id, h.points]));
   const sources: Sources = { board, companies, points, lines, years, flags, screens, quotes, readable, own };
@@ -100,9 +101,21 @@ export async function resolveBoard(record: BoardRecord, viewerId: string | null,
       const { data, reason, notes = [], cautions = [] } = fill(b, sources);
       const companyIds = companiesOf(b, board).filter((id) => companies.has(id));
       const mine = data && b.type !== 'price' ? companyIds.filter((id) => own.has(id)).map((id) => companies.get(id)!.short) : [];
-      return { id: b.id, type: b.type, request: b, heading: headingOf(b, board, companies), companyIds, data, reason, ...(cautions.length ? { cautions } : {}), notes: [...notes.filter((n) => n !== null), ...(mine.length ? [`${list(mine)}: from your report. Only you see ${mine.length === 1 ? 'these' : 'their'} figures.`] : [])] } as ResolvedBlock;
+      return { id: b.id, type: b.type, request: b, heading: headingOf(b, board, companies), companyIds, data, reason, ...(cautions.length ? { cautions } : {}), notes: [...notes.filter((n) => n !== null), ...newerNotes(companyIds.filter((id) => { const u = unread.get(id); return u && endsAt(b.type, data, id, u); }), unread, (id) => companies.get(id)!.short), ...(mine.length ? [`${list(mine)}: from your report. Only you see ${mine.length === 1 ? 'these' : 'their'} figures.`] : [])] } as ResolvedBlock;
     }),
   };
+}
+
+/** Whether a block shows a figure of this company that ends with the accounts we hold, though a newer year has been filed. */
+function endsAt(type: BoardBlock['type'], data: unknown, id: string, { held }: Unread): boolean {
+  const newest = (ends: readonly (string | null | undefined)[]) => ends.flatMap((e) => e ?? []).sort().at(-1)?.slice(0, 7) === held.slice(0, 7);
+  const d = data as Partial<Record<'tiles' | 'series' | 'rows' | 'lines', unknown[]>> & { line?: StatementLines; reportedEnds?: string[] } | null;
+  if (!d) return false;
+  if (type === 'tiles') return (d.tiles as { companyId: string; series: MetricSeries }[]).some((t) => t.companyId === id && newest([t.series.latest?.value != null ? t.series.latest.periodEnd : null]));
+  if (type === 'compare' && d.rows) return (d.rows as { cells: CompareCell[] }[]).some((r) => r.cells.some((c) => c.companyId === id && newest([c.point?.periodEnd])));
+  if (type === 'chart' || type === 'compare') return (d.series as { companyId: string; ends: (string | null)[]; values: (number | null)[] }[]).some((x) => x.companyId === id && newest(x.ends.filter((_, i) => x.values[i] !== null)));
+  if (type === 'statements') return newest((d.lines as StatementLines[]).map((l) => l.periodEnd));
+  return (type === 'moneyFlow' && newest([d.line?.periodEnd])) || (type === 'scenario' && newest(d.reportedEnds ?? []));
 }
 
 type ScreenResult = Awaited<ReturnType<typeof marketService.runScreen>> | { problem: string };

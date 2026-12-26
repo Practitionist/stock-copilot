@@ -340,3 +340,30 @@ test('a company we do not have is called by its name, never answered with anothe
   await say(page, 'HDFC Life ka profit');
   await expect(page.getByRole('region', { name: 'Chat' }).getByText('We do not have HDFC Life in our list of companies yet. HDFC Bank is a different company.')).toBeVisible();
 });
+
+test('Back on a phone closes what is open first, and keeps the chat', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a computer has no Back button under the thumb');
+  await newBoard(page, 'What was the net margin of Infosys?');
+  const chat = page.url(), sources = page.getByRole('button', { name: /^All sources/ }), open = page.getByRole('dialog');
+  await look(page, 'Chat');
+  await sources.click();
+  await expect(open).toBeVisible();
+  await page.goBack();
+  await expect(open).toHaveCount(0);
+  expect(page.url()).toBe(chat);
+  // Closed with its own button it leaves nothing behind that Back would stop at.
+  await sources.click();
+  await open.getByRole('button', { name: 'Close' }).click();
+  await expect(open).toHaveCount(0);
+  await page.goBack();
+  await expect(page).not.toHaveURL(chat);
+  await page.goForward();
+  // A link inside a panel leads on, and Back from there comes to the chat.
+  await page.goto(chat, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^More/ }).last().click();
+  await open.getByRole('link', { name: /^Settings/ }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page.goBack();
+  await expect(page).toHaveURL(chat);
+  await expect(open).toHaveCount(0);
+});

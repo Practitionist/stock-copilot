@@ -24,6 +24,7 @@ import { changeHeadline, lackingNotes, marginNotes, needsNoTools, readyFor, with
 import { ABOUT_BOARD } from '../board/when.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { documentsOnly, figuresNotThere, inDocument, notFound, saysNothing } from './documents.ts';
+import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons } from './polish.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -58,21 +59,26 @@ function withoutRepeats(ours: readonly string[], theirs: readonly string[], { co
   const find = companyFinder(companies?.values() ?? []);
   return [...ours, ...theirs.filter((g) => !ours.some((o) => saysTheSame(g, o, find)))];
 }
+/** "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick. */
+function picksOne(a: Answer, { ledger }: CopilotSession): boolean {
+  const companiesIn = companyFinder(ledger.companies.values());
+  const compared = new Set(usesOf(a).flatMap((u) => u.citationIds).flatMap((id) => [ledger.facts.get(id)?.company?.id ?? [], ...(ledger.passages.get(id)?.companyIds ?? [])].flat())).size > 1;
+  return parseComparison(a.headline, companiesIn) !== null || (compared && new Set(companiesIn(a.headline).map((c) => c.id)).size === 1);
+}
 /** `asked`: who noticed that advice was asked for. Only the gate's own cases were written as two sides, so only they are called that. */
 function finalise(answer: Answer, session: CopilotSession, asked: AskedBy): Answer {
   const { question } = session.input;
   const lead = asked ? null : changeHeadline(session), papers = Boolean(session.input.documents?.length);
-  const clean = cleanUncited(lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, session.ledger, question);
+  const led = lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, picks = asked !== null && picksOne(led, session);
+  const clean = cleanUncited(papers ? led : polished(led, { ledger: session.ledger, question, quick: session.input.depth === 'quick', keepsHeadline: !picks }), session.ledger, question);
   const ours = papers ? [...new Set(usesOf(clean).flatMap((u) => u.citationIds))].flatMap((id) => session.ledger.facts.get(id)?.label ?? []) : [];
   const accounts = ours.length ? [`${ACCOUNTS_NOTE}${ours.slice(0, 4).join('; ')}${ours.length > 4 ? ' and others' : ''}.`] : [];
   // What a document lacks is another matter than what our database lacks, so neither takes the other's place.
   const noted = { ...clean, gaps: papers ? [...figuresNotThere(session), ...accounts, ...ownNotes(clean, session), ...clean.gaps.map(inDocument)] : withoutRepeats(ownNotes(clean, session), clean.gaps, session.ledger) };
-  if (!asked) return noted;
-  // "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick.
-  const companiesIn = companyFinder(session.ledger.companies.values());
-  const compared = new Set(usesOf(noted).flatMap((u) => u.citationIds).flatMap((id) => [session.ledger.facts.get(id)?.company?.id ?? [], ...(session.ledger.passages.get(id)?.companyIds ?? [])].flat())).size > 1;
-  const picks = parseComparison(noted.headline, companiesIn) !== null || (compared && new Set(companiesIn(noted.headline).map((c) => c.id)).size === 1);
-  return withReframe(picks ? { ...noted, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : noted, asked === 'rules' ? REFRAME_NOTE : NO_ADVICE_NOTE);
+  const { many } = session.input, sided = asked ? sidesByCompany(noted, session.ledger) : noted;
+  const full = papers ? sided : inPlainWords({ ...(many && !many.change ? withAllPlaces(sided, many.keys, session.ledger) : sided), gaps: withReasons(noted.gaps, session.ledger) });
+  if (!asked) return full;
+  return withReframe(picks ? { ...full, headline: NEUTRAL_HEADLINE, headlineCitationIds: [] } : full, asked === 'rules' && hasBothSides(full) ? REFRAME_NOTE : NO_ADVICE_NOTE);
 }
 /** "10 saal ka dikhao": the board was changed and there is nothing to say about a figure. The reply is what the board did, in our words, and free like any plain order. */
 function boardOnly(draft: Answer, session: CopilotSession): CopilotOutcome {

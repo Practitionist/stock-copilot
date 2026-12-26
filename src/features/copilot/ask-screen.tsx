@@ -200,7 +200,7 @@ export function AskScreen(props: AskScreenProps) {
         {status}
         <Workspace
           title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
-          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} />{fresh ? <div className="mx-auto max-w-2xl px-4 pb-5"><DocumentStart documents={documents} onPick={pick} /></div> : null}</>}
+          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} aiOn={aiConsent && props.ai.configured} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} />{fresh ? <div className="mx-auto max-w-2xl px-4 pb-5"><DocumentStart documents={documents} onPick={pick} /></div> : null}</>}
           board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} uncovered={uncovered} corner={corner} offer={offer} />}
         />
       </>

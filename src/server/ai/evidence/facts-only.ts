@@ -2,6 +2,7 @@ import { sharedYear } from '../../finance/change.ts';
 import { changesTold, lackingNotes, type Many } from '../agents/many.ts';
 import type { Answer, InstrumentRef } from '../../../contracts/index.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
+import { formatPeriod } from '../../../lib/format.ts';
 import { endSentence } from '../../../lib/text.ts';
 import { list } from '../../../lib/board/rules.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
@@ -14,6 +15,7 @@ import { EvidenceLedger } from './ledger.ts';
 import { asksWhatLenderOwes, lenderDebt } from './lender-debt.ts';
 import { choosePassages } from './passages.ts';
 import { isRiskQuestion, overviewMetrics, RISK_QUERY, searchTerms, topicMetrics } from './topics.ts';
+import { whyMissing } from '../agents/polish.ts';
 import { companiesInQuestion } from './names.ts';
 import { safeLabel } from './untrusted.ts';
 
@@ -66,7 +68,8 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
     else for (const i of instruments) facts.push(...(await addMetrics({ deps, ledger }, i, keys, 'ANNUAL', 1)).facts.filter((f) => f.value !== null));
     for (const k of keys) {
       const d = METRIC_BY_KEY.get(k)!, low = d.higherIsBetter === false, mine = facts.filter((f) => f.metricKeys?.[0] === k).sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!));
-      if (mine.length) sections.push({ title: `${d.label}, ${low ? 'lowest' : 'highest'} first`, blocks: mine.map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
+      const ends = new Set(mine.map((f) => formatPeriod(f.periodEnd!)));
+      if (mine.length) sections.push({ title: `${d.label}${ends.size === 1 ? ` in the year to ${[...ends][0]}` : ''}, ${low ? 'lowest' : 'highest'} first`, blocks: mine.map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
       const absent = instruments.filter((i) => !mine.some((f) => f.company!.id === i.id));
       if (absent.length && !input.many) gaps.push(`${d.label} is not available for ${list(absent.map(nameOf))}.`);
     }
@@ -95,7 +98,9 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
       }
     } else if (byKey.length) sections.push({ title: `Figures: ${nameOf(instrument)}`, blocks: byKey.flat().map(factBlock) });
     const absent = (general ? keys : topic.asked).filter((k) => !facts.some((f) => f.value !== null && f.metricKeys?.[0] === k));
-    if (absent.length) gaps.push(`Not available for ${nameOf(instrument)}: ${absent.map((k) => METRIC_BY_KEY.get(k)?.label).join(', ')}.`);
+    // Said once for all that lack the same thing.
+    const why = Map.groupBy(absent, (k) => whyMissing(facts.find((f) => f.metricKeys?.[0] === k)?.reason) ?? '');
+    for (const [reason, ks] of why) gaps.push(`Not available for ${nameOf(instrument)}: ${ks.map((k) => METRIC_BY_KEY.get(k)?.label).join(', ')}.${reason ? ` ${reason}` : ''}`);
   }
 
   const blocks = quotes.map(({ passage, id, quote }) => { ledger.showQuote(id, quote); return { text: `${safeLabel(passage.filing.title, 80)}: "${quote}"`, citationIds: [id] }; });

@@ -24,11 +24,11 @@ export function StatementTable({ s, lines, name }: { s: Statement; lines: readon
       <div role="region" aria-label={caption} tabIndex={0} className="max-w-full overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">{caption}, {unit.name}</caption>
-          <thead><tr><th scope="col" className="sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-3 text-left font-semibold text-ink-soft">Line</th>{lines.map((l) => <th key={l.periodEnd} scope="col" className="border-b border-rule-strong py-2 pl-5 text-right font-semibold whitespace-nowrap text-ink-soft">{formatPeriod(l.periodEnd)}</th>)}</tr></thead>
+          <thead><tr><th scope="col" className="sticky-col sticky left-0 z-10 border-b border-rule-strong bg-paper py-2 pr-3 text-left font-semibold text-ink-soft">Line</th>{lines.map((l) => <th key={l.periodEnd} scope="col" className="border-b border-rule-strong py-2 pl-5 text-right font-semibold whitespace-nowrap text-ink-soft">{formatPeriod(l.periodEnd)}</th>)}</tr></thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.key}>
-                <th scope="row" className={cn('sticky left-0 z-10 max-w-44 min-w-36 border-b border-rule bg-paper py-2 pr-3 text-left sm:max-w-none', row.total ? 'font-semibold' : 'font-normal')}>{row.label}</th>
+                <th scope="row" className={cn('sticky-col sticky left-0 z-10 max-w-44 min-w-36 border-b border-rule bg-paper py-2 pr-3 text-left sm:max-w-none', row.total ? 'font-semibold' : 'font-normal')}>{row.label}</th>
                 {lines.map((l) => {
                   const v = l.currency === newest.currency ? rowValue(l, row.key) : null;
                   return <td key={l.periodEnd} className={cn('tabular border-b border-rule py-2 pl-5 text-right whitespace-nowrap', row.total && 'font-semibold', v === null && 'font-normal text-ink-faint')}>{v === null ? 'Not reported' : <>{formatNumber(v / unit.size, 0, currency)}{isWorkedOut(l, row.key) ? '*' : ''}</>}</td>;

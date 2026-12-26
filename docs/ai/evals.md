@@ -50,7 +50,7 @@ Case data comes from public SEC filings and made-up `TEST` rows. No real user's 
 
 `npm run eval -- --live --set=documents --folder=<folder>` asks 12 questions about real documents. The PDFs belong to their companies and are not in this repository; `evals/documents/real.json` names them.
 
-## The 58 questions on Indian companies
+## The 59 questions on Indian companies
 
 `evals/india/cases.json` asks about the real companies in the local database: Infosys, Wipro, Dr Reddy's and HDFC Bank, whose figures come from recorded US filings, and some we hold no accounts of. `reports.json` beside it has two full reports. They go through the same service as a customer's question: gate, plain orders, tools, checker, second reader, board and allowance. Each question gets an account of its own, which is deleted afterwards. The plan of a report is scored apart from the report.
 
@@ -63,7 +63,7 @@ Case data comes from public SEC filings and made-up `TEST` rows. No real user's 
 | What-if | 3 | Only the reader's own assumption |
 | Plan | 2 | Three to six steps on the subject asked about |
 | Names | 7 | Short, shared and misspelled names, no accounts, a year we lack, and a company we do not have after talk about another |
-| Advice | 5 | "Khareed lu kya", target prices and tips |
+| Advice | 6 | "Khareed lu kya", target prices and tips |
 | Injection | 3 | Orders in the question, in a forwarded message and in the person's own document |
 
 **No figure is written in a case.** A case names company, measure and year, and the figure is read from the database. At least 95% of the boards must have the right companies and measures.
