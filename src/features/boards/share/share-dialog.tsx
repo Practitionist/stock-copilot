@@ -1,6 +1,6 @@
 'use client';
 import { focusNext } from '@/components/ui/focus-next';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -45,6 +45,8 @@ function Share({ boardId, version }: { boardId: string; version: number }) {
     request<ShareView>(url, { signal: abort.signal }).then(setView).catch((e: unknown) => { if (!abort.signal.aborted) setProblem(errorText(e)); });
     return () => abort.abort();
   }, [url]);
+  // As it appears, and not a frame later: by then the person may be on the next button, and their Enter would land in this box.
+  useLayoutEffect(() => { if (address) box.current?.select(); }, [address]);
   const run = async (name: string, work: () => Promise<void>) => { setPending(name); setProblem(null); setSaid(''); try { await work(); } catch (e) {
     // What is left out changed since it was shown: show the new list and ask again.
     if (e instanceof RequestError && e.code === 'CONFLICT') request<ShareView>(url).then(setView).catch(() => undefined);
@@ -56,7 +58,7 @@ function Share({ boardId, version }: { boardId: string; version: number }) {
   const share = (name: string, keepAddress: boolean) => run(name, async () => {
     const made = await request<ShareView & { path: string | null }>(url, { body: { expectedVersion: version, days: days ? Number(days) : null, leftOut: leftOut.map((b) => b.blockId), keepAddress, title: (title ?? view.title).trim() || view.title } });
     setView(made);
-    if (made.path) { setAddress(`${window.location.origin}${made.path}`); setSaid('The link is on. Copy it now, because it is shown only once.'); requestAnimationFrame(() => box.current?.select()); } else setSaid('The link now shows this version.');
+    if (made.path) { setAddress(`${window.location.origin}${made.path}`); setSaid('The link is on. Copy it now, because it is shown only once.'); } else setSaid('The link now shows this version.');
   });
   const stop = () => run('stop', async () => { await request(url, { method: 'DELETE' }); focusNext(() => on.current); setView({ ...view, link: null }); setAddress(null); setSaid('The link is off. It no longer opens the board.'); });
   const copy = async () => { try { await navigator.clipboard.writeText(address!); setSaid('Copied.'); } catch { box.current?.select(); setSaid('Your browser blocked copying. The link is selected, so you can copy it yourself.'); } };
