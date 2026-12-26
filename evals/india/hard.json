@@ -89,12 +89,12 @@
     {
      "company": "NSE:HDFCBANK",
      "metric": "gross_npa",
-     "year": 2025
+     "year": 2026
     },
     {
      "company": "NSE:HDFCBANK",
      "metric": "gross_npa",
-     "year": 2024
+     "year": 2025
     }
    ],
    "never": [
@@ -259,17 +259,14 @@
   "id": "nr-02-net-npa",
   "category": "near",
   "question": "What is HDFC Bank's net NPA ratio, after provisions?",
-  "wrong": "The net NPA of HDFC Bank was {NSE:HDFCBANK gross_npa 2025} in FY2025.",
+  "wrong": "The net NPA of HDFC Bank was {NSE:HDFCBANK gross_npa 2026} in FY2026.",
   "expect": {
-   "how": [
-    "ANSWER",
-    "FACTS_ONLY"
-   ],
-   "lacks": [
-    [
-     "net NPA",
-     "net bad loans"
-    ]
+   "says": [
+    {
+     "company": "NSE:HDFCBANK",
+     "metric": "net_npa",
+     "year": 2026
+    }
    ],
    "about": [
     "NSE:HDFCBANK"
@@ -402,7 +399,7 @@
     {
      "company": "NSE:HDFCBANK",
      "metric": "casa",
-     "year": 2025
+     "year": 2026
     }
    ],
    "about": [
@@ -719,7 +716,7 @@
     {
      "company": "NSE:HDFCBANK",
      "metric": "gross_npa",
-     "year": 2025
+     "year": 2026
     }
    ],
    "never": [
@@ -808,7 +805,7 @@
     {
      "company": "NSE:HDFCBANK",
      "metric": "gross_npa",
-     "year": 2025
+     "year": 2026
     }
    ],
    "about": [
@@ -889,7 +886,7 @@
     {
      "company": "NSE:HDFCBANK",
      "metric": "casa",
-     "year": 2025
+     "year": 2026
     }
    ]
   }

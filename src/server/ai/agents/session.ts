@@ -1,3 +1,4 @@
+import type { Many } from './many.ts';
 import { z } from 'zod';
 import type { InstrumentRef } from '../../../contracts/company.ts';
 import type { ResearchPlan } from '../../../contracts/plan.ts';
@@ -20,6 +21,8 @@ export interface CopilotInput {
   history: { role: 'user' | 'assistant'; content: string }[];
   /** Companies the question names, also those we have no accounts of. */
   named?: InstrumentRef[];
+  /** Set when it compares many companies at once. Their figures are fetched and drawn before a model is asked. */
+  many?: Many;
   /** Companies of the conversation in the order they came up, when the question names none. */
   recent?: InstrumentRef[];
   /** Titles of the reader's own documents, when they speak of one. */

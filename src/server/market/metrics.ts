@@ -6,6 +6,7 @@ import { db } from '@/server/db';
 import { checkPeriodSequence, detectRestatements, financeEngine } from '@/server/finance/index';
 import { visibleLicences } from '@/server/policy';
 import { definitionBreakFor, readDefinition, type SeriesBreak } from './definition-breaks';
+import { STATED, statedFigures } from './providers/bank-reports/figures';
 import { isIndianFilerSource, PER_SHARE_REASON } from './providers/sec/india';
 import { itemName, missingName } from './providers/types';
 import { isoDay, lockInstrument, parseItems, toDate } from './statements';
@@ -16,6 +17,8 @@ const lineageSchema = z.object({
   licence: z.enum(['PUBLIC', 'COMMERCIAL', 'UNLICENSED', 'USER', 'TEST']), source: z.string(), sourceUrl: z.string().nullable(), asOf: z.string(), currency: z.string().nullable().default(null),
   /** Set when the metric would compare figures reported under two definitions. */
   definitionBreak: z.object({ items: z.array(z.string()), since: z.string() }).optional(),
+  /** Set when the figure is the company's own and not worked out by us. */
+  stated: z.object({ label: z.string(), basis: z.string(), measuredBy: z.string().nullable(), also: z.number().nullable(), alsoPage: z.number().optional(), alsoFrom: z.object({ source: z.string(), sourceUrl: z.string() }).optional(), unlike: z.string().optional() }).optional(),
 });
 export type Lineage = z.infer<typeof lineageSchema>;
 
@@ -108,13 +111,22 @@ export async function recomputeMetrics(instrumentId: string): Promise<{ stored: 
       missing: m.missing, formulaVersion: m.formulaVersion, inputs: lineage(m), isLatest: latest.get(`${m.key}|${m.periodType}`) === m.periodEnd,
     });
   }
+  // What a bank prints under Indian rules takes the place of the whole series we would work out from its US report, so that
+  // no line changes its rulebook half way and Indian banks can be set beside each other.
+  const stated = statedFigures(instrumentId), own = new Set(stated.map((s) => s.key));
+  for (const [k, r] of rows) if (own.has(r.key)) rows.delete(k);
+  const newest = latestPeriods(stated.map((s) => ({ key: s.key, periodType: 'ANNUAL', periodEnd: s.periodEnd, status: 'OK' })));
+  for (const s of stated) {
+    const inputs: Lineage = { statementIds: [], items: [], licence: 'PUBLIC', source: s.source, sourceUrl: s.sourceUrl, asOf: s.periodEnd, currency: null, stated: { label: s.label, basis: s.basis, measuredBy: s.measuredBy, also: s.also, ...(s.alsoPage ? { alsoPage: s.alsoPage } : {}), ...(s.alsoFrom ? { alsoFrom: s.alsoFrom } : {}), ...(s.unlike ? { unlike: s.unlike } : {}) } };
+    rows.set(`${s.key}|ANNUAL|${s.periodEnd}`, { instrumentId, key: s.key, periodType: 'ANNUAL', periodEnd: toDate(s.periodEnd), value: s.value, status: 'OK', missing: [], formulaVersion: STATED, inputs, isLatest: newest.get(`${s.key}|ANNUAL`) === s.periodEnd });
+  }
   const data = [...rows.values()];
   await db.$transaction(async (tx) => {
     await lockInstrument(tx, instrumentId);
     await tx.metricValue.deleteMany({ where: { instrumentId } });
     await tx.metricValue.createMany({ data });
     for (const { id, integrity } of integrityUpdates(statements)) await tx.statementPeriod.update({ where: { id }, data: { integrity } });
-    await tx.instrument.update({ where: { id: instrumentId }, data: { coverage: statements.length > 0 } });
+    await tx.instrument.update({ where: { id: instrumentId }, data: { coverage: statements.length + stated.length > 0 } });
   }, { timeout: 60_000, maxWait: 20_000 });
   return { stored: data.length, available: data.filter((d) => d.value !== null).length };
 }
@@ -146,7 +158,7 @@ function toPoint(row: StoredMetric, instrument: { entityType: EntityKind; countr
 }
 type Computed = Pick<MetricValue, 'key' | 'periodType' | 'periodEnd' | 'value' | 'status' | 'missing' | 'formulaVersion'>;
 /** A computed value as people see it, with the reason when there is none. The caller has checked that it may be shown. */
-export function pointOf(row: Computed, { entityType, country }: { entityType: EntityKind; country: string }, { source, sourceUrl, asOf, licence, currency, definitionBreak: changed }: Omit<Lineage, 'statementIds' | 'items'>): MetricPoint {
+export function pointOf(row: Computed, { entityType, country }: { entityType: EntityKind; country: string }, { source, sourceUrl, asOf, licence, currency, definitionBreak: changed, stated }: Omit<Lineage, 'statementIds' | 'items'>): MetricPoint {
   const missing = missingList(row.missing);
   const isAmount = METRIC_BY_KEY.get(row.key)?.unit === 'currency';
   // An amount we cannot label correctly is worse than none.
@@ -158,7 +170,7 @@ export function pointOf(row: Computed, { entityType, country }: { entityType: En
     : row.status === 'NOT_APPLICABLE' ? `Not a meaningful measure for ${KIND_NAME[entityType]}.`
     : isIndianFilerSource(source) && missing.some((m) => /sharesOutstanding|eps/.test(m)) ? PER_SHARE_REASON
     : missing.length > 0 ? `Not enough data. Missing: ${missing.map(missingName).join(', ')}.` : 'Not enough data in the filings we hold.';
-  return { key: row.key, periodType: row.periodType, periodEnd: isoDay(row.periodEnd), value: unlabelled ? null : row.value, currency: isAmount ? currency : null, status: unlabelled ? 'INSUFFICIENT_DATA' : row.status, reason, formulaVersion: row.formulaVersion, provenance: { source, sourceUrl, asOf, licence } };
+  return { key: row.key, periodType: row.periodType, periodEnd: isoDay(row.periodEnd), value: unlabelled ? null : row.value, currency: isAmount ? currency : null, status: unlabelled ? 'INSUFFICIENT_DATA' : row.status, reason, formulaVersion: row.formulaVersion, provenance: { source, sourceUrl, asOf, licence }, ...(stated ? { stated } : {}) };
 }
 
 /** Newest first. `limit` is the number of periods per metric and period type. */

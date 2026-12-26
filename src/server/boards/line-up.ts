@@ -60,7 +60,7 @@ export function lineUp(entries: readonly Entry[], span: BoardSpan, companyOrder:
       id: `${e.company.id}|${definition.key}`, name: !several ? definition.label : measures === 1 ? e.company.short : `${e.company.short}, ${definition.label}`,
       companyId: e.company.id, metricKey: definition.key, unit: definition.unit, currency: definition.unit === 'currency' ? code(newest?.currency ?? e.company.accountsCurrency) : null, color: color as BoardSeries['color'],
       values: [...s.values], reasons: s.values.map((v, k) => (v !== null ? null : e.reason ?? s.reasons?.[k] ?? 'We hold no report for this period.')),
-      ends: points.map((p) => p?.periodEnd.slice(0, 10) ?? null), source: newest?.provenance ?? null,
+      ends: points.map((p) => p?.periodEnd.slice(0, 10) ?? null), source: newest?.provenance ?? null, sources: points.map((p) => (p?.value == null ? null : p.provenance ?? null)),
     };
   });
   return { periods: labelled, series, notes: several && !together && c.periods.length ? [`These companies close their ${periodType === 'ANNUAL' ? 'years' : 'quarters'} in different months. Each column holds the ${periodType === 'ANNUAL' ? 'years that ended in it' : 'quarters that ended closest to it'}.`] : [] };

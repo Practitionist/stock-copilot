@@ -296,3 +296,55 @@ for (const scheme of ['light', 'dark'] as const) {
     await context.close();
   });
 }
+
+test('compares a bank with all private sector bank peers: in order, over the years and in one table', async ({ page }) => {
+  await newBoard(page, 'Can you compare the gross NPA and the net NPA, and also the net interest margins. Compare HDFC Bank with all the other private sector bank peers.');
+  await expect(page.getByText(/We do not have figures yet for Federal Bank/).first()).toBeVisible();
+  await look(page, 'Board');
+  await expect(page.getByRole('heading', { level: 2, name: 'HDFC Bank and 6 other banks: gross NPA, net NPA and NIM' })).toBeVisible();
+  const npa = block(page, 'Gross NPA (bad loans): year to Mar 2026');
+  // Lowest first, each with its figure, and the bank that was asked about is said to be the one.
+  await expect(npa.getByRole('listitem')).toHaveCount(7);
+  await expect(npa.getByRole('listitem').first()).toHaveText(/^HDFC Bank \(the one you asked about\)1\.15%$/);
+  await expect(npa.getByRole('listitem').last()).toHaveText(/^IndusInd Bank3\.43%$/);
+  await expect(npa).toContainText('Lower is better');
+  await expect(block(page, 'Net interest margin (NIM): year to Mar 2026')).toContainText('Higher is better');
+  const trend = block(page, 'Gross NPA (bad loans): over time').getByRole('slider');
+  await trend.focus();
+  await page.keyboard.press('Home');
+  await expect(trend).toHaveAttribute('aria-valuetext', /2021: HDFC Bank 1\.32%.*ICICI Bank Not available/);
+  const table = block(page, 'All 7 side by side: year to Mar 2026').getByRole('table');
+  await expect(table.getByRole('row', { name: /^HDFC Bank/ })).toContainText('3.50%');
+  await expect(block(page, 'Net NPA (after provisions): year to Mar 2026').getByRole('link', { name: /Annual report 2025-26, Kotak Mahindra Bank, page 48/ })).toHaveAttribute('href', /kotak\.bank\.in.+#page=48$/);
+  // The table of a chart has the decimals of its picture.
+  const net = block(page, 'Net NPA (after provisions): over time');
+  await net.getByText('Table', { exact: true }).click();
+  await expect(net.getByRole('table')).toContainText('0.38%'); await expect(net.getByRole('table')).not.toContainText('0.4%');
+  await accessible(page, 'many banks');
+  for (const scheme of ['dark', 'light'] as const) { await page.emulateMedia({ colorScheme: scheme }); await still(page); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0); }
+});
+
+test('shows how far each bank moved, with both reports and figures that add up', async ({ page }) => {
+  await newBoard(page, 'Which private bank improved its capital adequacy the most between 2025 and 2026?');
+  await look(page, 'Board');
+  const moved = page.locator('[data-block]').filter({ has: page.getByRole('heading', { name: /change from 2025 to 2026/ }) });
+  await expect(moved.getByRole('listitem').filter({ hasText: 'Axis Bank' })).toContainText('−0.65 points');
+  await expect(moved.getByRole('link', { name: /Axis Bank/ }).first()).toBeVisible();
+  await moved.getByText('Table', { exact: true }).click();
+  await expect(moved.getByRole('row', { name: /^Axis Bank/ })).toHaveText(/17\.07%.*16\.42%.*−0\.65 points/);
+});
+test('stands a bank that measures it another way beside the order, with the reason', async ({ page }) => {
+  await newBoard(page, 'Rank all private banks on provision coverage');
+  await look(page, 'Board');
+  const b = block(page, 'Provision coverage: year to Mar 2026');
+  await expect(b.getByRole('list').first().getByRole('listitem')).toHaveCount(6);
+  await expect(b.getByText(/^Not in the order: Kotak Mahindra Bank, because it counts loans already written off/)).toBeVisible();
+  await expect(b.getByRole('list', { name: /not in the order/ }).getByRole('listitem')).toHaveText(/^Kotak Mahindra Bank80\.5%$/);
+});
+test('sums up the small line of a figure with the decimals of the figure', async ({ page }) => {
+  await newBoard(page, 'What is the net NPA of HDFC Bank?');
+  await look(page, 'Board');
+  await expect(page.locator('[data-block]').getByText('0.38%', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  const line = page.getByRole('img', { name: /Net bad loans.* by year/ }).first();
+  await expect(line).toHaveAccessibleName(/0\.38%/); await expect(line).not.toHaveAccessibleName(/0\.4%/);
+});

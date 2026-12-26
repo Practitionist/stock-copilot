@@ -14,6 +14,7 @@ Displaying Indian market data needs a licence, and scraping NSE, BSE or Yahoo is
 - A computed value takes the strictest licence among its inputs.
 - All sources sit behind `MarketDataProvider`, reached only through the router. The router refuses a provider without the right licence or configuration, and gives a reason fit for users.
 - SEC EDGAR is the first real source. The India adapter needs a contract reference to run.
+- **Ratios a bank prints in its own annual report** are stored as `PUBLIC`, a few figures with their label, page and link and never the text. They are marked as stated by the bank, not worked out by us. For an Indian bank they replace the whole series from a US report, so one series never mixes two rulebooks.
 - **Unofficial sources such as Yahoo are not used,** in any environment.
 - Coverage comes in phases: our own top 500 in India, rest of NSE, BSE-only, US. US filings are built first because the data is public.
 - Company lists are stored in Postgres. Prices are shown to two decimals and use the exchange's official close. A symbol is never guessed.

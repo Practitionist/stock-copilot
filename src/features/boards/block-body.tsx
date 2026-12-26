@@ -4,7 +4,9 @@ import type { ReactNode } from 'react';
 import { BarSeries } from '@/components/charts/bar-series';
 import { DataTable } from '@/components/charts/chart-frame';
 import { Combo } from '@/components/charts/combo';
+import { FocusLines } from '@/components/charts/focus-lines';
 import { LineArea } from '@/components/charts/line-area';
+import { RankBars } from '@/components/charts/rank-bars';
 import { cell, flowTable, seriesTable } from '@/components/charts/tables';
 import type { ChartTable } from '@/components/charts/types';
 import { ViewSwitch } from '@/components/charts/view-switch';
@@ -14,13 +16,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { ChartData, Provenance, ResolvedBlock, ResolvedBoard } from '@/contracts';
 import { StatementTable } from '@/features/company/statements';
 import { labelOf } from '@/lib/board/rules';
-import { NOT_AVAILABLE } from '@/lib/format';
+import { formatNumber, NOT_AVAILABLE, shownUnit } from '@/lib/format';
 import { sourceLabel } from '@/lib/source-label';
 import { externalUrl } from '@/components/data/safe-url';
 import { RequestError } from '@/features/copilot/http';
 import type { ScenarioRequest } from './scenario/scenario-block';
 import { NoteBody, QuotesBody } from './words';
-import { panels, reach } from './layout';
+import { MOST_LINES, panels, reach } from './layout';
 import { LatestTable } from './latest-table';
 import { Tiles } from './tiles';
 
@@ -60,24 +62,42 @@ export function Switchable({ name, table, source, children }: { name: string; ta
 
 function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
   const d = block.data!;
-  const currency = d.currency ?? undefined;
-  const source = <Sources date={lastEnd(d)} from={d.series.map((s) => ({ name: names.company(s.companyId), provenance: s.source }))} />;
-  const table = seriesTable({ caption: block.heading, periods: d.periods, series: d.series, unit: d.unit, currency });
+  const currency = d.currency ?? undefined, unit = d.series.every((s) => shownUnit(s.metricKey, d.unit) !== d.unit) ? shownUnit(d.series[0].metricKey, d.unit) : d.unit;
+  const source = <Sources date={lastEnd(d)} from={d.series.flatMap((s) => { const name = names.company(s.companyId), year = (i: number) => s.ends[i]?.slice(0, 4); return s.earlier && s.earlier.sourceUrl !== s.source?.sourceUrl ? [{ name: `${name} ${year(0)}`, provenance: s.earlier }, { name: `${name} ${year(1)}`, provenance: s.source }] : [{ name, provenance: s.source }]; })} />;
+  const table = seriesTable({ caption: block.heading, periods: d.periods, series: d.series.map((s) => ({ ...s, unit: shownUnit(s.metricKey, s.unit) })), unit, currency });
   if (d.kind === 'combo' && d.series.length === 2) {
-    return <Switchable name={block.heading} source={source} table={table}><Combo label={block.heading} periods={d.periods} bars={[d.series[0]]} line={d.series[1]} unit={d.unit} lineUnit={d.lineUnit ?? undefined} currency={currency} height={250} /></Switchable>;
+    return <Switchable name={block.heading} source={source} table={table}><Combo label={block.heading} periods={d.periods} bars={[d.series[0]]} line={d.series[1]} unit={unit} lineUnit={d.lineUnit ?? undefined} currency={currency} height={250} /></Switchable>;
+  }
+  const asked = d.series.find((s) => s.companyId === d.focus)?.id ?? null;
+  if (d.kind === 'rank') {
+    const [period, end] = d.periods;
+    if (end) {
+      const moved = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${formatNumber(Math.abs(v))} points`;
+      const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short, end.short, 'Change'], rows: d.series.map((s) => ({ label: s.name, cells: [cell(s.values[0], 'finePercent', currency), cell(s.values[1], 'finePercent', currency), { text: moved(s.change ?? 0), raw: s.change ?? null }] })) };
+      const good = d.higherIsBetter === null ? '' : `${d.higherIsBetter ? 'A rise' : 'A fall'} is an improvement for this measure. Most improved first.`;
+      return <Switchable name={block.heading} source={source} table={rows}><p className="mb-3 text-[13px] text-ink-soft">From {period.short} to {end.short}, in percentage points. {good}</p><RankBars label={`${block.heading}, from ${period.short} to ${end.short}`} series={d.series.map((s) => ({ ...s, values: [s.change ?? null] }))} focusId={asked} unit={unit} say={moved} /></Switchable>;
+    }
+    const word = d.higherIsBetter === null ? 'Highest first.' : d.higherIsBetter ? 'Higher is better for this measure. Highest first.' : 'Lower is better for this measure. Lowest first.';
+    // One row for each company here, because there is only one period.
+    const inOrder = d.series.filter((s) => !s.apart), beside = d.series.filter((s) => s.apart);
+    const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short], rows: d.series.map((s) => ({ label: s.apart ? `${s.name} (not in the order)` : s.name, cells: [cell(s.values[0], unit, currency)] })) };
+    return <Switchable name={block.heading} source={source} table={rows}><p className="mb-3 text-[13px] text-ink-soft">{period.label}. {word}</p><RankBars label={`${block.heading}, ${period.label}`} series={inOrder} focusId={asked} unit={unit} currency={currency} />{beside.length ? <div className="mt-4 border-t border-rule pt-3"><p className="mb-3 text-[13px] text-ink-soft">Not in the order: {beside.map((s) => `${s.name}, because ${s.apart}`).join('. ')}.</p><RankBars label={`${block.heading}, not in the order`} series={beside} focusId={asked} unit={unit} currency={currency} most={Math.max(...d.series.map((s) => s.values[0] ?? 0))} /></div> : null}</Switchable>;
+  }
+  if (d.kind === 'line' && asked && d.series.length > MOST_LINES && new Set(d.series.map((s) => s.metricKey)).size === 1) {
+    return <Switchable name={block.heading} source={source} table={table}><FocusLines label={block.heading} periods={d.periods} series={d.series} focusId={asked} unit={unit} currency={currency} /></Switchable>;
   }
   const parts = panels(d.series, names);
   const include = parts.length > 1 ? reach(d.series) : undefined;
   const gaps = d.series.some((s) => s.values.some((v) => v === null));
   return (
     <Switchable name={block.heading} source={source} table={table}>
-      <div className={parts.length > 1 ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6 gap-y-6' : undefined}>
+      <div className={parts.length > 1 ? 'small-charts grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6 gap-y-6' : undefined}>
         {parts.map((p) => {
           const label = p.title ? `${block.heading}, ${p.title}` : block.heading;
           const height = parts.length > 1 ? 130 : 210;
-          const props = { label, periods: d.periods, series: p.series, unit: d.unit, currency, height, include };
+          const props = { label, periods: d.periods, series: p.series, unit, currency, height, include };
           return (
-            <div key={p.title ?? 'all'} className="min-w-0">
+            <div key={p.title ?? 'all'} className="min-w-0 break-inside-avoid">
               {p.title ? <h4 className="mb-1 text-sm">{p.title}</h4> : null}
               {d.kind === 'bars' ? <BarSeries {...props} /> : <LineArea {...props} among={d.series} />}
             </div>
@@ -97,7 +117,7 @@ function SpanTable({ block, names }: { block: Of<'compare'>; names: Names }) {
   const order = d.periods.map((_, i) => i).reverse();
   const table: ChartTable = {
     caption: block.heading, columns: ['Measure', ...order.map((i) => d.periods[i].short)],
-    rows: d.series.map((s) => ({ label: s.name, cells: order.map((i) => cell(s.values[i], s.unit, s.currency ?? undefined, s.reasons[i])) })),
+    rows: d.series.map((s) => ({ label: s.name, cells: order.map((i) => cell(s.values[i], shownUnit(s.metricKey, s.unit), s.currency ?? undefined, s.reasons[i])) })),
   };
   return <><DataTable table={table} /><p className="mt-3"><Sources date={lastEnd(d)} from={d.series.map((s) => ({ name: names.company(s.companyId), provenance: s.source }))} /></p></>;
 }

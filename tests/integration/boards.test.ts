@@ -82,6 +82,32 @@ describe('filling a board', () => {
     assert.deepEqual(series.filter((s) => s.metricKey === 'revenue').map((s) => s.currency), ['USD', 'USD', 'INR']);
     assert.ok(series.every((s) => s.source?.source === 'fixture'));
   });
+  it('puts companies in order by how far they moved, and says who lacks a year', async () => {
+    // One of them has no 2026 yet, so all are counted to 2025.
+    const rank = (over: object) => add({ type: 'chart', kind: 'rank', metricKeys: ['operating_margin'], ...over });
+    const b = asBoard(await change(p, await create(p, ['NSE:DOL', 'NSE:RUP', 'NASDAQ:SEP']), rank({ since: 2023 }), rank({ since: 2024 })));
+    const moved = (n: number) => data(b, 'chart', n).series.map((s) => [s.companyId, s.values, s.change]);
+    assert.deepEqual(moved(0), [['NSE:RUP', [10.75, 10.25], -0.5], ['NSE:DOL', [23, 21], -2], ['NASDAQ:SEP', [32, 30], -2]]);
+    assert.deepEqual(data(b, 'chart').periods.map((x) => x.short.slice(-4)), ['2023', '2025']);
+    assert.ok(!moved(1).some(([id]) => id === 'NSE:RUP'));
+    assert.match(b.blocks[1].notes.join(), /Rupee Mills: not in the comparison, because we have no figure for/);
+    // Each end has the report it was read from, and one year can be asked for by itself.
+    await db.metricValue.updateMany({ where: { instrumentId: 'NSE:DOL', key: 'operating_margin', periodEnd: new Date('2023-03-31') }, data: { inputs: { statementIds: [], items: [], licence: 'TEST', source: 'older report', sourceUrl: 'https://example.com/2023', asOf: '2023-03-31', currency: null } } });
+    const again = asBoard(await change(p, await create(p, ['NSE:DOL', 'NSE:RUP']), rank({ since: 2023, until: 2025 }), rank({ until: 2023 })));
+    const dollar = data(again, 'chart').series.find((x) => x.companyId === 'NSE:DOL')!;
+    assert.deepEqual([dollar.earlier?.source, dollar.source?.source], ['older report', 'fixture']);
+    assert.deepEqual(data(again, 'chart', 1).series.map((x) => [x.companyId, x.values, x.source?.source]), [['NSE:DOL', [23], 'older report'], ['NSE:RUP', [10.75], 'fixture']]);
+    // Only a percentage has points to move by, and a change needs its years in order.
+    const from = await create(p);
+    for (const block of [{ metricKeys: ['revenue'], since: 2023 }, { since: 2025, until: 2024 }, { kind: 'line', since: 2023 }]) assert.equal((await change(p, from, rank(block))).status, 400, JSON.stringify(block));
+  });
+  it('says why there is no order in a year with empty figures, and gives no single year to figures of two', async () => {
+    for (const id of ['NSE:DOL', 'NSE:RUP']) await makeMetric(id, 'gross_margin', null, { periodEnd: '2024-03-31', isLatest: false });
+    await makeMetric('NSE:DOL', 'roce', 11, { periodEnd: '2026-03-31' }); await makeMetric('NSE:RUP', 'roce', 9, { periodEnd: '2025-03-31' });
+    const b = asBoard(await change(p, await create(p), add({ type: 'chart', kind: 'rank', metricKeys: ['gross_margin'], until: 2024 }), add({ type: 'compare', over: 'latest', metricKeys: ['roce', 'operating_margin', 'revenue', 'net_margin'] })));
+    assert.equal(b.blocks[0].data, null); assert.match(b.blocks[0].reason ?? '', /2024/);
+    assert.doesNotMatch(b.blocks[1].heading, /2026/);
+  });
   it('keeps the place of a year without a report, with the reason', async () => {
     const c = data(asBoard(await change(p, await create(p), line(['operating_margin']))), 'chart');
     assert.deepEqual(c.periods.map((x) => x.short), ['2023', '2024', '2025', '2026']);

@@ -56,7 +56,7 @@ export async function exploreSet(market: 'IN' | 'US', take = 4): Promise<Explore
         const revenue = points.filter((p) => p.key === 'revenue');
         return { instrument, revenue: revenue[0] ? { value: revenue[0].value, currency: revenue[0].currency, history: revenue.map((p) => p.value).reverse() } : null, growth: points.find((p) => p.key === 'revenue_growth_yoy')?.value ?? null };
       }));
-    }, ['explore-v1', market, String(take), ...visibleLicences()], { revalidate: KEEP_SECONDS })();
+    }, ['explore-v2', market, String(take), ...visibleLicences()], { revalidate: KEEP_SECONDS })();
   } catch (e) { if (e instanceof Error && e.message === NOTHING) return []; throw e; }
 }
 const NOTHING = 'No company has figures yet';

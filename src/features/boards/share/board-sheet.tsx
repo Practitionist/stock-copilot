@@ -4,7 +4,7 @@ import type { ResolvedBlock, SharedBoard } from '@/contracts';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { BlockBody } from '../block-body';
-import { sharedNotes } from '../layout';
+import { MOST_LINES, sharedNotes } from '../layout';
 import { collectSources } from './sources';
 import './print.css';
 
@@ -22,7 +22,11 @@ export interface BoardSheetProps {
 export const NOT_ADVICE = 'For research and education only. This is not investment advice or a recommendation to buy, sell or hold.';
 
 /** Tables that can be longer than a page. Everything else is kept whole. */
-const isLong = (b: ResolvedBlock) => b.type === 'screen' || b.type === 'quotes' || b.type === 'redFlags' || b.type === 'tiles' || (b.type === 'compare' && b.data?.over === 'span');
+/** Rows of a table that surely fit on one page. */
+const ONE_PAGE = 20;
+const isLong = (b: ResolvedBlock) => b.type === 'screen' || b.type === 'quotes' || b.type === 'redFlags' || b.type === 'tiles' || (b.type === 'compare' && b.data?.over === 'span' && b.data.series.length > ONE_PAGE);
+/** One small chart for each company. Together they are taller than a page, so it may turn between two of them. */
+const isPanels = (b: ResolvedBlock) => b.type === 'chart' && b.data != null && b.data.kind !== 'rank' && !b.data.focus && b.data.series.length > MOST_LINES;
 
 /** A board to read and not to change: for a shared link, and for paper. Sources are numbered and listed at the end. */
 export function BoardSheet({ board, subtitle, shared, actions }: BoardSheetProps) {
@@ -41,7 +45,7 @@ export function BoardSheet({ board, subtitle, shared, actions }: BoardSheetProps
         // A scenario says its own notes, next to its assumptions.
         const notes = b.type === 'scenario' ? [] : b.notes.filter((n) => !once.includes(n));
         return (
-          <div key={b.id} role="group" aria-labelledby={`${b.id}-title`} className={cn('sheet-block panel @container mt-4 p-4 sm:p-5', isLong(b) && 'sheet-long')}>
+          <div key={b.id} role="group" aria-labelledby={`${b.id}-title`} className={cn('sheet-block panel @container mt-4 p-4 sm:p-5', isLong(b) && 'sheet-long', isPanels(b) && 'sheet-panels')}>
             <h2 id={`${b.id}-title`} className="mb-3 text-lg">{b.heading}</h2>
             {b.type === 'price' ? <><div className="sheet-screen"><BlockBody block={b} board={board} without="all" /></div><p className="hidden text-ink-soft print:block">The price chart comes from TradingView and is only shown on screen.</p></> : <BlockBody block={b} board={board} without="all" shared={shared} headingLevel={2} />}
             {b.type === 'note' && b.data?.by === 'COPILOT' ? <p className="mt-2 text-[13px] text-ink-faint">Written by AI{b.data.at ? ` on ${formatDate(b.data.at)}` : ''}. Its numbers were checked against the sources by code.</p> : null}

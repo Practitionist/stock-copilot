@@ -103,11 +103,13 @@ const CLAIMS: Record<string, { claim: string; holds: (f: (metric: string, year: 
   'pharma-profit-fell': { claim: 'The net profit of Dr Reddy’s fell in FY2025.', holds: (f) => f('net_income', 2025) < f('net_income', 2024) },
   'cash-slow-payers': { claim: 'The receivable days of Wipro rose in FY2025.', holds: (f) => f('receivable_days', 2025) > f('receivable_days', 2024) },
 };
+/** The newest full year we hold of a measure, unless the question names one. */
+const newestYear = (company: string, metric: string, named?: number) => named ?? Math.max(2025, ...[...figures].flatMap(([k, f]) => (k.startsWith(`${company} ${metric} `) && f.value !== null ? [Number(k.slice(-4))] : [])));
 /** The sample as a case of the evals, so the same scripts and checks serve both. */
 const asCase = (q: SampleQuestion): IndiaCase => ({
   id: q.key, category: q.tests, question: q.question, depth: 'quick', picked: [q.company], report: false, earlier: [], wrong: CLAIMS[q.key]?.claim,
   expect: {
-    how: ['ANSWER'], says: q.tests === 'missing' ? [] : [{ company: q.company, metric: q.about[0], year: 2025 }], lacks: q.tests === 'missing' ? [[METRIC_BY_KEY.get(q.about[0])!.label]] : [],
+    how: ['ANSWER'], says: q.tests === 'missing' ? [] : [{ company: q.company, metric: q.about[0], year: newestYear(q.company, q.about[0], q.year) }], lacks: q.tests === 'missing' ? [[METRIC_BY_KEY.get(q.about[0])!.label]] : [],
     tells: [], uncovered: [], refuses: q.tests === 'tip', never: [], about: [q.company], quotes: [], planCovers: [],
   },
 });
@@ -119,14 +121,14 @@ describe('sample test questions', () => {
     assert.equal(await db.testQuestion.count(), before);
     assert.equal(all.length, SAMPLE_QUESTIONS.length);
     for (const q of all) {
-      const { about, also, company, good, bad } = SAMPLE_QUESTIONS.find((s) => s.key === q.key)!;
+      const { about, also, company, good, bad, year: named } = SAMPLE_QUESTIONS.find((s) => s.key === q.key)!;
       assert.equal(q.mustCover, `A good answer: ${good}\n\nNeeds work if: ${bad}`);
       assert.equal(q.figures.company.id, company);
       for (const metric of [...about, ...also]) {
         const line = q.figures.lines.find((l) => l.label === METRIC_BY_KEY.get(metric)!.label)!;
-        const f = figures.get(figureKey({ company, metric, year: 2025 }));
+        const year = newestYear(company, metric, named), f = figures.get(figureKey({ company, metric, year }));
         if (f?.value == null) assert.deepEqual(line.values, [], `${q.key} ${metric}`);
-        else assert.ok(line.values[0].value.startsWith(displayValue(f.value, f.unit === 'days' ? 'count' : f.unit, f.currency as 'INR' | 'USD' | undefined)) && line.values[0].period === 'year to 31 March 2025', `${q.key} ${metric}`);
+        else assert.ok(line.values[0].value.startsWith(displayValue(f.value, f.unit === 'days' ? 'count' : f.unit, f.currency as 'INR' | 'USD' | undefined)) && line.values[0].period === `year to 31 March ${year}`, `${q.key} ${metric}`);
       }
       assert.equal(q.figures.sources.length > 0, q.figures.lines.some((l) => l.values.length > 0), q.key);
       assert.ok(q.figures.sources.every((s) => s.source && s.sourceUrl), q.key);
@@ -137,11 +139,11 @@ describe('sample test questions', () => {
     const save = async (question: string, instrumentId: string, key?: string) => (await createTestQuestion(admin.id, { question, mustCover: offer.mustCover, instrumentId, ...(key ? { sample: key } : {}) })).id;
     const loans = async (id: string) => (await figuresForQuestion(id))?.lines[0].values[0]?.value ?? null;
     const [edited, other, unchanged, own] = [await save('Bad loans, up or down? In my words.', sample.company, sample.key), await save(sample.question, 'NSE:INFY', sample.key), await save(sample.question, sample.company), await save('Is this bank growing?', sample.company)];
-    const now = displayValue(figures.get(figureKey({ company: sample.company, metric: 'gross_npa', year: 2025 }))!.value, 'percent');
+    const now = displayValue(figures.get(figureKey({ company: sample.company, metric: 'gross_npa', year: 2026 }))!.value, 'percent');
     assert.deepEqual([await loans(edited), await loans(unchanged), await figuresForQuestion(own), await figuresForQuestion('none')], [now, now, null, null]);
     assert.deepEqual([(await figuresForQuestion(other))?.company.id, await loans(other)], ['NSE:INFY', null], 'about the company it was saved with');
     assert.doesNotMatch(JSON.stringify(await db.testQuestion.findUniqueOrThrow({ where: { id: edited }, select: { question: true, mustCover: true } })), /\d/);
-    const latest = { instrumentId: sample.company, key: 'gross_npa', periodType: 'ANNUAL' as const, periodEnd: new Date('2025-03-31') };
+    const latest = { instrumentId: sample.company, key: 'gross_npa', periodType: 'ANNUAL' as const, periodEnd: new Date('2026-03-31') };
     const row = await db.metricValue.findFirstOrThrow({ where: latest });
     try {
       await db.metricValue.updateMany({ where: latest, data: { value: 9.87 } });

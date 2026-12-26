@@ -1,6 +1,7 @@
 import type { ParsedScreen, ScreenQuery } from '../../../contracts/screener.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
 import { displayValue, type Currency } from '../evidence/format.ts';
+import { NOT_PAID } from '../evidence/topics.ts';
 import { normaliseText } from '../validation/grounding.ts';
 import { HIGH, LENDER_KEYS, LENDER_WORDS, LOW, PHRASES, SIZE_WORDS, UNSUPPORTED, type Filter } from './vocabulary.ts';
 
@@ -14,7 +15,7 @@ const NAMES: [string, string][] = [
   ['debt_to_equity', 'debt\\s*(?:to|\\/|-)\\s*equity(?:\\s+ratio)?|d\\s*\\/\\s*e(?:\\s+ratio)?|debt|leverage|karz[a]?|borrowings?'], ['interest_cover', 'interest\\s+cover(?:age)?(?:\\s+ratio)?'], ['current_ratio', 'current\\s+ratio'],
   ['market_cap', 'market\\s?cap(?:itali[sz]ation)?|m\\s?cap|market\\s+value'], ['pe', 'p\\s*\\/?\\s*e(?:\\s+(?:ratio|multiple))?|price\\s+to\\s+earnings'], ['pb', 'p\\s*\\/?\\s*b(?:\\s+ratio)?|price\\s+to\\s+book'],
   ['beneish_m', 'beneish(?:\\s+m-?score)?|m-?score'], ['piotroski_f', 'piotroski(?:\\s+f?-?score)?|f-?score'], ['altman_z', 'altman(?:\\s+z?-?score)?|z-?score'], ['accruals_ratio', 'accruals?(?:\\s+ratio)?'],
-  ['net_npa', 'net\\s+(?:npas?|bad\\s+loans?)|nnpa'], ['gross_npa', 'gross\\s+(?:npas?|bad\\s+loans?)|gnpa'], ['net_npa', 'npas?|bad\\s+loans?'], ['provision_coverage', 'provision\\s+coverage(?:\\s+ratio)?|pcr'],
+  ['net_npa', `net\\s+${NOT_PAID}|nnpas?`], ['gross_npa', `gross\\s+${NOT_PAID}|gnpas?`], ['net_npa', NOT_PAID], ['provision_coverage', 'provision\\s+coverage(?:\\s+ratio)?|pcr'],
   ['capital_adequacy', 'capital\\s+adequacy(?:\\s+ratio)?|crar'], ['casa', 'casa(?:\\s+ratio)?'], ['cost_of_funds', 'cost\\s+of\\s+funds?'], ['credit_cost', 'credit\\s+costs?'],
   ['promoter_pledge', '(?:promoter\\s+)?(?:share\\s+)?pledg(?:e|ed|ing)(?:\\s+shares)?'], ['promoter_holding', 'promoters?\\s+(?:holding|stake|ownership)'],
   ['revenue', 'revenue|sales|turnover'], ['net_income', 'net\\s+(?:profit|income)|profits?|pat|earnings'],

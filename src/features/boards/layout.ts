@@ -4,7 +4,7 @@ import type { BlockType, BoardSeries, ResolvedBlock } from '../../contracts/boar
 const WIDE: ReadonlySet<BlockType> = new Set<BlockType>(['tiles', 'compare', 'statements', 'screen', 'moneyFlow', 'scenario']);
 
 /** A chart split into several small ones needs the room as well. */
-const needsRow = (b: { type: BlockType }) => WIDE.has(b.type) || (b.type === 'chart' && ((b as Partial<Extract<ResolvedBlock, { type: 'chart' }>>).data?.series.length ?? 0) > MOST_LINES);
+const needsRow = (b: { type: BlockType }) => { const data = b.type === 'chart' ? (b as Partial<Extract<ResolvedBlock, { type: 'chart' }>>).data : null; return WIDE.has(b.type) || (data != null && data.kind !== 'rank' && !data.focus && data.series.length > MOST_LINES); };
 
 /** Puts two narrow neighbours beside each other. One left without a neighbour takes the row, so no row is half empty. */
 export function arrange<T extends { type: BlockType }>(blocks: readonly T[]): { block: T; wide: boolean }[] {

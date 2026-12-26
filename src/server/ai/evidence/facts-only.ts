@@ -1,9 +1,12 @@
+import { currencyName } from '../../../lib/format.ts';
+import { yearCompared } from '../../finance/change.ts';
+import { changesTold, lackingNotes, loadMany, type Many } from '../agents/many.ts';
 import type { Answer, InstrumentRef } from '../../../contracts/index.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { endSentence } from '../../../lib/text.ts';
 import { list } from '../../../lib/board/rules.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
-import { addMetrics } from '../tools/market-tools.ts';
+import { addMetrics, newestFirst } from '../tools/market-tools.ts';
 import type { AiDeps } from '../types.ts';
 import { normaliseText } from '../validation/grounding.ts';
 import { yearsIn } from '../validation/comparison.ts';
@@ -38,8 +41,8 @@ function pickCompany(phrase: string, hits: readonly InstrumentRef[]): Instrument
 }
 
 /** More than a board holds, so that we can say who was left out. */
-const MOST_FOUND = 8;
-const MOST_LOOKED_UP = 30;
+const MOST_FOUND = BOARD_LIMITS.companies + 3;
+const MOST_LOOKED_UP = 40;
 /** Finds the companies named in the question, in the order they are written. Only strong matches count: showing the wrong company's figures is worse than showing none. */
 export async function companiesInQuestion(question: string, market: AiDeps['market']): Promise<InstrumentRef[]> {
   // A name does not run across a comma, so a list of companies stays a list.
@@ -98,9 +101,9 @@ type Known = ReturnType<EvidenceLedger['addFact']>;
 const moveOf = ([latest, before]: Known[]): Move => (!before ? 'single' : latest.value! > before.value! ? 'up' : latest.value! < before.value! ? 'down' : 'same');
 const factBlock = (f: Known) => ({ text: `${f.label}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] });
 
-export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The companies of the conversation, for a question that names none. */ aside?: readonly InstrumentRef[]; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
+export async function buildFactsOnly(input: { question: string; userId: string; instruments: InstrumentRef[]; reason: string; allowEmbedding: boolean; /** The companies of the conversation, for a question that names none. */ aside?: readonly InstrumentRef[]; /** Figures of a comparison of many, fetched already. */ many?: Many; /** The question asked whether to buy, sell or hold. */ advice?: boolean }, deps: AiDeps): Promise<{ answer: Answer; ledger: EvidenceLedger }> {
   const ledger = new EvidenceLedger();
-  const named = input.instruments.length ? input.instruments : await companiesInQuestion(input.question, deps.market);
+  const named = input.many ? input.many.companies : input.instruments.length ? input.instruments : await companiesInQuestion(input.question, deps.market);
   const instruments = (named.length ? named : [...(input.aside ?? [])]).slice(0, BOARD_LIMITS.companies);
   ledger.setUserCompanies(instruments);
   const gaps = [input.reason];
@@ -115,7 +118,24 @@ export async function buildFactsOnly(input: { question: string; userId: string; 
 
   const sections: Answer['sections'] = [];
   let overview = false;
-  for (const instrument of instruments) {
+  // Many companies are read measure by measure, in order. Company by company nobody could compare them.
+  const many = instruments.length >= 5;
+  if (many) {
+    // The same figures and the same rule for the year as with a model, whether or not they were fetched already.
+    const group = input.many ?? await loadMany({ companies: instruments, focus: null }, question, deps), all = () => [...ledger.facts.values()];
+    for (const c of group.companies) for (const p of newestFirst(group.points.get(c.id) ?? [])) ledger.addMetric(c, p);
+    if (group.change) for (const k of group.change.keys) { const { from, to, newest } = group.change, told = changesTold(k, group, all()); if (told.length) sections.push({ title: `How far each moved ${newest ? `since ${from}` : `from ${from} to ${to}`}`, blocks: told }); }
+    for (const k of group.keys) {
+      const d = METRIC_BY_KEY.get(k)!, low = d.higherIsBetter === false, have = all().filter((f) => f.metricKeys?.[0] === k && f.value !== null && !f.unlike), year = String(yearCompared(group.year, have.map((f) => Number(f.periodEnd!.slice(0, 4)))));
+      // Rupees and dollars have no order together, so each currency has its own.
+      const kinds = Map.groupBy(have.filter((f) => f.periodEnd!.startsWith(year)), (f) => (d.unit === 'currency' ? f.currency ?? '' : ''));
+      for (const [currency, some] of kinds) sections.push({ title: `${d.label} in ${year}${kinds.size > 1 && currency ? `, in ${currencyName(currency)}` : ''}, ${low ? 'lowest' : 'highest'} first`, blocks: some.sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!)).map((f) => ({ text: `${f.company!.name}: ${displayValue(f.value, f.unit, f.currency)}`, citationIds: [f.id] })) });
+    }
+    gaps.push(...lackingNotes({ input: { question, many: group }, ledger }));
+  }
+  // What a lender owes stands in its accounts and in no measure, so it is looked up for each, however many they are.
+  for (const i of many ? instruments : []) if (asksWhatLenderOwes(question, i.entityType)) { const found = await lenderDebt(i, 1, { deps, ledger }); sections.push(...found.sections); gaps.push(...found.gaps); }
+  for (const instrument of many ? [] : instruments) {
     const topic = topicMetrics(question, instrument.entityType);
     const owes = asksWhatLenderOwes(question, instrument.entityType);
     if (owes) {

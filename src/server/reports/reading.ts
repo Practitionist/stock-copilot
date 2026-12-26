@@ -1,4 +1,5 @@
 import 'server-only';
+import { WITHOUT_ACCOUNTS } from './held';
 import { getDocumentProxy } from 'unpdf';
 import type { ReadReport } from '@/contracts';
 import { openByRange, type RangeSource } from '@/lib/pdf-ranges';
@@ -74,7 +75,7 @@ export async function startReading(userId: string, filingId: string, instrumentI
     if (!company) throw say('We do not know that company. Please choose it from the list.');
     await db.filing.updateMany({ where: { id: filingId, ownerUserId: userId, instrumentId: null }, data: { instrumentId } });
   }
-  if (company.coverage) throw say('We already have the accounts of this company from its own filings, so charts use those. You can still ask about this document.');
+  if (!(await db.instrument.count({ where: { AND: [{ id: company.id }, WITHOUT_ACCOUNTS] } }))) throw say('We already have the accounts of this company from its own filings, so charts use those. You can still ask about this document.');
   const prepaid = Math.min(filing.byteSize ?? MAX_UPLOAD_BYTES, MOST_READ);
   // Together: a request that gets no turn costs nothing, and one that is refused leaves the report as it was.
   const attempts = await db.$transaction(async (tx) => {

@@ -1,3 +1,4 @@
+import { isCitedChange } from './changes.ts';
 import type { Answer } from '../../../contracts/copilot.ts';
 import { companyFinder, findBindingProblems, findCompanyProblems, passageUnit, type BindingCandidate, type Company } from './binding.ts';
 import { readPlainly } from './plain.ts';
@@ -25,7 +26,7 @@ import {
  * gaps from one template (see uncited.ts). None of this proves that an inference is true.
  */
 export interface EvidencePassage { id: string; text: string; /** Document title and period. Counts for years only, never for figures. */ about?: string; /** Companies this text may speak for. Undefined = not known, so not checked. */ companyIds?: ReadonlySet<string> }
-export interface EvidenceIndex { facts: ReadonlyMap<string, Fact>; passages: ReadonlyMap<string, EvidencePassage>; /** Company names, so the digits in "3M India" or "360 ONE" are not read as figures. */ names?: ReadonlySet<string>; companies?: ReadonlyMap<string, Company>; subject?: string | null }
+export interface EvidenceIndex { facts: ReadonlyMap<string, Fact>; passages: ReadonlyMap<string, EvidencePassage>; /** Company names, so the digits in "3M India" or "360 ONE" are not read as figures. */ names?: ReadonlySet<string>; companies?: ReadonlyMap<string, Company>; /** Pairs of facts whose change our own code has worked out: "f5 f1", the older first. A model may give the size of no other change. */ changes?: ReadonlySet<string>; subject?: string | null }
 
 export type AnswerIssueKind = 'missing_citation' | 'unknown_citation' | 'unsupported_number' | 'misattributed_number' | 'wrong_company' | 'unsupported_claim' | 'serious_claim' | 'altered_quote' | 'advisory_language' | 'empty';
 export interface AnswerIssue { where: string; kind: AnswerIssueKind; detail: string }
@@ -164,18 +165,19 @@ export function checkText({ where, text: raw, citationIds, requireCitation, titl
   // A passage is compared with the words as they stand.
   const text = facts.length && !passages.length ? readPlainly(written) : written;
   const sources = [...facts.map((f) => f.label), ...passages.map((p) => normaliseText(p.text))];
+  const known = [...evidence.facts.values()];
+  const companies = new Map([...known.flatMap((f) => (f.company ? [[f.company.id, f.company] as const] : [])), ...(evidence.companies ?? [])]);
+  const companiesIn = companyFinder(companies.values());
   const matched: BindingCandidate[] = [];
   for (const n of extractNumbers(text)) {
     if (dateSupported(n, text, sources) === true) continue;
     if (n.context !== 'value' && !isDayValue(n, text)) continue;
     if (appearsInCitedLabel(n, text, facts)) continue;
     const candidate = { n, facts: facts.filter((f) => matchesFact(n, f)), passageSentences: passages.flatMap((p) => sentencesWith(n, p.text).map((s) => ({ text: s, companyIds: p.companyIds }))) };
+    if (n.isPoints && !candidate.facts.length && isCitedChange(n, text, facts, evidence.changes, companiesIn)) continue;
     if (candidate.facts.length + candidate.passageSentences.length > 0) matched.push(candidate);
     else add('unsupported_number', `"${n.raw}" is not in the cited evidence`);
   }
-  const known = [...evidence.facts.values()];
-  const companies = new Map([...known.flatMap((f) => (f.company ? [[f.company.id, f.company] as const] : [])), ...(evidence.companies ?? [])]);
-  const companiesIn = companyFinder(companies.values());
   const cited = [...facts.map((f) => ({ id: f.id, companyIds: f.company ? new Set([f.company.id]) : undefined, passage: '' })), ...passages.map((p) => ({ id: p.id, companyIds: p.companyIds, passage: normaliseText(p.text) }))];
   for (const detail of findCompanyProblems(text, title && normaliseText(title), cited, evidence.subject ?? null, companiesIn, (id) => companies.get(id)?.name ?? id)) add('wrong_company', detail);
   for (const { n, detail } of findBindingProblems(text, matched, known, companiesIn)) add('misattributed_number', `"${n.raw}" ${detail}`);
@@ -291,6 +293,8 @@ function extraWords(subject: string, terms: readonly Spot[], companies: readonly
 interface Spot { start: number; end: number }
 const GAP_WORDS = new Set('data detail details figure figures information split breakdown number numbers segment region regional quarterly yearly annual history past recent latest filing filings report reports company companies value values share price about from with this that their quarter year years earlier older available'.split(' '));
 
+/** Whether a note names more than a measure of a company, such as "by region". */
+export const asksForMore = (gap: string, companiesIn: (text: string) => Spot[]): boolean => extraWords(bare(gap), findTerms(bare(gap)), companiesIn(bare(gap))).length > 0;
 /** Figures we do have of what a draft calls missing. Only what was asked for, for exactly that company and period. */
 export function heldAfterAll(gaps: readonly string[], evidence: EvidenceIndex, question: string): Fact[] {
   // Without any figure every note is kept that is about the question. Those are the ones to look at.

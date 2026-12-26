@@ -14,6 +14,10 @@ export const lower = (label: string): string => (/^[A-Z][a-z]/.test(label) && !/
 /** The name a board has until someone gives it another. */
 export const autoTitle = (ids: readonly string[], companies: ReadonlyMap<string, BoardCompany>): string => { const names = list(ids.map((id) => companies.get(id)?.short ?? id)); return names.length > BOARD_LIMITS.title ? `${ids.length} companies` : names; };
 export const labelOf = (key: string): string => METRIC_BY_KEY.get(key)?.label ?? key;
+/** People who compare banks say NPA. The plain words stand beside it. */
+const BANKERS: Readonly<Record<string, readonly [wide: string, short: string]>> = { gross_npa: ['Gross NPA (bad loans)', 'gross NPA'], net_npa: ['Net NPA (after provisions)', 'net NPA'], nim: ['Net interest margin (NIM)', 'NIM'], casa: ['CASA ratio', 'CASA'], capital_adequacy: ['Capital adequacy', 'capital adequacy'] };
+export const wideLabel = (key: string): string => BANKERS[key]?.[0] ?? labelOf(key);
+export const briefLabel = (key: string): string => BANKERS[key]?.[1] ?? lower(labelOf(key));
 export const metricNames = (keys: readonly string[]): string => list(keys.map((k) => lower(labelOf(k))));
 export const applies = (d: MetricDefinition, c: BoardCompany): boolean => d.appliesTo.includes(c.entityType);
 
@@ -40,10 +44,16 @@ export function chartProblem(block: Extract<BlockContent, { type: 'chart' }>, co
     const out = companies.filter((c) => !applies(d, c));
     if (out.length) return `${d.label} is not a meaningful measure for ${KINDS[out[0].entityType]}, so ${list(out.map((c) => c.short))} cannot be on this chart. ${suggestFor(out[0])}`;
   }
+  if (block.kind === 'rank' && (metrics.length !== 1 || companies.length < 2)) return 'Companies in order need exactly one measure and at least two companies.';
+  if (block.until !== undefined && block.since === undefined && block.kind !== 'rank') return 'Only companies in order can be shown for one year by itself.';
+  if (block.since !== undefined) {
+    if (block.kind !== 'rank' || (block.until !== undefined && block.until <= block.since)) return 'A change needs companies in order, a year to count from, and a later year to count to.';
+    if (metrics.some((d) => d.unit !== 'percent')) return 'Only a measure in per cent can be compared by how far it moved. Use a chart over the years.';
+  }
   if (block.kind === 'combo') {
     if (metrics.length !== 2 || companies.length !== 1) return 'A chart of bars with a line needs exactly two measures and one company.';
   } else if (new Set(metrics.map((d) => d.unit)).size > 1) return `${list(metrics.map((d) => d.label))} are in different units, so they cannot share one axis. Use a separate chart for each, or bars with a line for one company.`;
-  if (metrics.length * companies.length > BOARD_LIMITS.chartSeries) return `That is ${metrics.length * companies.length} lines on one chart. The most that can be read is ${BOARD_LIMITS.chartSeries}. Use fewer measures or companies, or a table.`;
+  if (metrics.length > 1 && metrics.length * companies.length > BOARD_LIMITS.chartSeries) return `That is ${metrics.length * companies.length} lines on one chart. The most that can be read is ${BOARD_LIMITS.chartSeries}. Use fewer measures or companies, or a table.`;
   const clash = metrics.some((d) => d.unit === 'currency') ? currencyClash(companies) : null;
   return clash && `${clash}, so amounts cannot share one axis. Use a growth or margin measure, a table, or one chart for each company.`;
 }

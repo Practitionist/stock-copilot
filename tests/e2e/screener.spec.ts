@@ -71,7 +71,7 @@ test('a company is matched in the currency of its accounts, and named when that 
   await expect(found.getByRole('link', { name: 'Wipro Limited' })).toBeVisible();
   await expect(found.getByText(/Left out because its accounts are not in rupees: Infosys Limited \(US dollars\)/)).toBeVisible();
   await openForm(page);
-  await expect(page.getByText(/Keeps 3 of 4 companies; 1 reports in another currency, so it is left out\./)).toBeVisible();
+  await expect(page.getByText(/Keeps 3 of 10 companies; 6 have no figure; 1 reports in another currency, so it is left out\./)).toBeVisible();
   await page.getByLabel('Revenue: currency').selectOption('USD');
   await page.getByLabel(/^Revenue: value/).fill('1000');
   await page.getByRole('button', { name: 'Show companies' }).click();

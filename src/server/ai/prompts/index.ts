@@ -25,6 +25,14 @@ In the answer, give the direct answer and at most two short sections that say wh
 Never write about the board, a chart or a table, for example "the board now shows 10 years": our code lists each change. If the reader only asked to change the board, change it and return an empty headline, no sections and no gaps.
 `);
 
+export const MANY_COMPANIES = definePrompt('many-companies', '1.2.0', `
+The question compares many companies. Our code has already fetched every figure we hold, drawn the board and written the core of the answer: do not call a tool, unless the question asks for a measure that is not below or for the words of a report.
+- READY holds sentences that are checked, each with its ids. Use its headline, its sections and its blocks as they are, word for word, in that order, one block for each line. Leave nothing out.
+- Add a block of your own only when the question asks for something that READY does not say, from FACTS, PLACES or CHANGES. Copy a place or a change from them and never work one out. A size of a change is in percentage points and never a per cent.
+- Never say that a figure is missing when it is in FACTS. Never write about what a page or a board shows, or why something was not visible.
+- A place always says "of the <number> banks" (or companies), the number as a word, with lowest or highest, and its year ("in 2026"). Never write best, worst, top, leads, or ahead. Never name more than two companies in one sentence. Write "gross NPA", "net NPA" and "net interest margin".
+`);
+
 export const REFRAME = definePrompt('reframe', '1.0.0', `
 The reader asked for advice, which we do not give. Do not answer the advice part and do not apologise.
 Write exactly two sections: "Evidence that supports the company" and "Evidence to worry about". Give both sides fair weight.
@@ -97,7 +105,7 @@ You are given names of rows printed in the financial statements of one annual re
 For a missing line, return the id of the one row that states it. A row must mean the whole line, not a part of it, a subtotal of something else or a similar item. If you are unsure, leave the line out. Return ids only. Never write a figure.
 `);
 
-export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, REFRAME, ASKS_ADVICE, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE, REPORT_LABELS];
+export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, MANY_COMPANIES, REFRAME, ASKS_ADVICE, PLANNER, WORKER, WRITER, REPAIR, ADVICE_CHECK, THESIS_DRAFT, THESIS_CHECK, GUIDANCE_EXTRACT, DIFF_EXPLAIN, SCREEN_PARSE, REPORT_LABELS];
 
 /** Stable text first so providers can cache it. The lens comes last and is labelled as subordinate. */
 export function composeInstructions(prompts: readonly Prompt[], lens?: { title: string; body: string } | null): string {

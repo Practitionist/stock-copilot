@@ -13,13 +13,18 @@ import { GROUNDING_VALIDATOR_VERSION } from '../validation/grounding.ts';
 import { companyFinder } from '../validation/binding.ts';
 import type { Fact } from '../validation/factsheet.ts';
 import { sentencesOf } from '../validation/sentences.ts';
-import { parseComparison } from '../validation/comparison.ts';
-import { blockKey, heldAfterAll, NEUTRAL_HEADLINE, cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
+import { parseComparison, type CompanySpot } from '../validation/comparison.ts';
+import { asksForMore, checkText, blockKey, heldAfterAll, NEUTRAL_HEADLINE, cleanUncited, describeIssues, trimAnswer, validateAnswer, type AnswerValidation, type EvidenceIndex } from '../validation/answer.ts';
 import { withoutDefinitions, withoutDenial } from '../validation/explain.ts';
-import { isAt, measureOf, SAYS_MISSING, spanOf, type Span } from '../validation/missing.ts';
+import { isAt, measureOf, SAYS_MISSING, saysTheSame, spanOf, type Span } from '../validation/missing.ts';
 import { leadWithNewest, movedToGaps, settle, withHeld } from '../validation/settle.ts';
 import { findTerms } from '../validation/terms.ts';
 import { tidyDraft } from '../validation/tidy.ts';
+import { changeHeadline, lackingNotes, marginNotes, needsNoTools, unlikeNotes, readyFor, withCore } from './many.ts';
+import { asksBasis, howMeasured, judgesNothing, noAccounts, notWhatFiguresShow } from './own-words.ts';
+import { shortName } from '../../../features/company/name.ts';
+import { topicMetrics } from '../evidence/topics.ts';
+import { noSuchYear } from './asked-year.ts';
 import { planMemo, runDeep, type Plan } from './deep.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
@@ -47,14 +52,43 @@ function ownNotes(answer: Answer, { input, ledger }: CopilotSession): string[] {
   const about = (key: string, ids: Iterable<string>) => [...ids].some((id) => ledger.facts.get(id)?.metricKeys?.includes(key));
   const cited = usesOf(answer).flatMap((u) => u.citationIds);
   const deposits = about('x:deposits', ledger.facts.keys()) && (about('x:deposits', cited) || about('x:debt', cited));
-  return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : []), ...ledger.cautionsFor(cited)];
+  return [...(input.board?.whatIf ? [WHAT_IF_NOTE] : []), ...(deposits ? [LENDER_NOTE] : []), ...marginNotes(cited, ledger), ...lackingNotes({ input, ledger }), ...(input.many ? [] : unlikeNotes(cited, ledger)), ...ledger.cautionsFor(cited)];
+}
+/** A picture is on the board or not. It is never missing from a source. */
+const A_PICTURE = /^Not in the sources we have:\s*(?:\w+\s+){0,2}(?:charts?|graphs?|trend\s+lines?|boards?|tables?|pictures?)\b/i;
+type Lost = Awaited<ReturnType<typeof noSuchYear>>;
+/** The companies a question is about, for a year we may lack. */
+const askedAbout = ({ many, named, instruments, board }: CopilotInput) => many?.companies ?? (named?.length ? named : instruments.length ? instruments : board?.onBoard ?? []);
+/** That a year is missing comes first. The nearest year follows under its own name, or what we could say about the group. */
+export function ledWith(told: Answer, lost: Lost, { named = [], question }: CopilotInput, find: (text: string) => CompanySpot[]): Answer {
+  const without = lost ? null : noAccounts(named), verdict = judgesNothing(question), nobody = named.filter((c) => !c.coverage).map((c) => shortName(c));
+  // Said first, it need not be said again for each measure.
+  const answer = { ...told, headline: without ? `${without} ${told.headline}` : told.headline, gaps: [...(verdict ? [verdict] : []), ...told.gaps.filter((g) => !without || !(/^Not in the sources we have/.test(g) && nobody.some((n) => g.includes(n))))] };
+  if (!lost) return answer;
+  const own = lost.citationIds.length > 0;
+  // Gone only when the headline says all of it: this measure, whole, and no other year.
+  const about = (g: string) => lost.years.includes(Number(/\b(?:do not hold figures for|The figures here are not for) (\d{4})/.exec(g)?.[1])) || (/^Not in the sources we have/.test(g) && !asksForMore(g, find) && findTerms(g).every((t) => lost.keys.some((k) => t.keys.has(k))) && spanOf(g).ends.length > 0 && spanOf(g).ends.every((e) => lost.years.includes(e.year)));
+  return { ...answer, headline: own ? lost.text : `${lost.lack} ${answer.headline}`, headlineCitationIds: own ? lost.citationIds : answer.headlineCitationIds, gaps: answer.gaps.filter((g) => !about(g)) };
+}
+/** What our own code already says is missing is not said again in the words of the model. */
+export function withoutRepeats(ours: readonly string[], theirs: readonly string[], { companies }: Pick<EvidenceIndex, 'companies'>): string[] {
+  const find = companyFinder(companies?.values() ?? []);
+  // How a measure is worked out is no such note, and "by region" asks for more than the measure.
+  const lacks = ours.filter((o) => /\b(?:do\s+not\s+(?:have|hold)|not\s+(?:available|in\s+the\s+sources))\b/i.test(o));
+  return [...ours, ...theirs.filter((g) => asksForMore(g, find) || !lacks.some((o) => saysTheSame(g, o, find)))];
 }
 /** `asked`: who noticed that advice was asked for. Only the gate's own cases were written as two sides, so only they are called that. */
-function finalise(answer: Answer, session: CopilotSession, asked: AskedBy): Answer {
+function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost: Lost): Answer {
   const { question } = session.input;
-  const clean = cleanUncited(answer, session.ledger, question);
-  const noted = { ...clean, gaps: [...ownNotes(clean, session), ...clean.gaps] };
-  if (!asked) return noted;
+  const { many } = session.input, about = askedAbout(session.input), one = many?.focus ?? (about.length === 1 ? about[0] : null), keys = [...new Set(about.flatMap((c) => topicMetrics(question, c.entityType).asked))];
+  const lead = asked ? null : (one && notWhatFiguresShow(question, one, keys, session.ledger)) ?? changeHeadline(session);
+  const basis = asksBasis(question) ? howMeasured(keys, session.ledger) : null;
+  const clean = cleanUncited(lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, session.ledger, question);
+  if (basis) clean.sections = [...clean.sections, { title: 'How it is measured', blocks: [basis] }];
+  // The model sees lists called FACTS and PLACES. A reader does not.
+  clean.followUps = clean.followUps.map((f) => f.replace(/\s+(?:in|from|of|among)\s+(?:the\s+|these\s+|your\s+)?(?:facts|places|changes|ledger|evidence)\b/gi, ''));
+  const noted = { ...clean, gaps: withoutRepeats(ownNotes(clean, session), clean.gaps.filter((g) => !A_PICTURE.test(g)), session.ledger) };
+  if (!asked) return ledWith(noted, lost, session.input, companyFinder(session.ledger.companies.values()));
   // "Which one would you buy?" "Infosys had the higher ROCE." True, and still a pick.
   const companiesIn = companyFinder(session.ledger.companies.values());
   const compared = new Set(usesOf(noted).flatMap((u) => u.citationIds).flatMap((id) => [session.ledger.facts.get(id)?.company?.id ?? [], ...(session.ledger.passages.get(id)?.companyIds ?? [])].flat())).size > 1;
@@ -80,7 +114,7 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
   // "And its margin?" names nobody. The model had looked somebody up, or the board shows who it is about.
   const looked = session ? [...new Set([...session.ledger.facts.values()].flatMap((f) => (f.company ? [f.company.id] : [])))] : [];
   const aside = looked.length ? (await Promise.all(looked.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null) : input.recent?.length ? input.recent.slice(-1) : input.board?.onBoard ?? [];
-  const found = await buildFactsOnly({ aside, question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
+  const found = await buildFactsOnly({ aside, ...(input.many ? { many: input.many } : {}), question: input.question, userId: input.userId, instruments: input.instruments, reason: reason.text, allowEmbedding: input.allowEmbedding, advice: input.reframe }, deps);
   // Written entirely by code, so it skips the clean-up meant for model text.
   // The figures shown here count too: what they give is not missing.
   let { answer } = found;
@@ -88,10 +122,12 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
   if (draft && session) {
     const companies = new Map([...session.ledger.companies, ...ledger.companies]), notes = { ...draft, headline: '', headlineCitationIds: [], sections: [] };
     await lookUpMissing(notes, ledger, deps, companies);
-    const more = withHeld(answer, heldAfterAll(draft.gaps, { ...ledger, facts: ledger.facts, passages: ledger.passages, companies }, input.question), ledger.facts.values()), first = more.sections[0]?.blocks[0];
+    const more = withHeld(answer, heldAfterAll(draft.gaps, { ...ledger, facts: ledger.facts, passages: ledger.passages, companies }, input.question), ledger.facts.values(), Boolean(input.many)), first = more.sections[0]?.blocks[0];
     answer = answer.sections.length || !first ? more : { ...more, headline: first.text, headlineCitationIds: first.citationIds, gaps: more.gaps.filter((g) => !g.startsWith('We could not tell which company')) };
-    answer.gaps.splice(1, 0, ...cleanUncited({ ...draft, headline: '', headlineCitationIds: [], sections: [] }, together(session.ledger, ledger), input.question).gaps);
+    const theirs = cleanUncited(notes, together(session.ledger, ledger), input.question).gaps;
+    answer.gaps.splice(1, 0, ...withoutRepeats(answer.gaps, theirs, { companies }).slice(answer.gaps.length));
   }
+  if (!input.reframe) answer = ledWith(answer, await noSuchYear(input.question, askedAbout(input), ledger, deps, input.many?.points), input, companyFinder(ledger.companies.values()));
   // A what-if that the model put on the board stays there, so what it is gets said here too.
   if (input.board?.whatIf) answer.gaps.splice(1, 0, WHAT_IF_NOTE);
   const final = input.reframe ? withReframe(answer, answer.sections.some((s) => s.title.startsWith('Went ')) ? FACTS_REFRAME_NOTE : NO_ADVICE_NOTE, FACTS_FOLLOW_UPS) : answer;
@@ -123,7 +159,11 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
   const advice: AskedBy = asked.reframe ? 'rules' : asksForAdvice ? 'model' : null;
   input = { ...asked, reframe: advice !== null };
   const drawn = Boolean(input.board?.saves), tidy = (a: Answer) => tidyDraft(movedToGaps(withoutExplaining(a, session), ledger), { drawn });
-  const tidied = tidy(written);
+  // A comparison of many has its core written by code, so what the model could not say in words we can check needs no second call.
+  const { many } = input, own = many && !advice && needsNoTools(input.question, many) ? readyFor(session) : null;
+  const passes = (t: { text: string; citationIds: string[] }, title?: string) => !checkText({ where: '', ...t, requireCitation: true, title }, ledger).length;
+  const cored = (a: Answer) => (own ? withCore(a, own, passes, companyFinder(ledger.companies.values())) : a);
+  const tidied = cored(tidy(written));
   if (!tidied.sections.length) {
     // Nothing in it could be checked, so a second try would only cost money.
     // A model in doubt calls an order about a chart a question for advice. With nothing said there is no advice in it.
@@ -135,7 +175,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
 
   input.onProgress('checking', 'Checking every number and source');
   // Called missing, and we have it: the figure takes the place of the note.
-  const complete = async (a: Answer, gaps = a.gaps) => { await lookUpMissing(a, ledger, deps); return withHeld(a, heldAfterAll(gaps, ledger, input.question), ledger.facts.values()); };
+  const complete = async (a: Answer, gaps = a.gaps) => { await lookUpMissing(a, ledger, deps); return withHeld(a, heldAfterAll(gaps, ledger, input.question), ledger.facts.values(), Boolean(many)); };
   const draft = await complete(tidied);
   const first = validateAnswer(draft, ledger);
   const settled = (a: Answer, v: AnswerValidation) => (v.ok ? a : settle(a, ledger, new Set(v.issues.map((i) => i.where)), blockKey));
@@ -150,7 +190,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
     ].join('\n\n'), answerSchema, LIMITS.repair);
     if (input.signal.aborted) return cancelled(session);
     if (fixed.output) {
-      const mended = await complete(tidy(fixed.output), [...draft.gaps, ...fixed.output.gaps]), again = settled(mended, validateAnswer(mended, ledger)), second = validateAnswer(again, ledger);
+      const mended = await complete(cored(tidy(fixed.output)), [...draft.gaps, ...fixed.output.gaps]), again = settled(mended, validateAnswer(mended, ledger)), second = validateAnswer(again, ledger);
       // A repair that is worse than the draft is thrown away.
       if (second.ok || trimAnswer(again, ledger).kept >= trimAnswer(answer, ledger).kept) { answer = again; last = second; }
     }
@@ -163,7 +203,7 @@ export async function runCopilot(asked: CopilotInput, deps: AiDeps): Promise<Cop
   }
   const original = Math.max(countBlocks(draft), countBlocks(answer));
   const outcome = last.ok ? 'VERIFIED' : 'TRIMMED';
-  const final = finalise(leadWithNewest(trimmed.answer, ledger, input.question), session, advice);
+  const final = finalise(leadWithNewest(trimmed.answer, ledger, input.question), session, advice, await noSuchYear(input.question, askedAbout(input), ledger, deps, many?.points));
   if (deps.adviceCheck && !(await isFreeOfAdvice(session, final))) {
     if (input.signal.aborted) return cancelled(session);
     // No verdict counts as a bad verdict: an answer nobody could check is not shown.

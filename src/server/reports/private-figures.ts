@@ -10,6 +10,7 @@ import { isoDay, parseItems, toDate } from '@/server/market/statements';
 import { looksLikeOrder, safeLabel } from '@/server/ai/evidence/untrusted';
 import { withCautions, type YearBreak } from '@/server/finance/comparable';
 import { formatPeriod } from '@/lib/format';
+import { WITHOUT_ACCOUNTS } from './held';
 import { yearLabel } from './names';
 import { reportSource } from './source';
 
@@ -20,11 +21,12 @@ type Row = ReportStatement & { filing: { id: string; instrumentId: string | null
 
 /**
  * The only way to confirmed figures. The owner is part of the query itself, and without a viewer nothing is asked for at
- * all. A company we hold accounts for from a public or licensed source keeps those.
+ * all. A company we hold accounts for from a public or licensed source keeps those. A bank of which
+ * we hold only a few ratios it printed has no accounts yet.
  */
 async function confirmedRows(viewerId: string, where: Prisma.FilingWhereInput): Promise<Row[]> {
   return db.reportStatement.findMany({
-    where: { filing: { AND: [where, { ownerUserId: viewerId, licence: 'USER', instrument: { coverage: false } }] } },
+    where: { filing: { AND: [where, { ownerUserId: viewerId, licence: 'USER', instrument: WITHOUT_ACCOUNTS }] } },
     include: { filing: { select: { id: true, instrumentId: true, instrument: { select: { country: true } } } } }, orderBy: [{ reportEnd: 'desc' }, { confirmedAt: 'desc' }],
   });
 }
