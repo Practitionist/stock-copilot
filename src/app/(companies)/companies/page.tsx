@@ -28,8 +28,8 @@ function Uncovered({ view, counts }: { view: View; counts: NonNullable<Browse['c
   const without = markets.reduce((n, m) => n + counts[m].listed - counts[m].withData, 0);
   if (without <= 0) return null;
   return (
-    <aside className="panel mt-12 p-5">
-      <h2 className="text-xl">{formatNumber(without)} more listed companies, without figures yet</h2>
+    <aside aria-labelledby="uncovered" className="panel mt-12 p-5">
+      <h2 id="uncovered" className="text-xl">{formatNumber(without)} more listed companies, without figures yet</h2>
       <p className="mt-1 max-w-prose text-ink-soft">Figures for most of India need a data licence we do not have yet. Each company still has a page, and you can upload its annual report there.</p>
       <p className="mt-2"><Link href={hrefFor({ ...view, withData: false, page: 1 })} className={`${textLink} inline-flex min-h-11 items-center`}>Browse the full list</Link></p>
     </aside>

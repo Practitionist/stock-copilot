@@ -109,7 +109,12 @@ Before each upload the app makes sure the bucket accepts files from this site's 
 
 ## Demo accounts on a test site
 
-Set `DEMO_PASSWORD` in Vercel for **Preview only**, then deploy. The build makes `investor@demo.test`, `business@demo.test` and `engineer@demo.test` with that password and extra answers (`scripts/preview-demo.ts`). The two staff ones skip two-step sign-in, so keep the site private while they exist. Remove the setting and deploy again to turn that off. Production ignores it.
+Set `DEMO_PASSWORD` in Vercel for **Preview only**, then deploy. The build makes `investor@demo.test`, `business@demo.test` and `engineer@demo.test` with that password and extra answers (`scripts/preview-demo.ts`). The two staff ones skip two-step sign-in, so keep the site private while they exist. Production ignores the setting.
+
+- An account that someone else opened with one of these addresses is deleted with all it holds, and a new one is made. An account the build made before keeps its content.
+- A new password signs everyone out. A build that changes nothing does not.
+
+**Before launch, retire them:** remove `DEMO_PASSWORD` from Vercel and deploy the preview once more. That build removes their sign-in and sessions, turns off two-step sign-in and makes them ordinary investors. The build log says "taken out of use". Do this for each preview that has its own database. Their content stays, so setting a password again brings them back.
 
 The same step makes the file bucket named in `STORAGE_BUCKET` if it is missing. It is always private.
 
@@ -195,3 +200,17 @@ npm run build
 ```
 
 Then, in the browser: sign up, sign out, sign in, open an admin page as an investor (it must refuse), and change the session cookie by hand (it must sign you out).
+
+## Contact details to set before launch
+
+The grievance page and the forgot-password page show who to write to. Set both in the host's environment settings, then redeploy:
+
+| Variable | What it is |
+| --- | --- |
+| `GRIEVANCE_OFFICER_NAME` | The grievance officer's name, as it should be shown. |
+| `GRIEVANCE_CONTACT_EMAIL` | An address someone reads. |
+
+While they are unset, both pages say that no contact address is published and that a password cannot be reset on the test version. Never fill in a made-up address.
+
+Once set, someone who lost their password can write in. Confirm the account is theirs, then run `scripts/manage-user.mjs` to set a temporary password.
+

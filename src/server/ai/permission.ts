@@ -1,9 +1,10 @@
 import 'server-only';
+import { NO_CONSENT } from './policy/notes';
 import { hasConsent } from '@/server/privacy/consent';
 import { checkBudget } from './budget';
 import { aiStatus } from './config';
 
-export const NO_CONSENT = 'You have not agreed to AI processing. You can turn it on in Settings, under Privacy.';
+export { NO_CONSENT };
 export type AiPermission = { ok: true } | { ok: false; reason: 'not_configured' | 'no_consent' | 'budget'; code: string; text: string };
 
 /**

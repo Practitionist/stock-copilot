@@ -104,6 +104,16 @@ describe('a comparison of many through the whole loop', () => {
     assert.equal(plain.answer.sections[0].title, 'How far each moved since 2022');
     assert.ok(plain.answer.sections.flatMap((s) => s.blocks).every((b) => b.citationIds.length));
   });
+  it('writes a figure once and a note once when one sentence calls several things missing', async () => {
+    const both = 'Net NPA for Alpha Bank for 2025 and net NPA for Omega Bank for 2022 are not in the sources.';
+    // With an answer of its own, and with none, when the figures shown instead must not repeat either.
+    for (const headline of ['Net NPA moved at each of them.', '']) {
+      const { r } = await run(Q, { headline, headlineCitationIds: headline ? ['f1'] : [], sections: [], gaps: [both, 'Net NPA for Omega Bank for 2022 is missing.'] }), text = JSON.stringify([r.answer.headline, r.answer.sections]);
+      assert.equal(about(r.answer.gaps, 'Omega').length, 1, r.answer.gaps.join(' | '));
+      assert.deepEqual(about(r.answer.gaps, 'Alpha'), []);
+      assert.equal(text.split('0.43%').length - 1, 1, text);
+    }
+  });
   it('falls back to the whole group when only one bank was picked', async () => {
     const { input, d } = await run(Q, { headline: 'x', headlineCitationIds: [], sections: [], gaps: [] }), plain = await factsOnly({ ...input, instruments: [companies[0]] }, d, { code: 'off', text: 'No AI just now.' });
     assert.ok(JSON.stringify(plain.answer.sections).includes('Beta Bank')); assert.ok(!plain.answer.gaps.some((g) => g.includes('Beta')));

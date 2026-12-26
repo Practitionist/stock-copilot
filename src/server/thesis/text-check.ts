@@ -6,6 +6,7 @@ import { THESIS_CHECK } from '@/server/ai/prompts';
 import { runTask } from '@/server/ai/task';
 import type { AiDeps } from '@/server/ai/types';
 import { checkText, quoteIsVerbatim } from '@/server/ai/validation/answer';
+import { PLAIN } from './verdicts';
 
 export const verdictSchema = z.object({
   verdict: z.enum(['SUPPORTS', 'WEAKENS', 'CONTRADICTS', 'NOT_ADDRESSED']),
@@ -13,7 +14,6 @@ export const verdictSchema = z.object({
   explanation: z.string().max(400),
 });
 const RESULT = { SUPPORTS: 'HOLDS', WEAKENS: 'WEAKENING', CONTRADICTS: 'BROKEN' } as const;
-const PLAIN = { HOLDS: 'The filing agrees with this reason. See the quote.', WEAKENING: 'The filing gives a reason to doubt this. See the quote.', BROKEN: 'The filing says the opposite of this. See the quote.' } as const;
 
 export interface TextCheckResult { result: Exclude<ClaimStatus, 'UNCHECKED'>; explanation: string; evidence: Citation[]; runId: string | null }
 const noData = (explanation: string, runId: string | null = null): TextCheckResult => ({ result: 'NO_DATA', explanation, evidence: [], runId });
@@ -27,7 +27,7 @@ export async function checkTextClaim(input: { userId: string; instrument: Instru
   if (!blocks.length) return noData('No filing text we have mentions this yet.');
   const result = await runTask({
     kind: 'THESIS_REVIEW', purpose: 'thesis.check', prompt: THESIS_CHECK, output: verdictSchema, runtime: deps.runtime, userId: input.userId, instrumentId: input.instrument.id, configured: input.configured,
-    message: `Company: ${input.instrument.name}\nClaim: ${input.claim}\n\n${blocks.join('\n')}`, auditInput: { passages: input.passages.map((p) => p.chunkId) },
+    message: `Company: ${input.instrument.name}\nClaim: ${input.claim}\n\n${blocks.join('\n')}`, auditInput: { passages: input.passages.map((p) => p.chunkId) }, reads: [...new Set(input.passages.flatMap((p) => (p.filing.isUpload ? [p.filing.id] : [])))],
   });
   if (!result.ok) return (result.reason === 'failed' ? noData('We could not read the filing this time. We will try again with the next one.') : needsAi(result.text));
   const { verdict, quotes, explanation } = result.output;

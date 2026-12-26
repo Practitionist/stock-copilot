@@ -37,7 +37,6 @@ export const PLANS_PER_PERSON = 20, PLANS_PER_ADDRESS = 60;
 
 /** A RUNNING row older than this lost its server. It is failed and refunded. */
 export const STALE_AFTER_MS = 6 * 60_000;
-export const MAX_WORKERS = 5;
 
 /**
  * USD per million tokens, read from the AI Gateway catalogue on 2026-12-24. Unknown models use the

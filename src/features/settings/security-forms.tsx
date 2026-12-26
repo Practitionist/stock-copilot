@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useState, type FormEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,7 @@ function TurnOn({ onDone }: { onDone: () => void }) {
     const value = result as { totpURI?: string; backupCodes?: string[] } | null;
     if (!value?.totpURI) throw new Error('Two-factor could not be started. Please try again.');
     setSetup({ uri: value.totpURI, backupCodes: value.backupCodes ?? [] });
+    focusNext(() => document.getElementById('two-factor-steps'));
   });
   const confirm = useSubmit(async (data) => {
     const { error } = await authClient.twoFactor.verifyTotp({ code: String(data.get('code')).replace(/\s/g, '') });
@@ -75,7 +77,7 @@ function TurnOn({ onDone }: { onDone: () => void }) {
   }
   const secret = new URL(setup.uri).searchParams.get('secret') ?? '';
   return (
-    <ol className="flex max-w-md list-decimal flex-col gap-5 pl-5">
+    <ol id="two-factor-steps" className="flex max-w-md list-decimal flex-col gap-5 pl-5">
       <li>
         <p className="mb-2">Scan this with your authenticator app.</p>
         <QrCode value={setup.uri} label="QR code for your authenticator app. The same key is written below." />

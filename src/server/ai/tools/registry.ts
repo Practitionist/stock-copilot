@@ -12,6 +12,8 @@ export interface ToolContext {
   allowEmbedding: boolean;
   includePortfolio: boolean;
   question: string;
+  /** The person's documents this question goes to. A search stays inside them unless it names another company. */
+  documents?: readonly { id: string; instrumentId: string | null }[];
   deps: AiDeps;
   ledger: EvidenceLedger;
   /** A drafted thesis is only held here. Nothing is saved until the user confirms it on screen. */

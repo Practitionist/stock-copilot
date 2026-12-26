@@ -36,7 +36,7 @@ const TERMS: [string, string[]][] = [
   ['earnings\\s+per\\s+share|eps', ['x:eps']], ['profits?\\s+before\\s+tax|pbt', ['x:pbt']], ['other\\s+income', ['x:other_income']],
   // Returns
   ['roce|returns?\\s+on\\s+capital(?:\\s+employed)?', ['roce']], ['roe|returns?\\s+on\\s+(?:shareholders[’\']?\\s+)?equity', ['roe']], ['roic|returns?\\s+on\\s+invested\\s+(?:capital|money)', ['roic']], ['roa|returns?\\s+on\\s+(?:total\\s+)?assets', ['roa']],
-  ['returns?', ['roce', 'roe', 'roic', 'roa', 'x:returns']],
+  ['returns?(?!\\s+to\\b)', ['roce', 'roe', 'roic', 'roa', 'x:returns']],
   // Cash
   ['free\\s+cash\\s*flows?\\s+yield|fcf\\s+yield', ['fcf_yield']], ['free\\s+cash(?:\\s*flows?)?|fcf', ['fcf', 'fcf_yield']], ['operating\\s+cash(?:\\s*flows?)?|cash\\s*flows?\\s+from\\s+operati(?:ons|ng(?:\\s+activities)?)|cash\\s+from\\s+operations|ocf|cfo', ['ocf', ...CASH_RATIOS]],
   ['cash\\s+conversion', CASH_RATIOS], ['cash\\s+(?:balance|and\\s+(?:cash\\s+)?equivalents|in\\s+hand|on\\s+hand|pile|reserves?)|cash\\s+and\\s+bank\\s+balances?', ['x:cash_balance']], ['cash(?:\\s*flows?)?', ['ocf', 'fcf', ...CASH_RATIOS, 'x:cash_balance']],
@@ -54,7 +54,7 @@ const TERMS: [string, string[]][] = [
   // Ownership
   ['promoters?[’\']?s?\\s+(?:holdings?|stakes?|ownership|shareholding)|promoters?\\s+(?:hold|own|held|owned)', ['promoter_holding']], ['(?:promoters?[’\']?s?\\s+)?(?:share\\s+)?pledg(?:e[ds]?|ing)', ['promoter_pledge']],
   // Things filings give figures for that we do not compute
-  ['capex|capital\\s+(?:expenditure|spending)', ['x:capex']], ['order\\s+(?:book|backlog|inflows?)|orders', ['x:orders']], ['attrition', ['x:attrition']], ['dividends?', ['x:dividend']], ['deposits?', ['x:deposits', 'casa']], ['advances|loan\\s+book|loan\\s+growth', ['x:advances']],
+  ['capex|capital\\s+(?:expenditure|spending)', ['x:capex']], ['order\\s+(?:book|backlog|inflows?)|orders', ['x:orders']], ['attrition', ['x:attrition']], ['dividends?', ['x:dividend']], ['total\\s+loans|loans\\s+given|loan\\s+book|money\\s+(?:it\\s+has\\s+)?lent(?:\\s+out)?', ['x:loans']], ['deposits?', ['x:deposits', 'casa']], ['advances|loan\\s+book|loan\\s+growth', ['x:advances']],
   ['tax\\s+rate', ['x:tax']], ['market\\s+share', ['x:market_share']], ['headcount|employees', ['x:headcount']], ['volumes?', ['x:volume']], ['capacity(?:\\s+utili[sz]ation)?|utili[sz]ation', ['x:capacity']], ['exports?', ['x:exports']], ['other\\s+expenses|employee\\s+costs?|raw\\s+material\\s+costs?', ['x:costs']],
 ];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -2,7 +2,7 @@ import 'server-only';
 import type { ResolvedBoard } from '@/contracts';
 import { BoardDesk, type BoardPort, type OpenBoard } from '@/server/ai/board/desk';
 import { layOut, runCommand } from '@/server/ai/board/without-ai';
-import { companiesInQuestion } from '@/server/ai/evidence/facts-only';
+import { companiesInQuestion } from '@/server/ai/evidence/names';
 import { EvidenceLedger } from '@/server/ai/evidence/ledger';
 import { boardCompanies, measuresWithFigures } from '@/server/boards/companies';
 import { resolveBoard } from '@/server/boards/resolve';

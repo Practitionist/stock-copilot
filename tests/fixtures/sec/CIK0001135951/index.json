@@ -1,8 +1,9 @@
 {
   "cik": "0001135951",
-  "recordedAt": "2026-12-24",
+  "recordedAt": "2026-12-25",
   "documents": {
     "https://data.sec.gov/submissions/CIK0001135951.json": "submissions.json",
-    "https://data.sec.gov/api/xbrl/companyfacts/CIK0001135951.json": "companyfacts.json"
+    "https://data.sec.gov/api/xbrl/companyfacts/CIK0001135951.json": "companyfacts.json",
+    "https://www.sec.gov/Archives/edgar/data/1135951/000157587226000381/rdy0899_20f_htm.xml": "rdy0899_20f_htm.xml"
   }
 }

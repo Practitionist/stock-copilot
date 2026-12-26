@@ -1,7 +1,9 @@
 /** Machine names of our sources and what people see instead. Add a source here and every screen follows. */
 const NAMES: readonly (readonly [RegExp, string])[] = [
   [/^sec-edgar(?::companyfacts)?/, 'SEC filings (EDGAR)'],
-  [/^upload\b/, 'Your upload'],
+  [/^Annual report filed in the US \(Form 20-F\), US GAAP accounts/, 'Yearly report to the US regulator, by US accounting rules (Form 20-F, US GAAP)'],
+  [/^Annual report filed in the US \(Form 20-F\), IFRS accounts/, 'Yearly report to the US regulator, by international accounting rules (Form 20-F, IFRS)'],
+  [/^upload\b/, 'Your document'],
   [/^your-report(?::[\w,-]+)?/, 'From your report'],
   [/^india-vendor\b/, 'Licensed Indian market data'],
   [/^computed(?::[\w-]+)?/, 'Calculated from the figures we hold'],

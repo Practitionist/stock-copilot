@@ -78,7 +78,7 @@ test('a company is matched in the currency of its accounts, and named when that 
   await expect(page).toHaveURL(/country=IN&currency=USD/);
   await expect(found.getByRole('link', { name: 'Infosys Limited' })).toBeVisible();
   await expect(found.getByRole('link', { name: 'Wipro Limited' })).toHaveCount(0);
-  await expect(found).toContainText(/\$19\.\d+ billion/);
+  await expect(found).toContainText(/\$20\.\d+ billion/);
 });
 
 test('Enter opens the first match, even before the list has arrived', async ({ page }) => {

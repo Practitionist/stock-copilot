@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { MetricSeries } from '@/contracts';
 import { AsOf } from '@/components/data/as-of';
 import { NotAvailable } from '@/components/data/not-available';
-import { formatPercent, type CurrencyCode, type UnitKind } from '@/lib/format';
+import { formatPercent, shownUnit, type CurrencyCode, type UnitKind } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { amount } from './amount';
 import { fromMetrics } from './from-metrics';
@@ -10,7 +10,7 @@ import { isNum } from './geometry/scale';
 import { Sparkline } from './sparkline';
 import { colorVar, type ChartColor } from './types';
 
-export interface TileChange { value: number; /** Percent change, or percentage points for a figure that is already a percentage. */ in: 'percent' | 'points'; versus: string }
+export interface TileChange { value: number; /** Percent change, or percentage points for a figure that is already a percentage. */ in: 'percent' | 'points'; versus: string; /** Decimals of the points, as the figure itself has. */ digits?: number }
 export interface MetricTileProps {
   label: string;
   value: number | null;
@@ -28,9 +28,9 @@ export interface MetricTileProps {
 }
 /** Direction only. Whether a move is good is for the reader to judge, so it carries no colour. */
 function Change({ change }: { change: TileChange }) {
-  const flat = Math.abs(change.value) < 0.05;
+  const digits = change.digits ?? 1, flat = Math.abs(change.value) < 0.5 / 10 ** digits;
   const up = change.value > 0;
-  const size = change.in === 'percent' ? formatPercent(Math.abs(change.value)) : `${Math.abs(change.value).toFixed(1)} points`;
+  const size = change.in === 'percent' ? formatPercent(Math.abs(change.value)) : `${Math.abs(change.value).toFixed(digits)} points`;
   return (
     <p className="text-sm text-ink-soft">
       <span className="font-semibold text-ink">{flat ? 'No change' : `${up ? '▲ Up' : '▼ Down'} ${size}`}</span> {change.versus}
@@ -57,13 +57,13 @@ export function metricTile(series: MetricSeries, color?: ChartColor): MetricTile
   const values = annual.series[0]?.values ?? [];
   const latest = series.latest?.periodType === 'ANNUAL' ? series.latest : [...series.history].filter((p) => p.periodType === 'ANNUAL').sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))[0] ?? null;
   const [before, now] = [values.at(-2), values.at(-1)];
-  const points = definition.unit === 'percent';
+  const points = definition.unit === 'percent', unit = shownUnit(definition.key, definition.unit);
   // A percentage change from zero or from a loss has no meaning, so none is shown.
   const change = isNum(before) && isNum(now) && (points || before > 0)
-    ? { value: points ? now - before : ((now - before) / before) * 100, in: points ? 'points' as const : 'percent' as const, versus: 'on the year before' }
+    ? { value: points ? now - before : ((now - before) / before) * 100, in: points ? 'points' as const : 'percent' as const, versus: 'on the year before', ...(unit === 'finePercent' ? { digits: 2 } : {}) }
     : null;
   return {
-    label: definition.label, value: latest?.value ?? null, unit: definition.unit, currency: annual.currency, reason: latest?.reason, change,
+    label: definition.label, value: latest?.value ?? null, unit, currency: annual.currency, reason: latest?.reason, change,
     history: values, color, asOf: latest?.periodEnd ?? null, source: latest?.provenance?.source, sourceUrl: latest?.provenance?.sourceUrl,
   };
 }

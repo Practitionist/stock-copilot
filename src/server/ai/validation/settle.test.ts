@@ -3,13 +3,12 @@ import { describe, it } from 'node:test';
 import type { Answer } from '../../../contracts/copilot.ts';
 import { METRICS } from '../../../contracts/metrics.ts';
 import { periodLabel } from '../evidence/format.ts';
-import { blockKey, cleanUncited, validateAnswer, type EvidenceIndex } from './answer.ts';
+import { blockKey, cleanUncited, heldAfterAll, validateAnswer, type EvidenceIndex } from './answer.ts';
 import { companyFinder } from './binding.ts';
 import { withoutDefinitions, withoutDenial } from './explain.ts';
 import type { Fact } from './factsheet.ts';
-import { holds, spanOf } from './missing.ts';
-import { findTerms } from './terms.ts';
-import { leadWithNewest, movedToGaps, sayFacts, settle } from './settle.ts';
+import { clausesOf, holds } from './missing.ts';
+import { leadWithNewest, movedToGaps, sayFacts, settle, withHeld } from './settle.ts';
 
 const B = { id: 'NSE:BETA', name: 'Betasoft Limited', country: 'IN' as const }, H = { id: 'NSE:HB', name: 'Homebank Limited', country: 'IN' as const };
 const series = (c: typeof B, key: string, values: (number | null)[]): [string, Fact][] => values.map((value, i) => {
@@ -115,8 +114,65 @@ describe('a missing period', () => {
     assert.match(s.gaps.join(), /net profit for Betasoft for FY2010/);
   });
   it('knows a named quarter only where years end in March', () => {
-    const us = [{ ...quarter('revenue', 'Revenue'), company: { ...B, country: 'US' as const } }], terms = findTerms('revenue'), span = spanOf('revenue for Q4 FY2025');
-    assert.equal(holds(us, terms, new Set(), span, span.ends[0]), false);
+    const us = [{ ...quarter('revenue', 'Revenue'), company: { ...B, country: 'US' as const } }], [clause] = clausesOf('revenue for Q4 FY2025', () => []);
+    assert.equal(holds(us, clause), false);
+  });
+});
+describe('a sentence about two things', () => {
+  const find = companyFinder([B, H]), read = (t: string) => clausesOf(t, find).map((c) => [c.key ?? c.term.text, c.who.map((w) => w.id.slice(4)).join('+'), c.span.ends.map((e) => e.year).join('+'), c.missing].join(' '));
+  const fact = (id: string, key: string, label: string, value: number | null, year = 2025): Fact => ({ ...evidence.facts.get(OM)!, id, metricKeys: [key], value, label: `Betasoft Limited: ${label}, year to 31 March ${year}`, periodEnd: `${year}-03-31` });
+  const more = (...facts: Fact[]): EvidenceIndex => ({ ...evidence, facts: new Map([...evidence.facts, ...facts.map((f) => [f.id, f] as const)]) });
+  const ok = (text: string, citationIds: string[], e = evidence) => validateAnswer({ ...answer(text, citationIds), sections: [{ title: 'Cash', blocks: [{ text, citationIds }] }] }, e).ok;
+  it('is cut into measure, company and period, and shares only what one side leaves out', () => {
+    assert.deepEqual(read('Net profit for Betasoft for FY2024 and gross bad loans for Homebank for FY2025 are not in the sources.'), ['net_income BETA 2024 true', 'gross_npa HB 2025 true']);
+    assert.deepEqual(read('Homebank’s net interest margin and gross bad loans are not available for FY2025.'), ['nim HB 2025 true', 'gross_npa HB 2025 true']);
+    assert.deepEqual(read('Betasoft’s operating margin rose, but its net profit is not available.'), ['operating_margin BETA  false', 'net_income BETA  true']);
+    assert.deepEqual(read('The operating margin of Betasoft and Homebank is not available for FY2024 and FY2025.'), ['operating_margin BETA+HB 2024+2025 true']);
+    assert.deepEqual(read('Betasoft and Homebank’s net profit was ₹10 crore in FY2025.'), ['net_income BETA+HB 2025 false']);
+  });
+  it('becomes one note for each of them, each true or not by itself', () => {
+    const { gaps } = cleanUncited({ headline: '', headlineCitationIds: [], sections: [], gaps: ['Net profit for Betasoft for FY2025 and gross bad loans for Homebank for FY2021 are not in the sources.'], followUps: [] }, evidence, 'Net profit of Betasoft and gross bad loans of Homebank?');
+    assert.deepEqual(gaps, ['Not in the sources we have: gross bad loans for Homebank for FY2021.']);
+  });
+  it('may say that one measure moved and another is missing', () => {
+    const e = more(fact('fcf', 'fcf', 'Free cash flow', null));
+    assert.ok(ok('Betasoft’s operating margin rose, but free cash flow is not available.', [OM, OM4, 'fcf'], e));
+    for (const t of ['Betasoft’s operating margin rose, but free cash flow is not available, so take it.', 'Betasoft’s operating margin rose, but net profit is not available.'])  assert.ok(!ok(t, [OM, OM4, 'fcf', 'NSE:BETA:net_income:2025'], e), t);
+    for (const t of ['Betasoft’s free cash flow rose, but its operating margin is not available.', 'Betasoft’s free cash flow rose.', 'Betasoft’s operating margin and free cash flow rose.', 'Betasoft’s operating margin rose, and free cash flow climbed.']) assert.ok(!ok(t, [OM, OM4, 'fcf'], e), t);
+  });
+  it('knows profit from profit margin and profit growth', () => {
+    const e: EvidenceIndex = { ...evidence, facts: new Map([fact('nm', 'net_margin', 'Net margin', 11), fact('pg', 'profit_growth_yoy', 'Profit growth (YoY)', 6)].map((f) => [f.id, f])) };
+    assert.equal(cleanUncited({ headline: '', headlineCitationIds: [], sections: [], gaps: ['Net profit for Betasoft for FY2025 is not in the sources.'], followUps: [] }, e, 'What was the net profit?').gaps.length, 1);
+  });
+  it('keeps its good sentence, with the source of what our code adds', () => {
+    const text = 'Betasoft’s operating margin was 21.12%. Homebank’s gross bad loans are sadly nowhere to be seen, so they are not in the sources.';
+    const s = settle({ ...answer(text, [OM]), sections: [{ title: 'Cash', blocks: [{ text, citationIds: [OM] }] }] }, evidence, new Set([blockKey(0, 0)]), blockKey);
+    assert.equal(s.sections[0].blocks[0].text, 'Betasoft’s operating margin was 21.12%. Homebank’s gross bad loans were 1.31% in the year to 31 March 2025, against 1.22% in the year to 31 March 2024.');
+    assert.deepEqual(s.sections[0].blocks[0].citationIds, [OM, 'NSE:HB:gross_npa:2025', 'NSE:HB:gross_npa:2024']);
+  });
+  it('leads with the newest of each measure', () => {
+    const mixed = answer('Betasoft’s operating margin was 21.12% in FY2025. Its net profit was ₹9,000 crore in FY2024.', [OM, 'NSE:BETA:net_income:2024']);
+    assert.equal(leadWithNewest(mixed, evidence, 'How is it doing?').headline, 'Betasoft’s operating margin was 21.12% in the year to 31 March 2025. Betasoft’s net profit was ₹10,000 crore in the year to 31 March 2025.');
+    const current = answer('Betasoft’s operating margin was 21.12%, against 20.66% a year earlier.', [OM, OM4]);
+    assert.equal(leadWithNewest(current, evidence, 'How is it doing?'), current);
+  });
+  it('does not take a number of one measure for that of another', () => {
+    const gross = fact('gm', 'gross_margin', 'Gross margin', 21.12), e = more(gross), a = answer('Betasoft’s operating margin was 21.12%.', [OM, 'gm']);
+    assert.match(JSON.stringify(withHeld(a, [gross], e).sections), /gross margin was 21\.12%/);
+    assert.equal(withHeld(a, [evidence.facts.get(OM)!], e), a);
+  });
+});
+describe('a question about a person’s own document', () => {
+  const papers: EvidenceIndex = { ...evidence, aboutDocuments: true, passages: new Map([['p1', { id: 'p1', text: 'Betasoft opened a plant.', companyIds: new Set([B.id]) }]]) }, note = 'Operating margin for Betasoft for FY2025 is not in the document.', question = 'What is the operating margin?';
+  it('keeps the note of what the document lacks, although our database has that figure', () => {
+    const gaps = (e: EvidenceIndex) => cleanUncited({ headline: '', headlineCitationIds: [], sections: [], gaps: [note], followUps: [] }, e, question).gaps;
+    assert.deepEqual([gaps(papers), gaps(evidence)], [['Not in the sources we have: operating margin for Betasoft for FY2025.'], []]);
+    assert.deepEqual([heldAfterAll([note], papers, question).length, heldAfterAll([note], evidence, question).length], [0, 1]);
+  });
+  it('never puts our figure where a sentence said that the document has none', () => {
+    const text = 'Betasoft’s operating margin is not available for FY2025.', failed = new Set([blockKey(0, 0)]), a = { ...answer(text, ['p1']), sections: [{ title: 'What the filings say', blocks: [{ text, citationIds: ['p1'] }] }] };
+    assert.doesNotMatch(JSON.stringify(settle(a, papers, failed, blockKey)), /21\.12/);
+    assert.match(JSON.stringify(settle(a, evidence, failed, blockKey)), /21\.12/);
   });
 });
 describe('what is missing', () => {

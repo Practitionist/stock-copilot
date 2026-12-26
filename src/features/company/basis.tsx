@@ -1,6 +1,8 @@
-import { AsOf } from '@/components/data/as-of';
+import { AsOf, AsOfEach } from '@/components/data/as-of';
 import type { CompanyView, StatementLines } from '@/contracts';
 import { cn } from '@/lib/utils';
+import { list } from '@/lib/board/rules';
+import { reportsOf } from '@/lib/ends';
 import { currencyName, formatPeriod } from '@/lib/format';
 
 const FORM_20F = /Form 20-F\), (.+?) accounts/;
@@ -18,11 +20,15 @@ export function Basis({ company, annual }: { company: CompanyView; annual: reado
   const merger = mergerNoteOf(company);
   // Shown above in their own words, so not repeated in the list.
   const rest = company.dataGaps.filter((g) => g !== merger && !g.startsWith('Figures come from the annual report') && !g.startsWith('The annual report for the year to') && !g.startsWith('The company reports in'));
+  // A bank states some ratios in a report of its own, which can be for a later year than these accounts.
+  const accounts = reportsOf([{ source: newest.provenance.source }])[0]?.label;
+  const others = company.metrics.flatMap(({ definition: d, latest: p }) => (p?.value != null && p.provenance && d.group !== 'valuation' && reportsOf([{ source: p.provenance.source }])[0]?.label !== accounts ? [{ name: d.label, end: p.periodEnd, source: p.provenance.source, url: p.provenance.sourceUrl }] : []));
   const facts: [string, React.ReactNode][] = [
     ['Source', <AsOf key="s" className="text-sm text-ink-soft" date={newest.periodEnd} label="Year to" source={newest.provenance.source} sourceUrl={newest.provenance.sourceUrl} />],
+    ...(others.length ? [[`Source of ${others.length > 4 ? `${others.length} of the ratios` : list(others.map((o) => o.name))}`, <AsOfEach key="o" items={others} />] as [string, React.ReactNode]] : []),
     ...(rules ? [['Accounting rules', `${rules}. These can differ from the accounts the company publishes in India.`] as [string, string]] : []),
     ...(newest.currency === company.instrument.currency ? [] : [['Currency', `The company reports in ${currencyName(newest.currency)}, so amounts here are in ${currencyName(newest.currency)}. The share trades in ${currencyName(company.instrument.currency)}.`] as [string, string]]),
-    ...(waiting ? [['Not here yet', `The report for the year to ${formatPeriod(waiting)} has been filed. Its figures are not in the public data we read yet, so the newest year is ${formatPeriod(newest.periodEnd)}.`] as [string, string]] : []),
+    ...(waiting ? [['Not here yet', `The report for the year to ${formatPeriod(waiting)} has been filed. Its figures are not in the public data we read yet, so these accounts end in ${formatPeriod(newest.periodEnd)}.`] as [string, string]] : []),
     ...(merger ? [['Read with care', merger] as [string, string]] : []),
   ];
   return (

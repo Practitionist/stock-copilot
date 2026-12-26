@@ -28,7 +28,8 @@ const inUpload = (s: Subject) => ({ filing: { ownerUserId: s.id } });
  * Secrets (passwords, tokens, two-factor keys) are left out of the download on purpose.
  */
 export const USER_TABLES = {
-  User: table('account', 'delete', 'user', (s) => ({ id: s.id })),
+  // Left out: columns from an earlier design that nothing reads. The plan and allowance are in the other tables.
+  User: table('account', 'delete', 'user', (s) => ({ id: s.id }), { omit: { planTier: true, creditBalance: true, onboardingStep: true, onboardingPreferences: true } }),
   Session: table('account', 'delete', 'session', own, { omit: { token: true } }),
   Account: table('account', 'delete', 'account', own, { omit: { password: true, accessToken: true, refreshToken: true, idToken: true } }),
   TwoFactor: table('account', 'delete', 'twoFactor', own, { omit: { secret: true, backupCodes: true } }),
@@ -47,6 +48,8 @@ export const USER_TABLES = {
   ThesisCheck: table('theses', 'delete', 'thesisCheck', (s) => ({ claim: { thesis: own(s) } })),
   Watchlist: table('portfolio', 'delete', 'watchlist', own),
   WatchlistItem: table('portfolio', 'delete', 'watchlistItem', (s) => ({ watchlist: own(s) })),
+  // What the "What's new" page showed: dates, rule names and ids.
+  CompanyLook: table('portfolio', 'delete', 'companyLook', own),
   InvestorPortfolio: table('portfolio', 'delete', 'investorPortfolio', own),
   Holding: table('portfolio', 'delete', 'holding', (s) => ({ portfolio: own(s) })),
   Filing: table('documents', 'delete', 'filing', (s) => ({ ownerUserId: s.id })),
@@ -79,7 +82,7 @@ const COUNT_FROM: Record<UserTable, (s: Subject) => Prisma.Sql> = {
   UserPreference: mine('user_preferences'), Conversation: mine('conversations'), Message: child('messages', 'conversation_id', 'conversations'), Board: mine('boards'), BoardVersion: child('board_versions', 'board_id', 'boards'), BoardShare: child('board_shares', 'board_id', 'boards'), AiRun: mine('ai_runs'), AiRunStep: child('ai_run_steps', 'run_id', 'ai_runs'),
   SavedScreen: mine('saved_screens'), Thesis: mine('theses'), ThesisClaim: child('thesis_claims', 'thesis_id', 'theses'),
   ThesisCheck: (s) => Prisma.sql`thesis_checks k JOIN thesis_claims c ON c.id = k.claim_id JOIN theses t ON t.id = c.thesis_id WHERE t.user_id = ${s.id}`,
-  Watchlist: mine('watchlists'), WatchlistItem: child('watchlist_items', 'watchlist_id', 'watchlists'), InvestorPortfolio: mine('investor_portfolios'), Holding: child('holdings', 'portfolio_id', 'investor_portfolios'),
+  Watchlist: mine('watchlists'), WatchlistItem: child('watchlist_items', 'watchlist_id', 'watchlists'), CompanyLook: mine('company_looks'), InvestorPortfolio: mine('investor_portfolios'), Holding: child('holdings', 'portfolio_id', 'investor_portfolios'),
   Filing: (s) => Prisma.sql`filings WHERE owner_user_id = ${s.id}`, DocumentChunk: upload('document_chunks'), StatementPeriod: upload('statement_periods'), ReportRead: upload('report_reads'), ReportStatement: upload('report_statements'), GuidanceItem: upload('guidance_items'),
   Notification: mine('user_notifications'), Subscription: mine('subscriptions'), CreditGrant: mine('credit_grants'), UsageEntry: mine('usage_entries'), Payment: mine('payments'),
   ConsentRecord: mine('consent_records'), PrivacyRequest: mine('privacy_requests'), Nominee: mine('nominees'), AuditLog: (s) => Prisma.sql`audit_logs WHERE target = ${s.id} OR actor_id = ${s.id}`,

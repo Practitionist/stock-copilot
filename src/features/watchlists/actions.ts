@@ -15,14 +15,14 @@ function check<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 /** Signed-in user first, then the change. The services scope everything by that user. */
-const mine = (work: (userId: string) => Promise<unknown>) => attempt(async () => {
+const mine = <T>(work: (userId: string) => Promise<T>) => attempt(async () => {
   const user = await requireUser();
-  await work(user.id);
+  const done = await work(user.id);
   revalidatePath('/watchlists');
-  return undefined;
+  return done;
 });
 
-export async function createListAction(listName: string) { return mine((u) => createWatchlist(u, check(name, listName))); }
+export async function createListAction(listName: string) { return mine(async (u) => ({ id: (await createWatchlist(u, check(name, listName))).id })); }
 export async function renameListAction(listId: string, listName: string) { return mine((u) => renameWatchlist(u, check(id, listId), check(name, listName))); }
 export async function deleteListAction(listId: string) { return mine((u) => deleteWatchlist(u, check(id, listId))); }
 export async function addCompanyAction(listId: string, instrumentId: string) { return mine((u) => addToWatchlist(u, check(id, listId), check(id, instrumentId))); }

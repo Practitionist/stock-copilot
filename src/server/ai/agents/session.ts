@@ -9,6 +9,8 @@ import { composeInstructions, refs, type Prompt } from '../prompts/index.ts';
 import type { AgentResult, PromptRef, RunLimits, RuntimeTool, StepInfo } from '../runtime/port.ts';
 import type { ToolContext } from '../tools/index.ts';
 import type { AiDeps } from '../types.ts';
+import type { AskedDocument } from '../../../contracts/document.ts';
+import { describeDocuments } from './documents.ts';
 import type { BoardDesk } from '../board/desk.ts';
 import { ADVICE_CHECK } from '../prompts/index.ts';
 
@@ -21,17 +23,23 @@ export interface CopilotInput {
   history: { role: 'user' | 'assistant'; content: string }[];
   /** Companies the question names, also those we have no accounts of. */
   named?: InstrumentRef[];
+  /** Names in the question that are no company of our list, such as "HDFC Life". */
+  unlisted?: string[];
+  /** Words of the question that may be such a name. */
+  strangers?: string[];
   /** Set when it compares many companies at once. Their figures are fetched and drawn before a model is asked. */
   many?: Many;
   /** Companies of the conversation in the order they came up, when the question names none. */
   recent?: InstrumentRef[];
+  /** The person's own documents this question goes to first, oldest first. */
+  documents?: AskedDocument[];
   /** Titles of the reader's own documents, when they speak of one. */
   ownDocuments?: string[];
   lens: { slug: string; version: number; title: string; body: string } | null;
   /** The board beside the chat, when this run may change it. */
   board?: BoardDesk;
   /** The plan the person approved, for a full report. */
-  plan?: Pick<ResearchPlan, 'steps' | 'sections'>;
+  plan?: Pick<ResearchPlan, 'steps' | 'sections'> & { /** Steps in the person's own words. */ own?: readonly string[] };
   signal: AbortSignal;
   onProgress(stage: ProgressStage, label: string): void;
   onStep(step: StepInfo): void;
@@ -44,17 +52,22 @@ export class CopilotSession {
   readonly usage = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   readonly promptRefs = new Map<string, PromptRef>();
   modelId: string | null = null;
+  /** All of the asked documents is in the evidence. */
+  readWhole = false;
   private readonly deadline: number;
 
   constructor(readonly input: CopilotInput, readonly deps: AiDeps) {
     this.deadline = Date.now() + RUN_CEILING[input.depth].timeoutMs;
     this.ledger.setUserCompanies(input.instruments);
+    this.ledger.aboutDocuments = Boolean(input.documents?.length);
     for (const c of [...(input.board?.onBoard ?? []), ...(input.recent ?? []), ...(input.named ?? [])]) this.ledger.addCompany(c);
+    // Known to the checker as companies of their own, so that no figure of a sister company can be given to them.
+    for (const name of input.unlisted ?? []) this.ledger.nameCompany(`not-listed:${name}`, name);
   }
 
   get toolContext(): ToolContext {
-    const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep, board } = this.input;
-    return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, board, onProgress, onStep, ...(this.deps.adviceCheck ? { freeOfAdvice: (text: string) => this.freeOfAdvice(text) } : {}) };
+    const { userId, allowEmbedding, includePortfolio, question, onProgress, onStep, board, documents } = this.input;
+    return { userId, allowEmbedding, includePortfolio, question, deps: this.deps, ledger: this.ledger, draft: this.draft, board, ...(documents?.length ? { documents } : {}), onProgress, onStep, ...(this.deps.adviceCheck ? { freeOfAdvice: (text: string) => this.freeOfAdvice(text) } : {}) };
   }
 
   /** Runs one model call or loop inside what is left of the run's budget. */
@@ -90,10 +103,13 @@ export class CopilotSession {
 
   /** The question plus what the user selected on screen. */
   brief(): string {
+    if (this.input.documents?.length) return `${describeDocuments(this.input.documents)}\n\nQuestion:\n${this.input.question}`;
     const { instruments, question } = this.input;
     const about = instruments.length ? `Companies the user selected:\n${instruments.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n\n` : '';
     const recent = this.input.recent?.length ? `This conversation was about, in this order:\n${this.input.recent.map((i) => `- ${i.id} | ${safeLabel(i.name, 80)} | ${i.entityType}`).join('\n')}\n${this.input.instruments.length || this.input.named?.length ? 'The question names a company itself: answer about that one, and bring in one of these only when it points back ("it", "uska", "both", "dono").' : 'The question is about the last one only, unless it says "both" or "dono" or points to an earlier one.'} Earlier answers are not evidence and may be wrong: fetch the figures again, then answer and cite them.\n\n` : '';
     const own = this.input.ownDocuments?.length ? `The reader's own documents: ${this.input.ownDocuments.map((t) => `"${safeLabel(t, 80)}"`).join(', ')}. The question is about what one of them says, so call searchFilings, and cite its passage in the answer.\n\n` : '';
-    return `${about}${recent}${own}Question:\n${question}`;
+    const absent = this.input.unlisted?.length ? `Not in our list, so we have no figures of them: ${this.input.unlisted.map((n) => `"${safeLabel(n, 60)}"`).join(', ')}. Each is a company of its own. Never answer about it with the figures of a company that has a similar name. Our code tells the reader that it is missing.\n\n` : '';
+    const strange = this.input.strangers?.length ? `These words match no company in our list: ${this.input.strangers.map((n) => `"${safeLabel(n, 40)}"`).join(', ')}. If one is the name of a company, that company is what the question is about, not one of this conversation: look it up with resolveCompany, and if it is not found, say only that we do not have it.\n\n` : '';
+    return `${about}${recent}${own}${absent}${strange}Question:\n${question}`;
   }
 }

@@ -3,6 +3,7 @@ import { NotAvailable } from '@/components/data/not-available';
 import { textLink } from '@/components/ui/styles';
 import type { CompanyView } from '@/contracts';
 import { companyHref } from '@/features/settings/links';
+import { olderEnd } from '@/lib/ends';
 import { formatDate, formatMetric, type UnitKind } from '@/lib/format';
 import { fiscalPeriod, reportingCurrency, type Cell, type CompareGroup } from './rows';
 
@@ -11,12 +12,14 @@ const GROUP: Record<CompareGroup['group'], string> = {
   forensic: 'Accounting checks', lender: 'Banks and lenders only', ownership: 'Ownership',
 };
 
-function Value({ cell, unit }: { cell: Cell; unit: UnitKind }) {
+/** `end`: the date under the company's name. A figure of another year says so. */
+function Value({ cell, unit, end }: { cell: Cell; unit: UnitKind; end: string | null }) {
   if (cell.kind === 'not_applicable') return <span className="text-sm text-ink-faint">Not applicable</span>;
   if (cell.kind === 'none') return <NotAvailable reason="Not in the filings we hold." />;
   const { point } = cell;
   if (point.value == null) return <NotAvailable reason={point.reason} />;
-  return <span className="tabular">{formatMetric(point, unit)}</span>;
+  const other = end ? olderEnd(point.periodEnd, [end]) : null;
+  return <span className="tabular">{formatMetric(point, unit)}{other ? <span className="block text-[13px] text-ink-faint">{other}</span> : null}</span>;
 }
 
 /**
@@ -49,7 +52,7 @@ export function Comparison({ companies, groups }: { companies: CompanyView[]; gr
                 </th>
                 {cells.map((cell, i) => (
                   <td key={companies[i].instrument.id} role="cell" data-label={companies[i].instrument.name} className="px-2 py-2 text-right align-top last:pr-0">
-                    <Value cell={cell} unit={metric.unit} />
+                    <Value cell={cell} unit={metric.unit} end={fiscalPeriod(companies[i])} />
                   </td>
                 ))}
               </tr>

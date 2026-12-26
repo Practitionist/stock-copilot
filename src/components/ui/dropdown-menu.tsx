@@ -19,13 +19,15 @@ export interface DropdownMenuProps {
   items: readonly MenuEntry[];
   align?: 'start' | 'end';
   side?: 'bottom' | 'right';
+  /** Names the open menu as a place of its own on the page. It sits outside the landmarks, as a layer over them. */
+  landmark?: string;
 }
-export function DropdownMenu({ trigger, triggerClassName, triggerLabel, items, align = 'end', side = 'bottom' }: DropdownMenuProps) {
+export function DropdownMenu({ trigger, triggerClassName, triggerLabel, items, align = 'end', side = 'bottom', landmark }: DropdownMenuProps) {
   return (
     <Menu.Root>
       <Menu.Trigger className={triggerClassName} aria-label={triggerLabel}>{trigger}</Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner side={side} align={align} sideOffset={6} className="z-50">
+        <Menu.Positioner side={side} align={align} sideOffset={6} className="z-50" {...(landmark ? { role: 'navigation', 'aria-label': landmark } : {})}>
           <Menu.Popup className={cn(popupBase, popupMotion, 'min-w-52 py-1')}>
             {items.map((item, i) => {
               if (item.type === 'separator') return <Menu.Separator key={i} className="my-1 border-t border-rule" />;

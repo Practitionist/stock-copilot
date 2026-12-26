@@ -120,6 +120,7 @@ No row says Covered yet.
 | **FR-INB-01** The user sees thesis changes, new filings, resolved promises, results due, ... | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
 | **FR-INB-02** The same event is never sent twice | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
 | **FR-INB-03** Alerts can be marked read. The digest can be turned off | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
+| **FR-INB-05** What changed since the user last looked | `src/server/whats-new`, `src/app/(app)/portfolio/whats-new` | Exists | `src/server/whats-new/news.test.ts`, `tests/integration/whats-new.test.ts`, `tests/e2e/whats-new.spec.ts` | Exists |
 | **FR-INB-04** The digest can be sent by email | `src/server/notifications` | Exists | `tests/integration/notifications.test.ts` | Exists |
 
 ## My documents
@@ -130,6 +131,9 @@ No row says Covered yet.
 | **FR-DOC-02** An upload is visible only to its owner | `src/server/filings/list.ts` | Exists | `tests/integration/filings.test.ts` | Exists |
 | **FR-DOC-03** Uploading an identical file again does not duplicate it | `src/server/filings/uploads.ts` | Exists | `tests/integration/filings.test.ts` | Exists |
 | **FR-DOC-04** The user can delete an upload | `src/server/filings/uploads.ts` | Exists | `tests/integration/filings.test.ts` | Exists |
+| **FR-DOC-05** The user can paste the link of a PDF | `src/server/filings/link` | Exists | `src/server/filings/link/open.test.ts`, `tests/integration/documents.test.ts` | Exists |
+| **FR-DOC-06** A question can go to one or several documents | `src/server/ai/agents/documents.ts` | Exists | `evals/cases/document.json`, `tests/e2e/documents.spec.ts` | Exists |
+| **FR-DOC-07** What was said is set against what was reported | `src/server/filings/said` | Exists | `src/server/filings/said/said.test.ts`, `tests/integration/documents.test.ts` | Exists |
 | **FR-DOC-05** Text inside a document is treated as data, not instructions | `src/server/ai/evidence/untrusted.ts` | Exists | `src/server/ai/evidence/evidence.test.ts`<br>`evals/` | Exists<br>Exists |
 
 ## Sign-in and accounts

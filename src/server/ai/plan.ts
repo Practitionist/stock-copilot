@@ -24,13 +24,12 @@ async function loadPlan(userId: string, planId: string) {
   return { conversationId: run.conversationId, message: message.data, asked: asked.data };
 }
 
-export interface ApprovedPlan extends ResearchPlan { id: string; /** The question the plan was made for. Nothing in the approval can change it. */ request: AskRequest }
+export interface ApprovedPlan extends ResearchPlan { id: string; /** Steps the person wrote or reworded. */ own: string[]; /** The question the plan was made for. Nothing in the approval can change it. */ request: AskRequest }
 export async function openPlan(userId: string, approval: PlanApproval, idempotencyKey: string): Promise<ApprovedPlan> {
   const { conversationId, message, asked } = await loadPlan(userId, approval.id);
   if (!planIsOpen(message)) throw new AppError('CONFLICT', message.status === 'WAITING' ? 'This plan has expired. Ask the question again to get a new one.' : 'This plan is no longer waiting. Ask the question again to get a new one.');
-  const steps = [...new Set(approval.steps)];
-  for (const step of steps) {
-    if (message.plan.steps.includes(step)) continue;
+  const steps = [...new Set(approval.steps)], own = steps.filter((s) => !message.plan.steps.includes(s));
+  for (const step of own) {
     // What the person writes is read by the researchers, so it passes the same gate as a question.
     const gate = evaluateGate(step);
     if (gate.action === 'DECLINE') throw new AppError('INVALID_INPUT', `This step cannot be used: "${step}". ${gate.headline}`);
@@ -38,7 +37,7 @@ export async function openPlan(userId: string, approval: PlanApproval, idempoten
   }
   const companies = message.plan.companies.map((c) => c.id);
   return {
-    ...message.plan, id: approval.id, steps,
+    ...message.plan, id: approval.id, steps, own,
     request: { question: asked.question, depth: 'deep', conversationId, instrumentIds: companies.length ? companies : asked.instrumentIds, includePortfolio: asked.includePortfolio, ...(asked.lens ? { lensSlug: asked.lens.split('@')[0] } : {}), idempotencyKey },
   };
 }

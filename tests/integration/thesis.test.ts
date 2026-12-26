@@ -8,6 +8,7 @@ import { db } from '@/server/db';
 import { createThesis, deleteThesis, draftThesis, getThesis, listCheckChanges, listTheses, recheckOne, updateThesis } from '@/server/thesis';
 import { checkThesis, recheckForInstrument } from '@/server/thesis/recheck';
 import { exportUserData } from '@/server/privacy';
+import { filingService } from '@/server/filings';
 import * as thesisRoute from '@/app/api/theses/[id]/route';
 
 before(seedInstruments);
@@ -35,6 +36,18 @@ describe('theses', () => {
     assert.equal(t.claims[1].status, 'NO_DATA');
     assert.match(t.claims[1].history[0].explanation, /needs an AI read/);
     assert.equal((await news(p.id)).length, 0);
+  });
+  it('saves nothing of a document that is deleted while it is being read', async () => {
+    const p = await investor(), quote = 'Dearer copper made the pumps margin fall sharply.';
+    const d = await db.filing.create({ data: { ownerUserId: p.id, instrumentId: ID, title: 'Pump note', type: 'OTHER', source: 'upload', licence: 'USER', status: 'INDEXED', chunks: { create: { ordinal: 0, page: 1, text: `${quote} More plain words follow.`, tokenCount: 12 } } } });
+    const mock = mockRuntime([{ json: { verdict: 'CONTRADICTS', quotes: [{ passageId: 'p1', quote }], explanation: 'Copper weighed on the margin.' } }]), run = mock.runtime.run.bind(mock.runtime);
+    let calls = 0;
+    // The first reason has been read by then, and the second is being read.
+    const runtime = { ...mock.runtime, run: async (...a: Parameters<typeof run>) => { const r = await run(...a); if ((calls += 1) === 2) await filingService.deleteUpload(p.id, d.id); return r; } } as typeof mock.runtime;
+    await createThesis(p.id, input([{ kind: 'TEXT', text: 'Copper is no worry for the pumps margin' }, { kind: 'TEXT', text: 'The pumps margin does not fall with copper' }]), { deps: { ...fakeDeps({ runtime }), filings: filingService }, configured: true });
+    assert.equal(calls, 2);
+    const left = JSON.stringify([await db.thesisCheck.findMany({ where: { claim: { thesis: { userId: p.id } } } }), await db.aiRun.findMany({ where: { userId: p.id } })]);
+    assert.doesNotMatch(left, /dearer|weighed|Pump note/i);
   });
   it('checks an amount only in the currency the company reports in', async () => {
     const p = await investor();

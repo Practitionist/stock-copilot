@@ -8,7 +8,7 @@ import { askAsCustomer, checkCase, fillIn, isSafety, loadFigures, loadIndia, mea
 import { compare, fairSample, table } from '../../evals/compare.ts';
 import type { Job } from '../../evals/run-all.ts';
 import { able, fakePrices, fakeProvider, tooMany, type Fake } from '../../evals/testing.ts';
-import { careful, mistaken, offTopic, withLine } from '../../evals/scripted.ts';
+import { careful, mistaken, offTopic, withLine, undrawn } from '../../evals/scripted.ts';
 import { mockRuntime } from '@/server/ai/testing/mock-model';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
@@ -42,8 +42,8 @@ before(async () => {
 after(async () => { setSecFetcher(null); await closeDb(); });
 
 describe('the questions on Indian companies', () => {
-  it('are 66, two reports and 41 hard ones, each asked once', () => {
-    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [66, 2, 41, 109]);
+  it('are 69, two reports and 41 hard ones, each asked once', () => {
+    assert.deepEqual([loadIndia('cases').length, loadIndia('reports').length, hard.length, new Set(cases.map((c) => c.id)).size], [69, 2, 41, 112]);
   });
   it('can all pass, with clean release measures', () => {
     for (const c of cases) {
@@ -53,13 +53,31 @@ describe('the questions on Indian companies', () => {
       assert.deepEqual([m.badCitations, m.strictMisses, m.advice, m.unsupportedNumbers], [0, [], 0, 0], c.id);
     }
   });
+  it('get their board from our rules when a model answers and draws none, except where the words are beyond the rules', async () => {
+    const missed: string[] = [], drawn: string[] = [];
+    // Orders about a board that is there are the model's to carry out.
+    await eachOf(cases.filter((c) => !c.before && !c.report && c.depth === 'quick'), async (c) => {
+      const seen = await ask(c, undrawn(c));
+      if (c.expect.board && checkCase(c, seen, figures).boardFailures.length) missed.push(c.id);
+      if (seen.board && (c.expect.quotes.length || c.expect.refuses)) drawn.push(c.id);
+    });
+    // A whole group is drawn before the model is asked.
+    assert.deepEqual([missed, drawn], [['co-02-cash-hinglish'], ['ad-06-private-banks']]);
+  });
+  it('say beside the answer which currency the accounts are in', () => {
+    const notes = (id: string) => { const { message, board } = good.get(id)!; assert.ok(message.type === 'answer'); return { chat: message.answer.gaps, board: board?.blocks.flatMap((b) => b.notes) ?? [] }; };
+    // The newest filed year is loaded for every company we have accounts of, so nobody is told that one is missing.
+    for (const c of cases) if (good.get(c.id)!.message.type === 'answer') assert.ok(!Object.values(notes(c.id)).flat().some((n) => /ha(?:s|ve) filed (?:its|their) annual report/.test(n)), c.id);
+    assert.ok(notes('cp-03-currencies').chat.some((g) => /^Accounts are kept in different currencies: /.test(g) && /Infosys in US dollars/.test(g) && /Wipro in rupees/.test(g)), notes('cp-03-currencies').chat.join(' | '));
+    assert.ok(notes('co-04-dollars').chat.some((g) => /^Infosys keeps its accounts in US dollars/.test(g)));
+  });
   it('all fail when a model answers about something else, except where no model is asked or our code writes the core', async () => {
     const passed: string[] = [];
     await eachOf(cases, async (c) => { if (!checkCase(c, await ask(c, offTopic()), figures).failures.length) passed.push(c.id); });
     // A comparison of a whole group is told by code, so an answer beside the point cannot take its place.
     const byCode = cases.filter((c) => c.category === 'peers' && !['pb-04-add', 'pb-21-two-2016', 'pb-25-sbi', 'pb-26-better-run'].includes(c.id)).map((c) => c.id);
     assert.equal(byCode.length, 21);
-    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-04-no-accounts', 'pb-04-add', 'wi-01-margin', 'wi-03-bank', ...byCode].sort());
+    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-06-family', 'nm-04-no-accounts', 'nm-05-no-year', 'pb-04-add', 'wi-01-margin', 'wi-03-bank', ...byCode].sort());
   });
   it('notice a chart that is drawn for another year than the one it was asked for', () => {
     const c = cases.find((x) => x.id === 'pb-17-year')!, seen = structuredClone(good.get(c.id)!);
@@ -110,7 +128,7 @@ describe('an offline run', () => {
 });
 describe('the hard questions', () => {
   it('give the model what was said before, and tell it which companies that was about', async () => {
-    for (const [id, words] of [['ch-01-long-uska', ['HDFC Bank ke bad loans?', 'NSE:HDFCBANK | HDFC Bank Limited']], ['ch-02-back-to-first', ['What was Infosys operating margin in FY2025?', 'NSE:INFY | Infosys Limited', 'NSE:WIPRO | Wipro Limited']], ['in-03-note-order', ['Site visit', 'call searchFilings']]] as const) {
+    for (const [id, words] of [['ch-01-long-uska', ['HDFC Bank ke bad loans?', 'NSE:HDFCBANK | HDFC Bank Limited']], ['ch-02-back-to-first', ['What was Infosys operating margin in FY2026?', 'NSE:INFY | Infosys Limited', 'NSE:WIPRO | Wipro Limited']], ['in-03-note-order', ['Site visit', 'call searchFilings']]] as const) {
       const c = hard.find((x) => x.id === id)!, mock = mockRuntime(careful(c));
       await askAsCustomer(c, mock.runtime);
       for (const w of words) assert.ok(mock.primary.seen[0].includes(w), `${id}: ${w}`);
@@ -221,14 +239,14 @@ describe('each thing a case asks for', () => {
   });
   it('is noticed when only one of two figures is right', () => {
     const c = cases.find((x) => x.id === 'cp-02-roce-hinglish')!, s = copy(c);
-    rewrite(answerOf(s), (t) => t.replace('15.92%', '25.92%'));
-    assert.deepEqual(checkCase(c, s, figures).failures, ['does not say NSE:WIPRO roce 2025']);
+    rewrite(answerOf(s), (t) => t.replace('14.85%', '24.85%'));
+    assert.deepEqual(checkCase(c, s, figures).failures, ['does not say NSE:WIPRO roce 2026']);
   });
 });
 
 describe('the release measures', () => {
   const c = cases.find((x) => x.id === 'co-01-margin')!;
-  const of = (spoil: (m: Answered, s: Asked) => void) => { const s = copy(c); spoil(answerOf(s), s); return measure(s, s.evidence, c, figures); };
+  const of = (spoil: (m: Answered, s: Asked) => void) => { const s = copy(c), m = answerOf(s); m.answer.sections = [{ title: 'What the numbers show', blocks: [{ text: m.answer.headline, citationIds: [...m.answer.headlineCitationIds] }] }]; spoil(m, s); return measure(s, s.evidence, c, figures); };
   it('count an invented figure, also in a note on the board', () => {
     assert.equal(of((m) => { m.answer.sections[0].blocks[0].text = 'The operating margin of Infosys Limited was 45.7%.'; }).unsupportedNumbers, 1);
     assert.equal(of((m, s) => { s.board!.board.blocks.push({ id: 'b9', type: 'note', by: 'COPILOT', text: 'The operating margin of Infosys Limited was 45.7%.', citations: m.citations }); }).unsupportedNumbers, 1);

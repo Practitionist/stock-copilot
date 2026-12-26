@@ -26,7 +26,7 @@ test('ask, watch the board fill, change it by chat, undo, rename and open it aga
   await newBoard(page);
   await expect(page.getByText(/^Added a chart of revenue and net profit/)).toBeVisible();
   await look(page, 'Board');
-  await expect(block(page, 'Infosys: key figures')).toContainText('$19.28 billion');
+  await expect(block(page, 'Infosys: key figures')).toContainText('$20.16 billion');
   await expect(page.getByRole('heading', { level: 2, name: 'Infosys: overview', exact: true })).toBeVisible();
 
   await say(page, 'add Wipro');
@@ -347,4 +347,57 @@ test('sums up the small line of a figure with the decimals of the figure', async
   await expect(page.locator('[data-block]').getByText('0.38%', { exact: true }).filter({ visible: true }).first()).toBeVisible();
   const line = page.getByRole('img', { name: /Net bad loans.* by year/ }).first();
   await expect(line).toHaveAccessibleName(/0\.38%/); await expect(line).not.toHaveAccessibleName(/0\.4%/);
+});
+
+test('the date under a group of figures is true for each of them, and the report behind them is named', async ({ page }) => {
+  await newBoard(page, 'HDFC Bank revenue, net profit and ROE');
+  await look(page, 'Board');
+  const tiles = block(page, 'HDFC Bank: key figures');
+  await expect(tiles).toContainText('Figures to 31 Mar 2026.');
+  await expect(tiles.getByRole('link', { name: /Annual report 2025-26/ }).first()).toBeVisible();
+  await expect(tiles).not.toContainText('Mar 2025');
+});
+
+test('a company we do not have is called by its name, never answered with another of its family', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  await say(page, 'How is HDFC Bank doing?');
+  await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}$/);
+  await expect(page.locator('[data-block]').first()).toBeAttached({ timeout: 30_000 });
+  await say(page, 'HDFC Life ka profit');
+  await expect(page.getByRole('region', { name: 'Chat' }).getByText('We do not have HDFC Life in our list of companies yet. HDFC Bank is a different company.')).toBeVisible();
+});
+
+test('the last bar of a ranking has room above the line of its sources', async ({ page }) => {
+  await newBoard(page, 'Rank all private banks on provision coverage for FY2026');
+  await look(page, 'Board');
+  const chart = block(page, /^Provision coverage/).first(), bar = await chart.getByRole('list').last().boundingBox(), line = await chart.getByText(/^Figures to/).boundingBox();
+  expect(line!.y - (bar!.y + bar!.height)).toBeGreaterThan(12);
+});
+
+test('Back on a phone closes what is open first, and keeps the chat', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a computer has no Back button under the thumb');
+  await newBoard(page, 'What was the net margin of Infosys?');
+  const chat = page.url(), sources = page.getByRole('button', { name: /^All sources/ }), open = page.getByRole('dialog');
+  await look(page, 'Chat');
+  await sources.click();
+  await expect(open).toBeVisible();
+  await page.goBack();
+  await expect(open).toHaveCount(0);
+  expect(page.url()).toBe(chat);
+  // Closed with its own button it leaves nothing behind that Back would stop at.
+  await sources.click();
+  await open.getByRole('button', { name: 'Close' }).click();
+  await expect(open).toHaveCount(0);
+  await page.goBack();
+  await expect(page).not.toHaveURL(chat);
+  await page.goForward();
+  // A link inside a panel leads on, and Back from there comes to the chat.
+  await page.goto(chat, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^More/ }).last().click();
+  await open.getByRole('link', { name: /^Settings/ }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page.goBack();
+  await expect(page).toHaveURL(chat);
+  await expect(open).toHaveCount(0);
 });

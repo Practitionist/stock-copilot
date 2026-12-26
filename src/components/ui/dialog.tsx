@@ -1,8 +1,9 @@
 'use client';
 import { Dialog as Base } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
-import type { ReactElement, ReactNode } from 'react';
+import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cn } from '@/lib/utils';
+import { useBackCloses } from './back-closes';
 import { iconButton } from './styles';
 
 export interface DialogProps {
@@ -26,9 +27,13 @@ const PLACEMENT: Record<Placement, string> = {
   bottom: 'inset-x-0 bottom-0 max-h-[85dvh] rounded-t-lg border-t data-starting-style:translate-y-8',
 };
 
+/** Inside the popup, so it is there exactly as long as the panel is open. */
+function BackCloses({ actions }: { actions: RefObject<Base.Root.Actions | null> }) { useBackCloses(actions); return null; }
+
 export function ModalShell({ title, description, children, trigger, footer, className, placement, ...root }: DialogProps & { placement: Placement }) {
+  const actions = useRef<Base.Root.Actions | null>(null);
   return (
-    <Base.Root {...root}>
+    <Base.Root {...root} actionsRef={actions}>
       {trigger ? <Base.Trigger render={trigger} /> : null}
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 z-40 bg-black/45 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
@@ -38,6 +43,7 @@ export function ModalShell({ title, description, children, trigger, footer, clas
             PLACEMENT[placement], className,
           )}
         >
+          <BackCloses actions={actions} />
           <div className="flex items-start justify-between gap-3 border-b border-rule py-2 pr-2 pl-5">
             <div className="min-w-0 py-2">
               <Base.Title className="font-display text-xl leading-tight">{title}</Base.Title>

@@ -4,8 +4,8 @@ import type { Fact } from '../validation/factsheet.ts';
 import { BANK, EXAMPLE, fakeDeps, INSTRUMENTS } from '../testing/fixtures.ts';
 import { memoryBoard } from '../testing/memory-board.ts';
 import { BoardDesk } from './desk.ts';
-import { readWhatIf, whatIfProblem } from './what-if.ts';
-import { runCommand } from './without-ai.ts';
+import { asksWhatIf, assumedIn, readWhatIf, whatIfProblem } from './what-if.ts';
+import { drawWhatIf, runCommand } from './without-ai.ts';
 
 const read = (text: string, editing = false) => { const r = readWhatIf(text, { editing }); return r?.kind === 'whatIf' ? r.value : r; };
 
@@ -116,5 +116,35 @@ describe('numbers a model writes', () => {
   it('include the years', () => {
     assert.equal(check('margins of 18% for five years', { operatingMargin: 18 }, [], 5), null);
     assert.match(check('margins of 18%', { operatingMargin: 18 }, [], 5)!, /did not ask for 5 years/);
+  });
+});
+
+describe('a what-if that the model answered and did not draw', () => {
+  it('is known by its words', () => {
+    for (const q of ['Agar Wipro ki sales 10% badhe toh kya hoga?', 'maan lo margin 15% ho jaye', 'What happens to profit if sales grow 10%?', 'Suppose margins fall to 12%']) assert.ok(asksWhatIf(q), q);
+    for (const q of ['What was the ROCE?', 'Tell me if the margin is higher than last year', 'How is it doing?']) assert.ok(!asksWhatIf(q), q);
+  });
+  it('takes every input from the question', () => {
+    const cases: [string, 'company' | 'lender', object][] = [
+      ['Agar Wipro ki sales 10% badhe aur margin 15% ho jaye toh kya hoga?', 'company', { revenueGrowth: 10, operatingMargin: 15 }],
+      ['Agar sales 5% gir jaye toh profit kitna hoga?', 'company', { revenueGrowth: -5 }],
+      ['What happens to its profit if revenue grows 12% and the tax rate is 30%?', 'company', { revenueGrowth: 12, taxRate: 30 }],
+      ['maan lo loan growth 8% rahe aur credit cost 1.5% ho', 'lender', { loanGrowth: 8, creditCost: 1.5 }],
+    ];
+    for (const [q, model, want] of cases) { const a = assumedIn(q, model); assert.deepEqual(a, want, q); assert.equal(whatIfProblem({ assumptions: a! }, { question: q, facts: [], kept: null }), null, q); }
+  });
+  it('assumes nothing when an input is missing, unclear or not one we work with', () => {
+    for (const q of ['Agar Wipro ki sales badhe aur margin 15% ho jaye toh kya hoga?', 'Agar margin kam ho jaye toh kya hoga?', 'Agar sales 10% badhe aur rupee 5% gire toh?', 'Agar sales 10% badhe aur rupee gir jaye toh?', 'Agar margin 3% kam ho jaye toh?', 'Agar margin 15% se kam ho toh?', 'Agar sales 10% ya 20% badhe toh?', 'Agar net margin 12% ho jaye toh?', 'Agar sales 900% badhe toh?', 'Agar sales 10% badhe agle 3 saal aur 8% uske baad toh?', 'What if it does well?', 'Agar sales 10% badhe aur sales 12% badhe toh?', 'Agar tax rate 30% ho aur capex zyada ho toh?']) assert.equal(assumedIn(q, 'company'), null, q);
+    assert.equal(assumedIn('Agar margin 4% ho jaye toh?', 'lender'), null);
+  });
+  it('is put on the board with those inputs, or not at all', async () => {
+    const open = () => BoardDesk.open(memoryBoard().port, 'x', () => undefined);
+    const desk = await open();
+    await drawWhatIf('Agar iski sales 10% badhe aur margin 15% ho jaye toh kya hoga?', EXAMPLE, desk);
+    assert.deepEqual(desk.board?.blocks.map((b) => b.type === 'scenario' && b.assumptions), [{ revenueGrowth: 10, operatingMargin: 15 }]);
+    assert.ok(desk.whatIf && desk.change?.changes.length);
+    const none = await open();
+    await drawWhatIf('Agar iski sales badhe aur margin 15% ho jaye toh kya hoga?', EXAMPLE, none);
+    assert.equal(none.change, null);
   });
 });

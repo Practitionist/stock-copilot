@@ -146,7 +146,9 @@ function applyRule(filing: Filing, rule: TagRule, window: Window, kind: ItemSpec
     return value === null ? null : { value, rule };
   }
   if ('tag' in rule) {
-    const value = rule.unless.some((tag) => valueOf(filing, tag, window, kind)) ? null : valueOf(filing, rule.tag, window, kind);
+    // Not given for this date but given for another: a later report's opening balance, which then includes what `unless` stands for.
+    const other = (tag: string) => { const v = valueOf(filing, tag, window, kind); return v === null ? (filing.facts.get(tag) ?? []).some((f) => f.val !== 0) : v !== 0; };
+    const value = rule.unless.some(other) ? null : valueOf(filing, rule.tag, window, kind);
     return value === null ? null : { value, rule: rule.as };
   }
   let total = 0;

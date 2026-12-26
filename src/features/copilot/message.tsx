@@ -24,6 +24,8 @@ export interface AnswerProps {
   onShow: ((change: string) => void) | null;
   /** Said after the answer, for example how to add a report we lack. */
   offer?: ReactNode;
+  /** Set when only the missing consent kept AI from answering, and it has been given since. */
+  onAgain?: () => void;
 }
 
 const Lead = ({ children }: { children: string }) => <p className="text-sm text-ink-soft">{children}</p>;
@@ -45,7 +47,7 @@ function BoardChanges({ changes, onShow }: { changes: readonly string[]; onShow:
   );
 }
 
-export function AnswerMessageView({ message: stored, question, plainWords, depth, onFollowUp, steps = [], onShow, offer }: AnswerProps) {
+export function AnswerMessageView({ message: stored, question, plainWords, depth, onFollowUp, steps = [], onShow, offer, onAgain }: AnswerProps) {
   const { outcome } = stored;
   const message = outcome === 'FACTS_ONLY' ? { ...stored, citations: alignQuotes(stored.answer, stored.citations) } : stored;
   const { reframeNote, reason, notes, gaps } = splitGaps(message);
@@ -80,7 +82,7 @@ export function AnswerMessageView({ message: stored, question, plainWords, depth
     <div className="space-y-4">
       <DoneSteps steps={steps} />
       {reframeNote ? <Lead>{reframeNote}</Lead> : null}
-      {reason ? <Lead>{reason}</Lead> : null}
+      {onAgain ? <div className="flex flex-wrap items-center gap-3 rounded-lg bg-sunken px-4 py-3 text-sm"><p className="min-w-0 flex-1 basis-56 text-ink-soft">AI answers were off when you asked this. They are on now.</p><Button variant="secondary" size="sm" onClick={onAgain}>Ask it again</Button></div> : reason ? <Lead>{reason}</Lead> : null}
       {outcome === 'FACTS_ONLY' ? (
         <>
           {/* The board already shows the figures, so here they wait behind one line. The words of the filings do not. */}

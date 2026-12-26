@@ -8,6 +8,8 @@ import { aiPermission } from '@/server/ai/permission';
 import type { AiDeps } from '@/server/ai/types';
 import { db, type Tx } from '@/server/db';
 import { log } from '@/server/lib/log';
+import { goneOf } from '@/server/privacy/deleted-source';
+import { reportsBehind } from '@/server/reports/source';
 import { notify, type NotificationSeverity } from '@/server/notifications';
 import { evaluateMetricClaim, nextClaimStatus, rollUp, TREND_PERIODS, type Operator } from './check';
 import { checkTextClaim, needsAi } from './text-check';
@@ -16,6 +18,8 @@ export interface CheckOptions { /** Stop starting new checks after this time (ep
 export type CheckedClaim = Pick<ThesisClaim, 'id' | 'text' | 'kind' | 'metricKey' | 'operator' | 'threshold' | 'periodType'>;
 type ThesisRow = Thesis & { claims: ThesisClaim[]; instrument: Parameters<typeof toInstrumentRef>[0] };
 export interface NewCheck { claimId: string; result: Exclude<ClaimStatus, 'UNCHECKED'>; observed: number | null; explanation: string; evidence: Citation[]; runId: string | null }
+/** The person's own documents a result rests on. Only those can be deleted at any moment. */
+const sourcesOf = (c: NewCheck) => c.evidence.flatMap((e) => (e.type === 'passage' ? (e.provenance.licence === 'USER' ? [e.filingId] : []) : reportsBehind(e.provenance.source)));
 
 function checkMetric(claim: CheckedClaim, instrument: InstrumentRef, points: readonly MetricPoint[]): NewCheck {
   const mine = points.filter((p) => p.periodType === (claim.periodType ?? 'ANNUAL'));
@@ -71,14 +75,16 @@ export async function checkThesis(thesis: ThesisRow, triggerKey: string, options
   const open = thesis.claims.filter((c) => !done.has(c.id));
   const written = options.readText === false ? [] : open.filter((c) => c.kind !== 'METRIC');
   const [byCode, blocked] = await Promise.all([options.deadline && Date.now() > options.deadline ? [] : checkByCode(open, instrument, deps), written.length ? readingBlocked(thesis.userId, options) : null]);
-  const fresh: NewCheck[] = [...byCode];
+  const read: NewCheck[] = [...byCode];
   for (const claim of written) {
     // What is done so far is saved below; the rest has no row for this trigger, so the next run does it.
     if (options.deadline && Date.now() > options.deadline) break;
-    fresh.push(blocked !== null ? unread(claim, blocked) : await readClaim(thesis, claim, instrument, options.filingId ?? null, options, deps));
+    read.push(blocked !== null ? unread(claim, blocked) : await readClaim(thesis, claim, instrument, options.filingId ?? null, options, deps));
   }
 
   const first = await db.$transaction(async (tx) => {
+    // First, in the order a deletion takes them. What rests on a document that was deleted meanwhile is not saved.
+    const gone = new Set(await goneOf(tx, [...new Set(read.flatMap(sourcesOf))])), fresh = read.filter((c) => !sourcesOf(c).some((id) => gone.has(id)));
     // One settling at a time per thesis, so two triggers cannot both announce the same change.
     const [locked] = await tx.$queryRaw<{ status: Thesis['status'] }[]>`SELECT status::text AS status FROM theses WHERE id = ${thesis.id} FOR UPDATE`;
     if (!locked || locked.status === 'ARCHIVED') return { checked: 0, changed: false, stale: false };

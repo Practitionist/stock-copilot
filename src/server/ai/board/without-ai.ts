@@ -1,19 +1,20 @@
 import type { MessageContent } from '../../../contracts/copilot.ts';
+import type { PlanSection } from '../../../contracts/plan.ts';
 import type { InstrumentRef } from '../../../contracts/company.ts';
 import type { Citation } from '../../../contracts/common.ts';
 import type { AuditEvidence } from '../evidence/ledger.ts';
-import { companiesInQuestion } from '../evidence/facts-only.ts';
+import { companiesInQuestion } from '../evidence/names.ts';
 import { GRAMMAR } from '../evidence/topics.ts';
 import type { AiDeps } from '../types.ts';
-import { BOARD_LIMITS } from '../../../contracts/board.ts';
+import { BOARD_LIMITS, type BoardCompany } from '../../../contracts/board.ts';
 import { WHAT_IF_NOTE } from '../policy/notes.ts';
 import { ASSUMPTION_BY_KEY, SCENARIO_YEARS, scenarioModel, type Assumptions } from '../../../contracts/scenario.ts';
 import { projectScenario } from '../../finance/scenario.ts';
 import { mergersOf } from '../../market/providers/sec/india.ts';
 import { readCommand } from './commands.ts';
-import { keyFor, readWhatIf } from './what-if.ts';
-import { composeBoard, type Level, type Moved } from './compose.ts';
-import type { BoardDesk } from './desk.ts';
+import { assumedIn, keyFor, readWhatIf } from './what-if.ts';
+import { composeBoard, plannedParts, type Level, type Moved } from './compose.ts';
+import type { BoardDesk, DeskResult } from './desk.ts';
 
 type AnswerMessage = Extract<MessageContent, { type: 'answer' }>;
 const words = (s: string) => s.toLowerCase().replace(/['’]s\b/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -51,8 +52,7 @@ async function runWhatIf(text: string, desk: BoardDesk, deps: Pick<AiDeps, 'mark
   const model = scenarioModel(about.entityType);
   if (!model) return reply('What-if scenarios are not supported for insurers yet.');
 
-  const old = blocks.findLast((b) => b.companyId === id);
-  const assumptions: Assumptions = { ...old?.assumptions };
+  const assumptions: Assumptions = { ...whatIfOf(id, desk)?.assumptions };
   let now: Map<string, number | null> | null = null;
   for (const { topic, to, by } of changes) {
     const key = keyFor(topic, model);
@@ -68,17 +68,29 @@ async function runWhatIf(text: string, desk: BoardDesk, deps: Pick<AiDeps, 'mark
     if (value === undefined || value < definition.min || value > definition.max) return reply(`${definition.label} must be between ${definition.min}% and ${definition.max}%.`);
     assumptions[key.key] = value;
   }
-  const onBoard = desk.board?.companyIds ?? [];
-  const joins = !onBoard.includes(id);
-  if (joins && onBoard.length >= BOARD_LIMITS.companies) return reply(`A board holds up to ${BOARD_LIMITS.companies} companies. Remove one first.`);
+  if (desk.board && !desk.board.companyIds.includes(id) && desk.board.companyIds.length >= BOARD_LIMITS.companies) return reply(`A board holds up to ${BOARD_LIMITS.companies} companies. Remove one first.`);
+  const result = await putWhatIf(about, assumptions, years, desk);
+  if (!result.ok) return reply('The board was not changed.', result.problems);
+  return { ...reply(`${result.changes.at(-1)}.`, [WHAT_IF_NOTE, ...result.notes]), ...(desk.change ? { board: desk.change } : {}) };
+}
+const whatIfOf = (id: string, desk: BoardDesk) => desk.board?.blocks.filter((b) => b.type === 'scenario').findLast((b) => b.companyId === id);
+/** Changes the what-if of this company that is there, or adds one. */
+function putWhatIf(about: BoardCompany, assumptions: Assumptions, years: number | null, desk: BoardDesk): Promise<DeskResult> {
+  const { id } = about, old = whatIfOf(id, desk), onBoard = desk.board?.companyIds ?? [], joins = !onBoard.includes(id);
   const block = { type: 'scenario' as const, ...(old?.title ? { title: old.title } : {}), companyId: id, years: years ?? old?.years ?? SCENARIO_YEARS.usual, assumptions };
-  const result = await desk.apply([
+  return desk.apply([
     ...(desk.board ? [] : [{ op: 'setTitle' as const, title: `What if: ${about.short}`.slice(0, BOARD_LIMITS.title) }]),
     ...(joins ? [{ op: 'setCompanies' as const, companyIds: [...onBoard, id] }] : []),
     old ? { op: 'updateBlock' as const, blockId: old.id, block } : { op: 'addBlock' as const, block },
   ]);
-  if (!result.ok) return reply('The board was not changed.', result.problems);
-  return { ...reply(`${result.changes.at(-1)}.`, [WHAT_IF_NOTE, ...result.notes]), ...(desk.change ? { board: desk.change } : {}) };
+}
+/** A what-if in words that only a model could follow, when it answered without drawing one. Nothing happens unless the question gives every input. */
+export async function drawWhatIf(question: string, company: InstrumentRef, desk: BoardDesk): Promise<void> {
+  const model = scenarioModel(company.entityType), assumed = model && assumedIn(question, model);
+  if (!assumed) return;
+  await desk.learn([company.id]);
+  const about = desk.companies.get(company.id);
+  if (about) await putWhatIf(about, { ...whatIfOf(about.id, desk)?.assumptions, ...assumed }, null, desk);
 }
 async function carryOn(id: string, entityType: InstrumentRef['entityType'], market: AiDeps['market']): Promise<Map<string, number | null>> {
   const r = projectScenario({ entityType, years: await market.getStatementLines(id, { periodType: 'ANNUAL', limit: 6 }), assumptions: {}, ahead: 1, mergers: await market.getMergers?.(id) ?? mergersOf(id) });
@@ -104,11 +116,17 @@ export async function runCommand(text: string, desk: BoardDesk, deps: Pick<AiDep
 }
 
 /** Puts a sensible board beside an answer that no model wrote. The same words that chose the figures choose the blocks. */
-export async function layOut(input: { question: string; companies: readonly InstrumentRef[]; focus?: string | null; change?: Moved | null; level?: Level; citations: readonly Citation[]; evidence: AuditEvidence }, desk: BoardDesk): Promise<void> {
+export async function layOut(input: { question: string; companies: readonly InstrumentRef[]; focus?: string | null; change?: Moved | null; level?: Level; /** Set for a report: these parts were promised, whatever the question is about. */ planned?: readonly PlanSection[]; citations: readonly Citation[]; evidence: AuditEvidence }, desk: BoardDesk): Promise<void> {
   const ids = [...new Set([...input.companies.map((c) => c.id), ...(desk.board?.companyIds ?? [])])];
   const chunkOf = new Map(input.evidence.passages.map((p) => [p.id, p.chunkId]));
   const refs = input.citations.flatMap((c) => { const chunkId = c.type === 'passage' ? chunkOf.get(c.id) : undefined; return c.type === 'passage' && chunkId ? [{ chunkId, quote: c.quote }] : []; });
   const [held, passages] = await Promise.all([desk.port.held(ids), refs.length ? desk.port.locate(refs) : [], desk.learn(ids)]);
-  const operations = composeBoard({ question: input.question, companies: input.companies.flatMap((c) => desk.companies.get(c.id) ?? []), focus: input.focus, change: input.change, level: input.level, board: desk.board, known: desk.companies, held, passages: passages.flatMap((p) => p ?? []) });
-  if (operations.length) await desk.apply(operations);
+  const companies = input.companies.flatMap((c) => desk.companies.get(c.id) ?? []), found = passages.flatMap((p) => p ?? []);
+  if (!input.planned || !desk.board?.blocks.length) {
+    const operations = composeBoard({ question: input.question, companies, focus: input.focus, change: input.change, level: input.level, board: desk.board, known: desk.companies, held, passages: found });
+    if (operations.length) await desk.apply(operations);
+  }
+  if (!input.planned) return;
+  const missing = plannedParts({ sections: input.planned, companies, board: desk.board, known: desk.companies, held, passages: found });
+  if (missing.some((op) => op.op === 'addBlock')) await desk.apply(missing);
 }

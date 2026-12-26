@@ -37,11 +37,14 @@ Type "low debt, growing over 15%, ROCE above 20%" and get filters you can edit. 
 ### Portfolio and watchlists (`/portfolio`, `/watchlists`)
 Import a CSV, check the matches, then save. See weights, concentration and holdings with no thesis. Requirements: FR-PTF, FR-WLS.
 
+### What's new (`/portfolio/whats-new`)
+What changed for the companies you own, watch or wrote a reason for since you last looked: a new year of figures and what moved most, new filings, accounting checks, reasons that no longer hold, and what a company said against what it reported. Written by code. Requirements: FR-INB-05.
+
 ### Inbox (`/inbox`)
-Thesis changes, new filings, results due and a weekly digest. In the app only for now. Requirements: FR-INB.
+Thesis changes, new filings, results due and, if you switch it on, a weekly note that something is new. In the app only for now. Requirements: FR-INB.
 
 ### My documents (`/documents`)
-Upload an annual report PDF and ask about it. Only the uploader can see it. Requirements: FR-DOC.
+Upload a PDF or paste its link, and ask about it: results, a call transcript, a presentation or an annual report, of any company. It shows a few of its own sentences first. Answers give the page, and in a call who said it. Up to five can be asked about together. With two of one company, a table sets what was said against what was reported later, with both pages, and says why when the two cannot be compared. Only its owner can see it. Requirements: FR-DOC.
 
 ### Plans, privacy and admin
 Allowances, billing in Razorpay test mode, a privacy centre, a lens editor and job health. Requirements: FR-BIL, FR-PRV, FR-ADM.

@@ -1,4 +1,5 @@
 'use client';
+import { PASSWORD_COMMON } from '@/server/auth/rules';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { useHydrated } from '@/components/shell/use-hydrated';
@@ -11,6 +12,7 @@ export function authErrorText(error: AuthError): string {
     case 'INVALID_EMAIL_OR_PASSWORD': return 'That email and password do not match. Check both and try again.';
     case 'USER_ALREADY_EXISTS':
     case 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL': return 'An account with this email already exists. Sign in instead.';
+    case 'PASSWORD_COMMON': return PASSWORD_COMMON;
     case 'PASSWORD_TOO_SHORT': return 'Use at least 10 characters for your password.';
     case 'PASSWORD_TOO_LONG': return 'Use 128 characters or fewer for your password.';
     case 'EMAIL_NOT_VERIFIED': return 'Confirm your email first. Use the link we sent you.';

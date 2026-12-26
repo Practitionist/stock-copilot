@@ -71,13 +71,14 @@ describe('deleting an uploaded document', () => {
     const saved = messageContentSchema.parse((await db.message.findFirstOrThrow({ where: { conversationId: conversation.id, role: 'assistant' } })).content);
     assert.ok(saved.type === 'answer');
     assert.deepEqual(saved.citations.map((c) => (c.type === 'passage' ? [c.filingTitle, c.quote, c.page] : [])), [['Deleted document', 'Source deleted', null], ['Kept report', other, 4]]);
-    assert.equal(saved.answer.headline, 'The plant is closing.');
+    assert.deepEqual([saved.answer.headline, saved.answer.sections[0].blocks.map((b) => b.text)], ['Source deleted', ['Source deleted', `Kept report: "${other}"`]]);
     const checks = await db.thesisCheck.findMany({ where: { claim: { thesisId: thesis.id } }, orderBy: { triggerKey: 'asc' } });
     const after = await db.aiRun.findUniqueOrThrow({ where: { id: run.id } });
     const everything = JSON.stringify([saved, after, checks]);
-    for (const trace of ['Pune', 'will close in March', 'Secret memo', gone.id, 'chunk-of-the-erased-file']) assert.ok(!everything.includes(trace), trace);
+    for (const trace of ['plant is closing', 'Pune', 'will close in March', 'Secret memo', gone.id, 'chunk-of-the-erased-file']) assert.ok(!everything.includes(trace), trace);
     assert.equal(everything.split(other).length - 1, 6, 'quotes from the other document are untouched');
-    assert.deepEqual(checks.map((c) => c.result), ['BROKEN', 'HOLDS']);
+    assert.deepEqual(checks.map((c) => [c.result, c.explanation === 'Source deleted']), [['NO_DATA', true], ['HOLDS', false]]);
+    assert.equal((await db.thesisClaim.findFirstOrThrow({ where: { thesisId: thesis.id } })).status, 'HOLDS');
     assert.equal(await db.filing.count({ where: { id: gone.id } }), 0);
   });
 });

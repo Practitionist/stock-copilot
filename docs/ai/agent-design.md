@@ -16,7 +16,7 @@ The model never sees a number we did not give it, and never shows a number we di
 | Job | Shape | Limits |
 | --- | --- | --- |
 | Quick answer | One agent with tools | 8 steps, 30 seconds |
-| Deep memo | Planner, then up to 5 workers in parallel, then a writer | Under 5 minutes in total |
+| Deep memo | Planner, then up to 6 workers in parallel, one for each step, then a writer | Under 5 minutes in total |
 | Reading tasks: thesis check, promises, filing changes, thesis draft, screen text | One model call with a fixed output shape, around code | 45 seconds |
 
 All three share the same tools, evidence ledger, checker and audit record.
@@ -27,7 +27,7 @@ One agent chooses tools, reads results, and writes when it has enough. Most ques
 
 ### Deep memo
 
-1. **Planner** writes 3 to 6 plain steps that do not overlap. The person can change them. Work and charging start only when they approve. A plan waits 24 hours and starts one run at most. A person can ask for 20 plans a day. Only a started report counts towards the free daily limit of a network. With six steps, one worker takes two.
+1. **Planner** writes 3 to 6 plain steps that do not overlap. The person can change them. Work and charging start only when they approve. A plan waits 24 hours and starts one run at most. A person can ask for 20 plans a day. Only a started report counts towards the free daily limit of a network. The planner is told what we hold, and code drops a step or a board part that we cannot do for that company. The report gives each approved step, or says which one is missing and why. It is charged only when it was written and at least half the steps are in it. What the writer does not draw of the promised board, code draws.
 2. **Workers** run at the same time. Each does one task with tools and returns findings with citations. Findings that fail the checker are dropped before writing.
 3. **Writer** turns the findings into a memo. It has no tools and cannot add evidence.
 4. **Checker** works as for a quick answer.
@@ -102,6 +102,10 @@ Statements in words must reuse the words of a cited passage. In production, a se
 **Management targets.** A target is marked met or missed only when the quote names the measure, holds the number in the right unit and currency, and says plainly whether it means a quarter or a full year. Half years, nine months and unclear periods are shown as not checkable. Each batch of passages is marked read in the same transaction that stores its promises, so a stopped job loses nothing.
 
 One repair, with the list of problems. If it fails again, the unsupported parts are removed and the gaps are listed. Two attempts are enough. More would cost time and money, and would teach the model to hide problems rather than fix them.
+
+**Last touches, by code** (`src/server/ai/agents/polish.ts`). A sentence that only repeats the headline goes. What we lack moves from the evidence to "What we could not find", with the reason. A comparison of many names its year and lists every place. After a question for advice, "both sides" is promised only when both are there, and for several companies only when each has both: one in favour and the other to worry about would be a tip.
+
+**Beside every answer** (`src/server/ai/beside.ts`): that a newer annual report has been filed than the accounts we hold, and in which currency the accounts are. The board says the same.
 
 | Outcome | Meaning | Charged |
 | --- | --- | --- |

@@ -1,8 +1,9 @@
 {
   "cik": "0001067491",
-  "recordedAt": "2026-12-24",
+  "recordedAt": "2026-12-25",
   "documents": {
     "https://data.sec.gov/submissions/CIK0001067491.json": "submissions.json",
-    "https://data.sec.gov/api/xbrl/companyfacts/CIK0001067491.json": "companyfacts.json"
+    "https://data.sec.gov/api/xbrl/companyfacts/CIK0001067491.json": "companyfacts.json",
+    "https://www.sec.gov/Archives/edgar/data/1067491/000119312526270520/infy-20260331_htm.xml": "infy-20260331_htm.xml"
   }
 }

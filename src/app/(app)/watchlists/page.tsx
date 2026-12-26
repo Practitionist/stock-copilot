@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/data/notes';
 import { Money, Percent } from '@/components/data/numbers';
 import { PageHeader } from '@/components/shell/page-header';
 import { TooManyViews } from '@/components/shell/too-many-views';
+import { LinkButton } from '@/components/ui/button';
 import { SkeletonText } from '@/components/ui/skeleton';
 import { textLink } from '@/components/ui/styles';
 import { METRIC_BY_KEY } from '@/contracts';
@@ -76,7 +77,7 @@ export default async function WatchlistsPage() {
   if (wait) return <TooManyViews title="Watchlists" wait={wait} />;
   return (
     <>
-      <PageHeader title="Watchlists" description="Companies you are keeping an eye on, with the same latest reported figures for each." />
+      <PageHeader title="Watchlists" description="Companies you are keeping an eye on, with the same latest reported figures for each." actions={<LinkButton href="/portfolio/whats-new" variant="secondary" size="sm" prefetch={false}>What’s new</LinkButton>} />
       <Suspense fallback={<SkeletonText lines={7} label="Loading your watchlists" />}><Lists userId={user.id} /></Suspense>
     </>
   );
@@ -91,7 +92,7 @@ async function Lists({ userId }: { userId: string }) {
   return (
     <>
       {lists.map((list) => (
-        <Section key={list.id} title={list.name}>
+        <Section key={list.id} id={`list-${list.id}`} title={list.name}>
           <div className="flex flex-wrap items-center justify-between gap-2"><AddCompany listId={list.id} listName={list.name} /><ListSettings listId={list.id} listName={list.name} /></div>
           {list.items.length === 0 ? <p className="text-ink-soft">No companies yet. Search above to add one.</p> : (
             <>

@@ -18,7 +18,7 @@ export function Consents({ initial }: { initial: PrivacyOverview['consents'] }) 
   const [consents, setConsents] = useState(initial);
   const action = useAction();
   const hydrated = useHydrated();
-  const change = (purpose: ConsentPurpose, granted: boolean) => action.run(async () => {
+  const change = (purpose: ConsentPurpose, granted: boolean) => !action.pending && action.run(async () => {
     const result = await api<{ consents: PrivacyOverview['consents'] }>('/api/privacy/consents', 'POST', { purpose, granted });
     setConsents(result.consents);
   });
@@ -26,7 +26,7 @@ export function Consents({ initial }: { initial: PrivacyOverview['consents'] }) 
     <div className="flex flex-col">
       {consents.map((c) => (
         <div key={c.purpose} className="border-b border-rule py-2">
-          <Switch label={TEXT[c.purpose].label} description={TEXT[c.purpose].effect} checked={c.granted} disabled={!hydrated || c.required || action.pending} onChange={(e) => void change(c.purpose, e.target.checked)} />
+          <Switch label={TEXT[c.purpose].label} description={TEXT[c.purpose].effect} checked={c.granted} disabled={!hydrated || c.required} aria-disabled={action.pending || undefined} onChange={(e) => void change(c.purpose, e.target.checked)} />
           <p className="text-[13px] text-ink-faint">
             {c.required ? 'Required. ' : ''}{c.at ? `${c.granted ? 'Agreed' : 'Turned off'} on ${formatDate(c.at)}.` : 'Not agreed to yet.'}
           </p>

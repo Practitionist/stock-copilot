@@ -5,6 +5,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { audit } from '@/server/admin/audit';
 import { factsOnly, runCopilot } from '@/server/ai/agents/copilot';
 import type { CopilotInput } from '@/server/ai/agents/session';
+import { answerWithoutAsking } from '@/server/ai/ask-first';
 import { RESERVE_MICRO_USD, STALE_AFTER_MS } from '@/server/ai/config';
 import { defaultDeps } from '@/server/ai/deps';
 import { writeRun, type RunRef } from '@/server/ai/ownership';
@@ -152,7 +153,8 @@ async function answer({ question, instrument, lens, runId, steps, deps, configur
     allowEmbedding: permission.ok, runId, userId: STAFF_READER, question, depth: 'quick', instruments: [instrument], includePortfolio: false, reframe: gate.action === 'REFRAME',
     history: [], lens, signal: new AbortController().signal, onStep: steps.add, onProgress: () => undefined,
   };
-  const outcome = permission.ok ? await runCopilot(input, deps) : await factsOnly(input, deps, { code: permission.code, text: `${permission.text} Until then a customer gets the figures and passages below.` });
+  const plain = permission.ok ? await answerWithoutAsking(input, deps, [instrument]) : null;
+  const outcome = plain ?? (permission.ok ? await runCopilot(input, deps) : await factsOnly(input, deps, { code: permission.code, text: `${permission.text} Until then a customer gets the figures and passages below.` }));
   return {
     message: toMessage(outcome, false, null),
     record: { status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), validation: asJson(outcome.validation) },

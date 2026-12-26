@@ -145,10 +145,11 @@ In-app alerts. Email stays off until a sending domain exists.
 
 | ID | Requirement | Priority | Phase | Accepted when |
 | --- | --- | --- | --- | --- |
-| FR-INB-01 | The user sees thesis changes, new filings, resolved promises, results due, billing notices and a weekly digest. | Must | R1 | Types match `Notification.type` in the schema. |
+| FR-INB-01 | The user sees thesis changes, new filings, resolved promises, results due, billing notices and, for those who switch it on, a weekly note about what is new. | Must | R1 | Types match `Notification.type` in the schema. |
 | FR-INB-02 | The same event is never sent twice. | Must | R1 | `(userId, dedupeKey)` is unique in the database. |
-| FR-INB-03 | Alerts can be marked read. The digest can be turned off. | Should | R1 | No digest is written when `UserPreference.digest` is false. |
+| FR-INB-03 | Alerts can be marked read. The weekly note is off until the user switches it on. | Should | R1 | No note is written when `UserPreference.digest` is false. The same news is never sent twice. |
 | FR-INB-04 | The digest can be sent by email. | Could | R2 | Needs `AUTH_EMAIL_ENABLED=true`, a verified domain and `EMAIL_UPDATES` consent. |
+| FR-INB-05 | One page tells the user what changed since they last looked, for the companies they own, watch or wrote a reason for. | Should | R1 | A first visit shows the newest year against the one before and says so. A later visit shows only what came after. Each change has its date and source. No prices, advice or ranking; companies follow the user’s own lists. Companies without figures are named. |
 
 ## My documents
 
@@ -160,6 +161,9 @@ The user uploads an annual report and asks about it.
 | FR-DOC-02 | An upload is visible only to its owner. | Must | R1 | Search, list, chunk and citation calls by another user return nothing. This has a dedicated test. |
 | FR-DOC-03 | Uploading an identical file again does not duplicate it. | Should | R1 | The match is by content hash, per owner. |
 | FR-DOC-04 | The user can delete an upload. | Must | R1 | The file, its chunks and embeddings are removed. |
+| FR-DOC-05 | The user can paste the link of a PDF instead of uploading it. | Must | R1 | Only public https addresses are opened, robots.txt is followed, and a refusal says why. |
+| FR-DOC-06 | A question can go to one or several documents. | Must | R1 | The answer rests on them, with pages. In a transcript an analyst's words are never given as the company's. Our own figures are named when they are used. |
+| FR-DOC-07 | With two documents of one company, what was said is set against what was reported. | Must | R1 | Both figures and both pages are shown. A result is given only for the same measure, period and basis. Every other row says why there is none. No verdict on the company. |
 | FR-DOC-05 | Text inside a document is treated as data, not instructions. | Must | R1 | Prompt-injection cases in the eval set pass. |
 
 ## Sign-in and accounts

@@ -40,7 +40,9 @@ test('write and judge, choose and ask, look at the result', async ({ browser }) 
   await expect(owner.getByRole('dialog', { name: 'Source' })).toContainText(/as of/);
   await owner.keyboard.press('Escape');
   const needsWork = owner.getByRole('button', { name: 'Needs work' });
-  await expect(needsWork).toBeDisabled(); // not without a reason
+  await needsWork.click(); // not without a reason, which is then asked for
+  await expect(owner.getByText(/^Write in a few words what is missing or wrong/)).toBeVisible();
+  await expect(owner.getByLabel('Note')).toBeFocused();
   await owner.getByLabel('Note').fill('It does not say how the share changed.');
   await needsWork.click();
   await expect(owner.getByRole('main').getByText('Needs work', { exact: true }).first()).toBeVisible();
@@ -68,6 +70,11 @@ test('write and judge, choose and ask, look at the result', async ({ browser }) 
   // Make the guide live.
   await owner.goto(guideUrl, { waitUntil: 'networkidle' });
   await owner.getByRole('button', { name: 'Check this version' }).click();
+  // What was asked and answered in the check can be read.
+  const checked = owner.getByRole('listitem').filter({ hasText: 'How healthy is this business?' });
+  await checked.getByText('How healthy is this business?').click();
+  await expect(checked.getByText(/Asked about Example Industries/)).toBeVisible();
+  await accessible(owner);
   await owner.getByLabel('Reason').fill('The test question passed');
   await owner.getByRole('button', { name: 'Make this version live' }).click();
   await expect(owner.getByText('Version 1 is live.')).toBeVisible();
@@ -120,4 +127,35 @@ test('write and judge, choose and ask, look at the result', async ({ browser }) 
   await expect(operator.getByRole('main')).toContainText('quick.agent');
   await owner.goto('/admin/test-results');
   await expect(owner).toHaveURL(/\/admin$/);
+});
+
+test('a plan gets the room while there is no board, also with larger text', async ({ page }) => {
+  await signUp(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const message = { type: 'plan', planId: 'p', status: 'WAITING', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), plan: { steps: ['Look up the reported figures for the last few years', 'Check the accounts for warning signs', 'See what moved most'], companies: [], sections: ['tiles'] } };
+  await page.route('**/api/copilot', (route) => route.fulfill({ contentType: 'text/event-stream', body: [{ type: 'started', runId: 'r', conversationId: 'c' }, { type: 'plan', runId: 'r', message }, { type: 'done', runId: 'r', message }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') }));
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: 'html { font-size: 125% }' });
+  await page.getByText('Full report', { exact: true }).click();
+  const box = page.getByRole('textbox', { name: 'Your question' });
+  await box.fill('Write a report on Apple');
+  await box.press('Enter');
+  await expect(page.getByRole('region', { name: 'Plan for your report' })).toBeVisible();
+  const width = async (id: string) => (await page.locator(id).boundingBox())!.width;
+  expect(await width('#side-chat')).toBeGreaterThan(1.5 * await width('#side-board'));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a question asked before AI was switched on can be asked again', async ({ page }) => {
+  await signUp(page);
+  await page.request.post('/api/privacy/consents', { data: { purpose: 'AI_PROCESSING', granted: false } });
+  await page.goto('/ask', { waitUntil: 'networkidle' });
+  await page.getByRole('textbox', { name: 'Your question' }).fill('What was the net margin of Infosys?');
+  await page.getByRole('textbox', { name: 'Your question' }).press('Enter');
+  await expect(page.getByText(/^You have not agreed to AI processing/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Ask it again' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Turn on AI answers' }).click();
+  await expect(page.getByText('AI answers were off when you asked this. They are on now.')).toBeVisible();
+  await page.getByRole('button', { name: 'Ask it again' }).click();
+  await expect(page.getByRole('heading', { name: 'You asked: What was the net margin of Infosys?' })).toHaveCount(2);
 });

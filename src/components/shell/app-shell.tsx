@@ -36,7 +36,9 @@ export function AppShell({ user, allowance, unreadCount, children }: AppShellPro
   return (
     <div className="isolate min-h-dvh lg:grid lg:grid-cols-[5.5rem_minmax(0,1fr)]">
       <SkipLink />
-      <aside className="sticky top-0 hidden h-dvh flex-col items-stretch gap-4 overflow-y-auto border-r border-rule px-1.5 py-3 lg:flex">
+      {/* Early in the page for the keyboard. It is fixed to the bottom of a tall screen, and at the top of a low one, where it scrolls away. */}
+      <BottomNav unread={unread} unreadDot={unreadDot} />
+      <aside aria-label="Side bar" className="sticky top-0 hidden h-dvh flex-col items-stretch gap-4 overflow-y-auto border-r border-rule px-1.5 py-3 lg:flex">
         <Link href="/ask" aria-label={`${BRAND.name}, start`} className="flex min-h-11 items-center justify-center rounded-lg hover:bg-sunken"><LogoMark /></Link>
         <SideNav unread={unread} unreadDot={unreadDot} />
         <div className="mt-auto flex justify-center"><AccountMenu user={user} side="right" /></div>
@@ -53,7 +55,6 @@ export function AppShell({ user, allowance, unreadCount, children }: AppShellPro
         <OfflineNotice />
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-28 outline-none has-[[data-workspace=conversation]]:max-w-none has-[[data-workspace=conversation]]:p-0 sm:px-6 lg:pb-12 short:pb-8">{children}</main>
       </div>
-      <BottomNav unread={unread} unreadDot={unreadDot} />
     </div>
   );
 }

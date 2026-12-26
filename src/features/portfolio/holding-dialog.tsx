@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { CompanySearch } from '@/components/shell/company-search';
 import { Button } from '@/components/ui/button';
@@ -49,12 +50,15 @@ export function HoldingDialog({ portfolioId, holding, trigger }: { portfolioId: 
       const result = await unwrap(setHoldingAction(portfolioId, { instrumentId: instrument.id, ...typed }, holding ? { ifHeld: 'replace' } : held && mode ? { ifHeld: mode, seen: held } : { ifHeld: 'ask' }));
       if (!result.saved) return setHeld(result.held);
       setOpen(false);
+      // The button that opened this is gone when the first holding replaces the empty screen.
+      focusNext(() => document.querySelector('#holdings h2'));
       toast({ title: holding ? `${instrument.name} updated` : held ? `${instrument.name} ${mode === 'add' ? 'added to' : 'replaced'}` : `${instrument.name} added` });
     });
   };
   const remove = (row: Existing) => action.run(async () => {
     const was = await unwrap(removeHoldingAction(portfolioId, row.id));
     setOpen(false);
+    focusNext(() => document.querySelector('main h1'));
     // The row and this dialog are gone by the time Undo is pressed, so the message does the work itself.
     toast({
       title: `${row.instrument.name} removed`,

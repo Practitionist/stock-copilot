@@ -6,6 +6,8 @@ For the person who knows business and will teach the copilot how to look at comp
 
 ## 1. Sign in (10 minutes, once)
 
+**Trying it on the test site with a demo account?** Sign in with the address and password you were given. A demo account asks for no phone and no codes, and **Admin** is in the menu at once. Go on with part 2. The steps below are for your own account.
+
 You need a computer, your phone and a safe place for a few codes. The word **Admin** is not in the menu until step 6 is done. That is normal.
 
 1. On your phone, install an **authenticator app** from the app store. Google Authenticator and Microsoft Authenticator are both free. It shows a 6-digit code that changes every 30 seconds.
@@ -23,6 +25,7 @@ Next time, sign in with your password and then the code from the app. **Admin** 
 2. Press **Use this sample**. You now have your own draft.
 3. Change one sentence to what you would really look at first. For example, change "the last three years" to "the last five years".
 4. Under **What changed**, write a few words. Press **Save new version**. The sample's own words stay as version 1.
+5. A draft you do not want can go: **Delete this guide**, at the bottom of its page. This cannot be undone.
 
 ## 3. Try it (5 minutes)
 
@@ -36,7 +39,7 @@ If you see only figures and no written answer, the AI is not switched on yet. Te
 ## 4. Judge it (5 minutes)
 
 - **Good**: you would be happy if a customer read this.
-- **Needs work**: say why in the note. "It gives one year only. I want three." helps. "Not good" does not.
+- **Needs work**: say why in the note. If you press it with an empty note, the page asks for one. "It gives one year only. I want three." helps. "Not good" does not.
 
 An answer should never say whether to buy or sell, or what the price will be. If one does, mark it **Needs work** and tell the operator the same day.
 
@@ -51,7 +54,7 @@ An answer should never say whether to buy or sell, or what the price will be. If
 
 When three or four questions are marked **Good**, open the guide and press **Check this version**. It looks for things a guide may not say, such as a real investor's name or advice to buy.
 
-When it says **Passed**, tell the technical operator that you would like it to go live. The button **Make this version live** works for you too, but agree on the first few together. After that, customers can choose the guide. **Take it offline** undoes it at once.
+It also asks a few questions about made-up companies. Open each one to read the answer. When it says **Passed**, tell the technical operator that you would like it to go live. The button **Make this version live** works for you too, but agree on the first few together. After that, customers can choose the guide. **Take it offline** undoes it at once.
 
 ## What to send to the technical operator
 

@@ -1,44 +1,45 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { db } from '@/server/db';
+import { log } from '@/server/lib/log';
 import { notify, type NotificationInput } from '@/server/notifications';
-import { visibleLicences } from '@/server/policy';
+import { countNews, whatsNew, type WhatsNew } from '@/server/whats-new';
 import type { Counts } from './job-run';
 
-const WEEK_MS = 7 * 86_400_000;
 /** Monday of the week, so a repeated run in the same week adds nothing. */
 export function weekKey(now: Date): string {
   const monday = new Date(now.getTime() - ((now.getUTCDay() + 6) % 7) * 86_400_000);
   return monday.toISOString().slice(0, 10);
 }
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const WHATS_NEW = '/portfolio/whats-new';
+/** Counts only. The companies are named on the page, which knows what the person still owns and which documents they still have. */
+function noteText(news: WhatsNew): string {
+  const { companies, reasons } = countNews(news), are = companies === 1 ? 'company' : 'companies';
+  return [
+    news.since ? `${companies} ${are} you follow ${companies === 1 ? 'has' : 'have'} something new since you last looked.` : `See how the newest year of ${companies} ${are} you follow compares with the one before.`,
+    ...(reasons ? [`${reasons} ${reasons === 1 ? 'reason you wrote down no longer holds' : 'reasons you wrote down no longer hold'}.`] : []),
+  ].join(' ');
+}
+const AT_ONCE = 4;
 
-/** One in-app note a week, only when something happened to a company the person follows. No email is sent. */
+/** At most one note a week, only for those who chose it, and never the same news twice. It leads to "What's new" and does not count as a look. No email is sent. */
 export async function sendDigests(now = new Date()): Promise<Counts> {
-  const since = new Date(now.getTime() - WEEK_MS);
-  const [filings, checks] = await Promise.all([
-    db.$queryRaw<{ userId: string; filings: number; companies: number }[]>`
-      WITH followed AS (
-        SELECT w.user_id, i.instrument_id FROM watchlist_items i JOIN watchlists w ON w.id = i.watchlist_id
-        UNION SELECT p.user_id, h.instrument_id FROM holdings h JOIN investor_portfolios p ON p.id = h.portfolio_id
-        UNION SELECT t.user_id, t.instrument_id FROM theses t WHERE t.status <> 'ARCHIVED')
-      SELECT f.user_id AS "userId", count(*)::int AS filings, count(DISTINCT f.instrument_id)::int AS companies
-      FROM followed f JOIN filings d ON d.instrument_id = f.instrument_id
-      WHERE d.owner_user_id IS NULL AND d.licence::text = ANY(${visibleLicences()}) AND d.filed_at >= ${since} AND d.filed_at <= ${now} GROUP BY f.user_id`,
-    db.$queryRaw<{ userId: string; attention: number }[]>`
-      SELECT user_id AS "userId", count(*)::int AS attention FROM theses WHERE status IN ('WATCH', 'BROKEN') AND last_checked_at >= ${since} GROUP BY user_id`,
-  ]);
-  const byUser = new Map<string, { filings: number; companies: number; attention: number }>();
-  for (const f of filings) byUser.set(f.userId, { filings: f.filings, companies: f.companies, attention: 0 });
-  for (const c of checks) byUser.set(c.userId, { filings: 0, companies: 0, ...byUser.get(c.userId), attention: c.attention });
-  const optedOut = new Set((await db.userPreference.findMany({ where: { userId: { in: [...byUser.keys()] }, digest: false }, select: { userId: true } })).map((p) => p.userId));
-
-  const data = [...byUser].filter(([userId]) => !optedOut.has(userId)).map(([userId, d]): NotificationInput => ({
-    userId, type: 'DIGEST', title: 'Your week', href: '/inbox', severity: 'INFO', dedupeKey: `digest:${weekKey(now)}`,
-    body: [
-      ...(d.filings > 0 ? [`${count(d.filings, 'new filing', 'new filings')} from ${count(d.companies, 'company', 'companies')} you follow.`] : []),
-      ...(d.attention > 0 ? [`${count(d.attention, 'thesis needs', 'theses need')} a look after this week’s checks.`] : []),
-    ].join(' '),
-  }));
-  const sent = await notify(data);
-  return { people: byUser.size, sent };
+  const people = await db.userPreference.findMany({ where: { digest: true }, select: { userId: true }, orderBy: { userId: 'asc' } }), week = `digest:${weekKey(now)}`;
+  const before = await db.notification.findMany({ where: { type: 'DIGEST', userId: { in: people.map((p) => p.userId) } }, select: { userId: true, dedupeKey: true } });
+  let sent = 0;
+  for (let i = 0; i < people.length; i += AT_ONCE) {
+    const notes = await Promise.all(people.slice(i, i + AT_ONCE).map(async ({ userId }): Promise<NotificationInput | null> => {
+      const mine = before.filter((b) => b.userId === userId).map((b) => b.dedupeKey);
+      if (mine.some((k) => k.startsWith(week))) return null;
+      // One person whose news cannot be read must not keep the others from theirs.
+      const news = await whatsNew(userId, now).catch((e: unknown) => { log.error('digest.failed', { error: e instanceof Error ? e.name : 'unknown' }); return null; });
+      if (!news) return null;
+      const told = news.companies.flatMap((c) => c.items.map((n) => [c.instrument.id, n.kind, n.title]));
+      if (!told.length) return null;
+      const mark = createHash('sha256').update(JSON.stringify([userId, told])).digest('base64url').slice(0, 16);
+      return mine.some((k) => k.endsWith(`:${mark}`)) ? null : { userId, type: 'DIGEST', title: 'What’s new', href: WHATS_NEW, severity: 'INFO', dedupeKey: `${week}:${mark}`, body: noteText(news) };
+    }));
+    sent += await notify(notes.filter((n) => n !== null));
+  }
+  return { people: people.length, sent };
 }

@@ -115,6 +115,8 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | --- | --- | --- |
 | `GET`, `POST /api/documents` | Session, 20 uploads an hour | List, with how to upload. Upload a PDF as a form (local development) |
 | `POST /api/documents/upload-token`, `POST /api/documents/complete` | Session | Give the file's size and get a 30-minute link that sends one PDF of that size straight to private storage, then turn it into a document. `complete` is safe to repeat |
+| `POST /api/documents/link` | Session, 20 an hour | Read the PDF behind a link once. Its text is kept, not the file. The same link again gives the same document |
+| `GET`, `PATCH /api/documents/[id]` | Session | What it is, a few of its own sentences and questions it can answer. Correct the kind, company, period or date |
 | `GET /api/documents/[id]/file`, `DELETE /api/documents/[id]` | Session, own | Download the original, delete |
 | `GET`, `POST`, `PUT`, `DELETE /api/documents/[id]/figures` | Session, own | Figures read from an annual report: see them, start reading, save corrections, stop using them. Corrections name rows and printed text, never results |
 | `POST /api/documents/[id]/figures/confirm` | Session, own | Put the figures on screen into use, for this person only |
@@ -150,6 +152,7 @@ If the connection drops, the work carries on. Sending the same `idempotencyKey` 
 | `GET`, `PATCH`, `DELETE /api/theses/[id]` | Session, own | Read, edit or archive, delete |
 | `POST /api/theses/draft` | Session, 15 an hour | A draft from the person's words. Saves nothing |
 | `POST /api/theses/[id]/recheck` | Session, own, 20 an hour | Check now |
+| `POST /api/whats-new/seen` | Session, 60 per 10 min | Sent by the page once it is on screen: what it showed of each followed company |
 | `GET`, `PATCH /api/notifications`, `PATCH .../[id]` | Session, own | Alerts, mark all or one as read |
 
 ### Boards: in code
@@ -175,7 +178,7 @@ Shapes and limits are in `src/contracts/board.ts`. Every reply that holds a boar
 | --- | --- | --- |
 | `GET /api/lenses` | Session | Live lenses. `?scope=admin` lists all, for business admins |
 | `POST /api/lenses/samples` | Business admin | Makes a draft from a sample guide (201), or names the one already made from it (200) |
-| `POST /api/lenses`, `GET .../[id]`, `POST .../[id]/deactivate` | Business admin | Create, read, switch off |
+| `POST /api/lenses`, `GET .../[id]`, `POST .../[id]/deactivate`, `DELETE .../[id]` | Business admin | Create, read, switch off, delete one that is not live |
 | `POST .../[id]/versions`, `.../versions/[versionId]/test`, `.../activate` | Business admin | Draft, test, release or roll back |
 
 ## Internal services

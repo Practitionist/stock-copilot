@@ -109,7 +109,7 @@ Each filter becomes a condition on `metric_values` for one key with `is_latest =
 | `listFilings(instrumentId, viewerId)` | Shared filings plus the viewer's own uploads |
 | `getChunks(filingId, viewerId)` | Same ownership rule |
 | `ingestUpload({ userId, instrumentId, title, bytes })` | Checks, stores and queues |
-| `deleteUpload(userId, filingId)` | Removes file, chunks and vectors |
+| `deleteUpload(userId, filingId)` | Removes file, chunks, vectors, and everything saved that rests on it |
 
 ### Ingesting a document
 
@@ -124,6 +124,14 @@ States are drawn in [state-machines.md](../diagrams/state-machines.md#document-i
 5. A failure is stored with its reason and tried again after a day. If the SEC refuses us, the whole job stops asking.
 
 **Uploads** (`uploads.ts`). PDF only, up to 50 MB and 1,000 pages, 100 documents per user. The file is read during the request. If it cannot be read, the user is told and nothing is stored. The same file from the same user is recognised by its hash.
+
+**Links** (`link/`, `documents.ts`). The same reading, from a web address. PDF by its first bytes, 50 MB, 90 seconds in all and 15 without a sign of life, counted in the transfer allowance.
+
+**Reading** (`read/`). Rules, no AI: page headings go, cut sentences are joined, and the kind, company, period and date are worked out. In the transcript of a call each passage holds one person's words, and `section` says who it is and whether that is management or an analyst. A role the document does not give is "not stated".
+
+**Whose it is and when** (`read/recognise.ts`). A full company name counts when it stands on the first page or on several pages. The site of the link, and the name at the foot of the pages, settle it when names compete. One name somewhere inside is never enough: then the page asks the person. A deck is about the latest quarter it repeats most.
+
+**Said and reported** (`said/`). Rules, no AI. `extract.ts` finds in each document, once, the ranges, dated plans and aims of the company and the figures it reports. `match.ts` pairs them across one person's documents of a company. A result needs the same measure, part of the company, basis and comparison, stated for the figure itself or confirmed by a second sentence with the same figure. Otherwise the row says why there is none. The words for results and reasons are in `src/contracts/said.ts` and nowhere else.
 
 In production the browser sends the file straight to a private bucket, in any store that speaks S3 (`storage.ts`). It first says how big the file is. Our server refuses more than 50 MB, then signs a link for one PDF of exactly that size at one address, which ends after 30 minutes. Until then the link could send the file again. That can only replace the person's own waiting file, and the nightly clean-up takes what is left. The server then reads the file itself, never more than 50 MB of it, and checks it again. `purgeExpired` deletes files that nobody finished within a day.
 
@@ -284,6 +292,8 @@ The database also refuses a `remaining` below zero. That is a second lock on the
 3. Do outside systems first: stop subscriptions at Razorpay, then delete files from storage. If either fails, stop. The user still has an account to try again from, and nobody is charged after leaving.
 4. In one transaction: strip the records we must keep, delete old-table rows, then delete the user, which cascades.
 5. Store the report: what was deleted, what was kept, until when and why.
+
+**Deleting one document** (`deleted-source.ts`, `redact.ts`) happens in one transaction. Every sentence, headline, title, note and check that cites it goes, in whatever words and also when it cites another source as well. So do suggested questions, notes about what is missing, and what is said without a source in an answer whose run read the document. The record of the run is cleaned too. Copies of those sentences in a thesis, a note or a shared board are found by their words. A person's own questions stay. An answer that is still being written is checked before it is saved. Answers from before this rule are cleaned by the nightly job.
 
 `purgeExpiredRecords()` runs nightly and deletes kept records once their period ends.
 

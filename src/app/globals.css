@@ -118,6 +118,8 @@
 /* A soft panel. Whatever is inside, sticky table cells and the rings around chart marks included, takes its colour. */
 @layer components {
   .panel { --paper: var(--surface); --viz-paper: var(--surface); background: var(--surface); border: 1px solid var(--rule); border-radius: calc(var(--radius) + 4px); }
+  /* The first column of a wide table stays while the rest slides under it. Its edges cover what would show beside it as slivers of figures. */
+  .sticky-col { box-shadow: -4px 0 0 var(--paper), 10px 0 8px -4px var(--paper); }
   /* A block the copilot just added or changed: it comes in softly, and its edge stays in the accent for a moment. */
   .mark-first { animation: block-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .mark-new { animation: block-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both, block-edge 5s ease-out both; }

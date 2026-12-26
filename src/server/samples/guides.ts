@@ -37,7 +37,7 @@ Leave out debt to equity, operating margin and cash flow. They do not mean much 
     key: 'it-services-exporter',
     title: 'IT services exporter',
     description: 'For a company that sells software services abroad. Is demand growing, and is the margin holding?',
-    measures: ['revenue', 'revenue_growth_yoy', 'operating_margin', 'receivable_days', 'ocf_to_net_income', 'roce'],
+    measures: ['revenue_growth_yoy', 'operating_margin', 'receivable_days', 'ocf_to_net_income', 'roce'],
     body: `Start with sales growth, year by year, for the last three to five years. Say whether growth is picking up, steady or slowing.
 
 Say which currency the accounts are in. Some of these companies report in dollars and some in rupees, so never put the two side by side as if they were the same.

@@ -1,6 +1,7 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { CompanySearch } from '@/components/shell/company-search';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
@@ -21,7 +22,12 @@ export function NewList({ primary }: { primary: boolean }) {
   const early = useEarlyInput();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void action.run(async () => { await unwrap(createListAction(name)); setName(''); });
+    void action.run(async () => {
+      const { id } = await unwrap(createListAction(name));
+      setName('');
+      // The button is off with nothing typed. The next thing to do is to fill the new list.
+      focusNext(() => document.querySelector<HTMLElement>(`#list-${CSS.escape(id)} [role=combobox]`));
+    });
   };
   return (
     <form ref={early} method="post" onSubmit={submit} className="flex flex-wrap items-end gap-2">
@@ -35,10 +41,11 @@ export function NewList({ primary }: { primary: boolean }) {
 export function AddCompany({ listId, listName }: { listId: string; listName: string }) {
   const [round, setRound] = useState(0);
   const action = useAction();
+  const box = useRef<HTMLDivElement>(null);
   return (
-    <div>
+    <div ref={box}>
       <CompanySearch key={round} label={`Add a company to ${listName}`} placeholder="Add a company" className="max-w-md"
-        onSelect={(i) => { setRound(round + 1); void action.run(() => unwrap(addCompanyAction(listId, i.id))); }} />
+        onSelect={(i) => { setRound(round + 1); focusNext(() => box.current?.querySelector('input:not([type=hidden])')); void action.run(() => unwrap(addCompanyAction(listId, i.id))); }} />
       <ErrorText>{action.error}</ErrorText>
     </div>
   );
@@ -69,7 +76,7 @@ export function ListSettings({ listId, listName }: { listId: string; listName: s
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} /></Field>
         <ErrorText>{action.error}</ErrorText>
         <div className="flex flex-wrap justify-between gap-2">
-          <Button variant="danger" disabled={action.pending} onClick={() => void action.run(async () => { await unwrap(deleteListAction(listId)); setOpen(false); })}>Delete list</Button>
+          <Button variant="danger" disabled={action.pending} onClick={() => void action.run(async () => { await unwrap(deleteListAction(listId)); setOpen(false); focusNext(() => document.querySelector('main h1')); })}>Delete list</Button>
           <span className="flex gap-2">
             <DialogClose render={<Button variant="secondary" />}>Cancel</DialogClose>
             <Button type="submit" pending={action.pending} disabled={!name.trim()}>Save name</Button>

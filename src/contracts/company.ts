@@ -11,7 +11,7 @@ export interface StatedNote { label: string; /** Whose rules and which part of t
 export interface MetricSeries { definition: MetricDefinition; latest: MetricPoint | null; history: MetricPoint[] }
 export interface Quote { price: number; currency: string; changePct: number | null; priceType: 'EOD' | 'DELAYED'; provenance: Provenance }
 export interface RedFlag { id: string; severity: 'INFO' | 'WATCH' | 'SERIOUS'; title: string; explanation: string; metricKeys: string[]; periodEnd: string }
-export interface FilingSummary { id: string; type: string; form: string | null; title: string; periodEnd: string | null; filedAt: string | null; sourceUrl: string | null; status: string; isUpload: boolean }
+export interface FilingSummary { id: string; type: string; form: string | null; title: string; periodEnd: string | null; filedAt: string | null; sourceUrl: string | null; status: string; isUpload: boolean; /** Of an upload whose company is not in our list. */ companyName?: string | null }
 export interface CompanyEvent { id: string; type: string; title: string; date: string; provenance: Provenance }
 export interface GuidanceView { id: string; topic: string; quote: string; targetPeriod: string | null; status: 'OPEN' | 'MET' | 'MISSED' | 'DROPPED' | 'UNVERIFIABLE'; explanation: string | null; filing: FilingSummary }
 export interface CompanyView {

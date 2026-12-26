@@ -125,7 +125,7 @@ export function Welcome(props: WelcomeProps) {
                 </ul>
               </div>
             )}
-            {props.canUpload ? <p className="text-sm text-ink-soft">Is your company not here yet? <a href="/documents" className={textLink}>Add its annual report</a> and work with the figures in it.</p> : null}
+            {props.canUpload ? <p className="text-sm text-ink-soft">Is your company not here yet? <Link href="/documents" className={textLink}>Add its annual report</Link> and work with the figures in it.</p> : null}
           </form>
         )}
       </div>

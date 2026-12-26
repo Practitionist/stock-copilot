@@ -20,6 +20,8 @@ const PAGE_FOOTER = /\bform 10-[kq]\b.*\|\s*\d+$|^\d+$/i;
 
 const MAX_QUOTES = 3;
 const MIN_CHARS = 45;
+/** In a person's own note a sentence may be short: "The plant opens in March." */
+const MIN_SHORT = 15;
 const MAX_CHARS = 700;
 const yearOf = (cell: string) => /^(?:fy\s?)?(?:19|20)\d\d$/i.test(cell.trim());
 export const cellsOf = (row: string): string[] => row.split(/\s*\|\s*/).filter(Boolean);
@@ -41,7 +43,7 @@ interface Candidate { passage: Passage; quote: string; score: number; filed: str
 /** Names of places, products and people, and figures: the marks of a sentence about this company and no other. */
 const specifics = (s: string) => new Set([...s.matchAll(/(?<=[\p{L}\d,’')] )(?!Company|Item|Part|Form|Note)\p{Lu}[\p{L}\d.’-]+|\d[\d,.]*%?/gu)].map((m) => m[0])).size;
 
-function candidatesIn(passage: Passage, text: string, terms: readonly Term[], question: string): Candidate[] {
+function candidatesIn(passage: Passage, text: string, terms: readonly Term[], question: string, short: boolean): Candidate[] {
   const all = pieces(text);
   const risk = isRiskQuestion(question);
   const topics = topicText(question);
@@ -64,7 +66,7 @@ function candidatesIn(passage: Passage, text: string, terms: readonly Term[], qu
       const covered = quote ? subjects.filter((t) => t.find.test(s) || t.find.test(quote.split('\n')[0])).length : 0;
       return quote && covered >= needed && !(matched.every((t) => WIDE.test(t.word))) ? [{ passage, quote, score: covered * 3 + 2, filed }] : [];
     }
-    if (s.length < MIN_CHARS || !/[.!?]["”’)]*$/.test(s) || BOILERPLATE.test(s)) return [];
+    if (s.length < (short ? MIN_SHORT : MIN_CHARS) || !/[.!?]["”’)]*$/.test(s) || BOILERPLATE.test(s)) return [];
     const detail = specifics(s);
     if (risk) {
       const about = subjects.filter((t) => !/^risk/.test(t.word));
@@ -72,7 +74,7 @@ function candidatesIn(passage: Passage, text: string, terms: readonly Term[], qu
       if (about.length ? named === 0 : !inRisk || !topics.some((t) => t.test(s))) return [];
       // A warning that names nothing would fit any company, so it only alarms.
       if (detail < 2) return [];
-    } else if (hits < needed || (matched.every((t) => WIDE.test(t.word)) && (narrow || !HAPPENED.test(s) || !WHOLE.test(s))) || (POSSIBLE.test(s) && detail < 2) || (inRisk && hits < 2 && detail < 1)) return [];
+    } else if (hits < needed || (!short && matched.every((t) => WIDE.test(t.word)) && (narrow || !HAPPENED.test(s) || !WHOLE.test(s))) || (POSSIBLE.test(s) && detail < 2) || (inRisk && hits < 2 && detail < 1)) return [];
     let from = p.from;
     if (LEANS.test(s)) {
       const before = all[i - 1];
@@ -98,13 +100,13 @@ function alike(a: string, b: string): boolean {
 }
 
 /** Sentences that speak about what was asked, word for word. None is a fine answer: a passage that does not fit only misleads. */
-export function choosePassages(found: readonly Passage[], ledger: EvidenceLedger, terms: readonly Term[], question: string): { passage: Passage; id: string; quote: string }[] {
+export function choosePassages(found: readonly Passage[], ledger: EvidenceLedger, terms: readonly Term[], question: string, /** Also short and plain sentences. For a document somebody chose, where nothing better is found. */ short = false): { passage: Passage; id: string; quote: string }[] {
   // Last year's report answers a question about now with old news.
   const newest = Math.max(...found.map((p) => Date.parse(p.filing.filedAt ?? p.filing.periodEnd ?? '') || 0));
   const current = PAST.test(question) ? found : found.filter((p) => newest - (Date.parse(p.filing.filedAt ?? p.filing.periodEnd ?? '') || 0) < FRESH_MS);
   const candidates = current.flatMap((passage) => {
     const stored = ledger.addPassage(passage);
-    return stored ? candidatesIn(passage, stored.text, terms, question).map((c) => ({ ...c, id: stored.id })) : [];
+    return stored ? candidatesIn(passage, stored.text, terms, question, short).map((c) => ({ ...c, id: stored.id })) : [];
   }).filter((c) => !c.quote.includes('"') && !c.quote.includes(REMOVED_MARK) && !findAdvisoryLanguage(c.quote).length)
     .sort((a, b) => b.score - a.score || b.filed.localeCompare(a.filed) || a.id.localeCompare(b.id));
   const chosen: typeof candidates = [];

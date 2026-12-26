@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { safeCallbackUrl } from './callback-url.ts';
-import { effectiveRole, isEmailPath, maySignInVia, parseRole } from './rules.ts';
+import { effectiveRole, isCommonPassword, isEmailPath, maySignInVia, parseRole } from './rules.ts';
 
 describe('safeCallbackUrl', () => {
   it('keeps same-origin paths', () => {
@@ -28,4 +28,10 @@ describe('roles', () => {
   it('knows which auth paths need email', () => {
     assert.ok(isEmailPath('/request-password-reset') && isEmailPath('/reset-password/token') && !isEmailPath('/sign-in/email'));
   });
+});
+
+it('refuses the passwords that are tried first, and no others', () => {
+  for (const p of ['password123', 'Password@123', 'passw0rd123', 'P@ssw0rd2026', 'password1234', '1234567890', '0987654321', '12345678910', '1111111111', 'qwertyuiop', 'qwerty12345', 'iloveyou123', 'welcome@123', 'Admin@12345', 'india12345', '1q2w3e4r5t', 'abcabcabcabc', 'aaaaaaaaaaaa', 'krishna108108']) assert.ok(isCommonPassword(p), p);
+  assert.ok(isCommonPassword('rohan.mehta1', 'rohan.mehta@example.test'));
+  for (const p of ['river tractor lamp', 'pw-3f9a1c77d2b04e6a51', 'Password-of-my-aunt-Leela', 'monsoon4coconut', 'tr0ub4dor&3xyz', '9876123450', 'correcthorsebattery', 'stockcopilotdemo-7731']) assert.ok(!isCommonPassword(p, 'someone@example.test'), p);
 });

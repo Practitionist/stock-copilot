@@ -42,7 +42,7 @@ export async function compareFilings(input: { userId: string; olderFilingId: str
   if (!lines.length) return { ...base, explanationUnavailable: 'Nothing changed between these documents.' };
   const result = await runTask({
     kind: 'FILING_DIFF', purpose: 'filing.diff', prompt: DIFF_EXPLAIN, message: lines.join('\n'), output: explainSchema, runtime: deps.runtime, userId: input.userId, signal: input.signal, configured,
-    auditInput: { olderFilingId: older.id, newerFilingId: newer.id },
+    auditInput: { olderFilingId: older.id, newerFilingId: newer.id }, reads: [older, newer].flatMap((f) => (f.isUpload ? [f.id] : [])),
   });
   if (!result.ok) return { ...base, explanationUnavailable: result.text };
   const explanation = result.output.points.filter((p) => checkText({ where: '', text: p.text, citationIds: p.citationIds, requireCitation: true }, ledger).length === 0);

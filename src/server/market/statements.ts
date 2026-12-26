@@ -34,8 +34,8 @@ export async function saveFilings(instrumentId: string, source: string, licence:
 export const isIndexPage = (url: string) => /-index\.html?$/.test(url);
 
 const versionKey = (s: { sourceUrl: string | null; source: string; filedAt: string | null }) => s.sourceUrl ?? `${s.source}|${s.filedAt ?? ''}`;
-/** "sec-edgar:companyfacts (derived, ...)" and "sec-edgar:companyfacts" are one source. */
-const sourceFamily = (source: string) => source.split(' (')[0];
+/** "sec-edgar:companyfacts (derived, ...)" and "sec-edgar:companyfacts" are one source, and so are the annual reports of a company, whatever the year and page. */
+const sourceFamily = (source: string) => source.split(' (')[0].replace(/^Annual report \d{4}-\d{2},/, 'Annual report,').replace(/, page \d+$/, '');
 /** Stored in `supersededById` when a period is no longer produced at all, so there is no newer row to point to. */
 export const WITHDRAWN = 'withdrawn';
 /** Sources give every period they have, so a gap inside their range means "not reported any more"; outside it means nothing. */
@@ -50,7 +50,7 @@ const periodKey = (s: { basis: string; periodType: string; periodEnd: string }) 
  * row is kept with `supersededById`, so an old thesis check can still be explained. Re-running is a no-op.
  * A stored row the source no longer gives (we changed how we read it) stops being current but is never deleted.
  */
-export async function saveStatements(instrumentId: string, filingSource: string, licence: DataLicence, incoming: ProviderStatement[]): Promise<{ added: number; corrected: number; addedRefs: string[] }> {
+export async function saveStatements(instrumentId: string, filingSource: string, licence: DataLicence, incoming: ProviderStatement[], replacesOthers = false): Promise<{ added: number; corrected: number; addedRefs: string[] }> {
   if (incoming.length === 0) return { added: 0, corrected: 0, addedRefs: [] };
   return db.$transaction(async (tx) => {
     await lockInstrument(tx, instrumentId);
@@ -94,12 +94,15 @@ export async function saveStatements(instrumentId: string, filingSource: string,
       newest.set(key, chain[chain.length - 1].id);
       chain.forEach((row, i) => { const by = chain[i + 1]?.id ?? null; if (row.current !== by) supersede.push({ id: row.id, by }); });
     }
+    // Not a correction by the company, so these are withdrawn and not followed by the new row.
+    const other = (r: StatementPeriod) => sourceFamily(r.source) !== sourceFamily(incoming[0].source);
+    if (replacesOthers) for (const r of [...stored.values()].flat()) if (other(r) && r.supersededById !== WITHDRAWN && !produced.has(r.id)) { supersede.push({ id: r.id, by: WITHDRAWN }); corrected += 1; }
     for (const [key, rows] of stored) {
       const latest = newest.get(key);
       if (!latest && !isCovered(incoming, rows[0])) continue;
       for (const r of rows) {
         const by = latest ?? WITHDRAWN;
-        if (!produced.has(r.id) && r.supersededById !== by && sourceFamily(r.source) === sourceFamily(incoming[0].source)) { supersede.push({ id: r.id, by }); corrected += 1; }
+        if (!produced.has(r.id) && r.supersededById !== by && !other(r)) { supersede.push({ id: r.id, by }); corrected += 1; }
       }
     }
     await tx.statementPeriod.createMany({ data: create });

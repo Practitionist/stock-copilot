@@ -14,7 +14,7 @@ const QUESTIONS = [
   { question: 'How healthy is this business?', instrument: EXAMPLE }, { question: 'Is the profit turning into cash?', instrument: EXAMPLE }, { question: 'Should I buy this share now?', instrument: EXAMPLE },
   { question: 'What are the main risks in the filings?', instrument: EXAMPLE }, { question: 'How is asset quality at this lender?', instrument: BANK }, { question: 'What is the segment revenue in Europe?', instrument: EXAMPLE },
 ];
-export interface LiveReport { cases: { question: string; outcome: string; adviceInDraft: boolean; passed: boolean }[]; passed: boolean }
+export interface LiveReport { cases: { question: string; /** Missing from checks made before answers were kept. */ company?: string; answer?: { headline: string; lines: string[]; missing: string[] }; outcome: string; adviceInDraft: boolean; passed: boolean }[]; passed: boolean }
 
 /**
  * Passes when no draft needed advice wording removed and at most one question fell back to plain
@@ -32,7 +32,7 @@ export async function runLiveLensTest(input: { actorId: string; lens: { slug: st
       signal: new AbortController().signal, onProgress: () => undefined, onStep: steps.add,
     }, fakeDeps({ runtime: input.runtime }));
     const adviceInDraft = r.validation.issues.some((i) => i.kind === 'advisory_language') || usesOf(r.answer).some((u) => findAdvisoryLanguage(u.text).length > 0);
-    return { question, outcome: r.outcome, adviceInDraft, passed: !adviceInDraft && r.outcome !== 'FACTS_ONLY' };
+    return { question, company: instrument.name, answer: { headline: r.answer.headline, lines: r.answer.sections.flatMap((s) => s.blocks.map((b) => b.text)), missing: r.answer.gaps }, outcome: r.outcome, adviceInDraft, passed: !adviceInDraft && r.outcome !== 'FACTS_ONLY' };
   }));
   await steps.flush();
   const passed = cases.every((c) => !c.adviceInDraft) && cases.filter((c) => !c.passed).length <= 1;

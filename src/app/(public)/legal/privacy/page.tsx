@@ -9,7 +9,7 @@ const DATA = [
   ['Account', 'Name, email, password (stored only as a hash), sign-in sessions', 'To sign you in and keep the account safe'],
   ['Research', 'Questions, answers, boards, theses, watchlists, saved screens, preferences', 'To provide the features you use'],
   ['Portfolio', 'Holdings you type or import', 'To show totals and link holdings to theses'],
-  ['Documents', 'Files you upload, the text read from them, and the figures you confirm from an annual report', 'To answer questions about them and draw charts for you'],
+  ['Documents', 'Files you upload, links you give us, the text read from them, and the figures you confirm from an annual report', 'To answer questions about them and draw charts for you'],
   ['Payments', 'Plan, amount, payment reference. Card and bank details stay with the payment provider', 'To give access and keep financial records'],
   ['Technical', 'Request logs, errors, usage counts, IP address for rate limits', 'To run, secure and fix the service'],
 ];

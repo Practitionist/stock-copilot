@@ -7,6 +7,7 @@ import { toRef } from '@/server/market/instruments';
 import { getFxRate } from '@/server/market/prices';
 import { isoDay } from '@/server/market/statements';
 import { visibleLicences } from '@/server/policy';
+import { forgetUnfollowed } from '@/server/whats-new/looks';
 import { parseHoldingsCsv, type CsvRow } from './csv';
 import { matchAll } from './match';
 import { lotsByCompany, merged, together, type Held, type ImportMode, type Lot, type MergeMode } from './merge';
@@ -37,6 +38,7 @@ export async function renamePortfolio(userId: string, id: string, name: string):
 }
 export async function deletePortfolio(userId: string, id: string): Promise<void> {
   if ((await db.investorPortfolio.deleteMany({ where: { id, userId } })).count === 0) throw notFound();
+  await forgetUnfollowed(userId);
 }
 
 export async function getPortfolio(userId: string, id: string): Promise<PortfolioView> {
@@ -89,6 +91,7 @@ export async function removeHolding(userId: string, portfolioId: string, holding
     DELETE FROM holdings h USING investor_portfolios p WHERE h.id = ${holdingId} AND h.portfolio_id = ${portfolioId} AND p.id = h.portfolio_id AND p.user_id = ${userId}
     RETURNING h.instrument_id AS "instrumentId", h.quantity, h.avg_cost AS "avgCost"`;
   if (!row) throw new AppError('NOT_FOUND', 'We could not find that holding.');
+  await forgetUnfollowed(userId);
   return { instrumentId: row.instrumentId, quantity: Number(row.quantity), avgCost: Number(row.avgCost) };
 }
 

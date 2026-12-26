@@ -1,4 +1,5 @@
 import type { Answer, InstrumentRef, StatementLines } from '../../../contracts/index.ts';
+import { loanItem } from '../../../features/company/figures.ts';
 import type { AiDeps } from '../types.ts';
 import { displayValue, periodLabel } from './format.ts';
 import type { EvidenceLedger, FactInput } from './ledger.ts';
@@ -14,8 +15,8 @@ const WHY = {
 } as const;
 
 type Known = ReturnType<EvidenceLedger['addFact']>;
-/** What a lender owes, from its balance sheet, each year a fact of its own. Deposits are labelled as deposits, never as debt. Equity to assets comes from the finance engine. */
-export async function fundingOf(instrument: InstrumentRef, periods: number, { deps, ledger }: { deps: Pick<AiDeps, 'market' | 'finance'>; ledger: EvidenceLedger }): Promise<{ what: string; facts: Known[] }[]> {
+/** What a lender owes and, with `loans`, what it has lent out, from its balance sheet, each year a fact of its own. Deposits are labelled as deposits, never as debt. Equity to assets comes from the finance engine. */
+export async function fundingOf(instrument: InstrumentRef, periods: number, { deps, ledger }: { deps: Pick<AiDeps, 'market' | 'finance'>; ledger: EvidenceLedger }, { loans = false } = {}): Promise<{ what: string; facts: Known[] }[]> {
   const lines = await deps.market.getStatementLines(instrument.id, { periodType: 'ANNUAL', limit: periods });
   const name = safeLabel(instrument.name, 60);
   const add = (l: StatementLines, what: string, key: string, input: Pick<FactInput, 'value' | 'unit' | 'formulaVersion'>): Known[] => {
@@ -27,7 +28,7 @@ export async function fundingOf(instrument: InstrumentRef, periods: number, { de
       provenance: l.provenance, periodEnd: l.periodEnd, about: { metricKeys: [key], periodType: l.periodType, company: { id: instrument.id, name, country: instrument.country } }, // a level of its year, also where it is worked out
     })];
   };
-  const amount = (what: string, key: 'borrowings' | 'deposits', name: string) => ({ what, facts: lines.flatMap((l) => add(l, what, name, { value: l.values[key], unit: 'currency', formulaVersion: null })) });
+  const amount = (what: string, key: 'borrowings' | 'deposits' | 'grossAdvances' | 'netAdvances', name: string) => ({ what, facts: lines.flatMap((l) => add(l, what, name, { value: l.values[key] ?? null, unit: 'currency', formulaVersion: null })) });
   return [
     amount('Borrowings', 'borrowings', 'x:debt'),
     ...(instrument.entityType === 'BANK' ? [amount('Deposits', 'deposits', 'x:deposits')] : []),
@@ -36,6 +37,8 @@ export async function fundingOf(instrument: InstrumentRef, periods: number, { de
       const share = part === null || whole === null ? null : deps.finance.calculate('percentage_share', { part, whole });
       return add(l, 'Equity to assets', 'x:equity_to_assets', { value: share?.value ?? null, unit: 'percent', formulaVersion: share?.formulaVersion ?? null });
     }) },
+    // Most Indian balance sheets print loans only after the money set aside for bad ones.
+    ...(loans ? [loanItem(lines) === 'grossAdvances' ? amount('Total loans', 'grossAdvances', 'x:loans') : amount('Loans (after money set aside for bad ones)', 'netAdvances', 'x:loans')] : []),
   ];
 }
 /** The same for an answer without a model, in place of the debt ratios a lender has no use for. */

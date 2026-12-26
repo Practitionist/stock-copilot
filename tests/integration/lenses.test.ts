@@ -6,6 +6,7 @@ import { ask, fakeDeps, getRoce, goodAnswer, investor, mockRuntime, question, se
 import { db } from '@/server/db';
 import { getConversation } from '@/server/ai';
 import { activateVersion, addVersion, createLens, deactivateLens, getLensForAdmin, listActiveLenses, testVersion, type LensDetail } from '@/server/lenses';
+import { createTestQuestion } from '@/server/test-questions';
 import * as lensesRoute from '@/app/api/lenses/route';
 import * as lensRoute from '@/app/api/lenses/[id]/route';
 import * as activateRoute from '@/app/api/lenses/[id]/versions/[versionId]/activate/route';
@@ -49,6 +50,9 @@ describe('lens releases', () => {
     const passed = await testVersion(admin.id, good.id, latest(good).id, { configured: true, runtime: mockRuntime((_c, p) => reply(p)).runtime });
     assert.equal(latest(passed).status, 'PASSED');
     assert.equal(latest(passed).evalReport?.live?.cases.length, 6);
+    // The answers are kept, so that whoever wrote the guide can read what it does.
+    for (const c of latest(passed).evalReport!.live!.cases) assert.ok(c.company && c.answer!.headline && Array.isArray(c.answer!.lines), c.question);
+    assert.ok(latest(passed).evalReport!.live!.cases[0].answer!.lines.some((l) => l.includes('21.4%')));
     const bad = await create();
     const advice = { json: { ...goodAnswer.json, headline: 'This is a good buy.' } };
     const failed = await testVersion(admin.id, bad.id, latest(bad).id, { configured: true, runtime: mockRuntime((_c, p) => (/tool-result|REJECTED/.test(p) ? advice : getRoce)).runtime });
@@ -96,6 +100,26 @@ describe('lens releases', () => {
     await assert.rejects(ask(p.id, question({ lensSlug: l.slug })), (e: { code?: string; message: string }) => e.code === 'CONFLICT' && /guide is no longer available/.test(e.message));
     assert.equal(await db.conversation.count({ where: { userId: p.id } }), chats);
     await assert.rejects(approve(late.runId, other), /guide this plan was made with is no longer available/);
+  });
+  it('can be deleted while it is not live, by business admins only, and leaves its test questions and a record', async () => {
+    const l = await create(), path = `/api/lenses/${l.id}`;
+    const { id: questionId } = await createTestQuestion(admin.id, { question: 'Why did ROCE fall?', mustCover: 'Both years.', instrumentId: 'NSE:EXAMPLE', lensId: l.id });
+    for (const who of [await investor(), await signUpStaff('staff_engineer')]) assert.equal((await call(lensRoute.DELETE, who.browser.request(path, 'DELETE'), { id: l.id })).status, 403);
+    const checked = await testVersion(admin.id, l.id, latest(l).id);
+    await activateVersion(admin.id, l.id, latest(checked).id, 'go live');
+    const refused = await call(lensRoute.DELETE, admin.browser.request(path, 'DELETE'), { id: l.id });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error!.message, /Take it offline first/);
+    assert.equal((await getLensForAdmin(l.id)).activeVersion, 1);
+    await deactivateLens(admin.id, l.id, 'worse answers');
+    assert.equal((await getLensForAdmin(l.id)).testQuestions, 1);
+    assert.equal((await call(lensRoute.DELETE, admin.browser.request(path, 'DELETE'), { id: l.id })).status, 200);
+    await assert.rejects(getLensForAdmin(l.id), /could not find/);
+    assert.equal(await db.lensVersion.count({ where: { lensId: l.id } }), 0);
+    assert.equal((await db.testQuestion.findUniqueOrThrow({ where: { id: questionId } })).lensId, null);
+    const [record] = await db.auditLog.findMany({ where: { target: `lens:${l.id}`, action: 'lens.deleted' } });
+    assert.deepEqual([record.actorId, (record.meta as { title: string }).title], [admin.id, 'Cash first']);
+    assert.equal((await call(lensRoute.DELETE, admin.browser.request(path, 'DELETE'), { id: l.id })).status, 404);
   });
   it('is for business admins only', async () => {
     const p = await investor();

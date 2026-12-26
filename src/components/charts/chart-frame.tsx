@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AsOf } from '@/components/data/as-of';
+import { AsOf, AsOfEach } from '@/components/data/as-of';
 import { NotAvailable } from '@/components/data/not-available';
 import { NOT_AVAILABLE } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -37,7 +37,7 @@ export function DataTable({ table }: { table: ChartTable }) {
         <tbody>
           {table.rows.map((r, k) => (
             <tr key={`${r.label}-${k}`}>
-              <th scope="row" className="sticky left-0 border-b border-rule bg-paper py-2 pr-3 text-left font-normal">{r.label}</th>
+              <th scope="row" className="sticky-col sticky left-0 border-b border-rule bg-paper py-2 pr-3 text-left font-normal">{r.label}</th>
               {r.cells.map((c, i) => (
                 <td key={i} data-raw={c.raw ?? undefined} className="tabular border-b border-rule py-2 pl-3 text-right">
                   {c.text === NOT_AVAILABLE ? <NotAvailable reason={c.reason} /> : c.text}
@@ -58,7 +58,7 @@ export function ChartFrame({ title, subtitle, table, source, example, note, empt
   const gaps = cells.filter((c) => c.text === NOT_AVAILABLE);
   const timed = table.columns[0] === 'Period';
   const reason = empty ?? (cells.length === 0 || gaps.length === cells.length ? gaps.find((c) => c.reason)?.reason ?? 'No source we can use reports these figures yet.' : null);
-  const sourceLine = source.name == null && source.asOf == null ? null : <AsOf date={source.asOf} label="Figures to" source={source.name} sourceUrl={source.url} />;
+  const sourceLine = source.name == null && source.asOf == null ? null : source.each ? <AsOfEach items={source.each} /> : <AsOf date={source.asOf} label="Figures to" source={source.name} sourceUrl={source.url} />;
   return (
     <figure className={cn('panel min-w-0 p-4 sm:p-5', className)}>
       <figcaption className={hideTitle ? 'sr-only' : 'mb-4'}>

@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { CitationMark } from '@/components/data/citation-mark';
 import { QuoteText } from '@/components/data/quote-text';
+import { speakerOf } from '@/server/filings/read/speakers';
 import { DataGapNote } from '@/components/data/notes';
 import { Table, TBody, Td, Th, THead, Tr } from '@/components/ui/table';
 import type { Answer, Citation } from '@/contracts';
@@ -40,7 +41,7 @@ export function FactsView({ answer, citations, numbers, plainWords }: { answer: 
           ) : null}
           {s.passages.map(({ citation, quote }, i) => (
             <figure key={citation.id}>
-              <figcaption className="text-sm font-semibold"><Explained parts={explained[before(si) + i]} />{citation.page === null ? '' : `, page ${citation.page}`} {mark(citation)}</figcaption>
+              <figcaption className="text-sm font-semibold">{/* In a call it matters most whose words these are. The title above names the document. */}{speakerOf(citation.section) ? citation.section : <Explained parts={explained[before(si) + i]} />}{citation.page === null ? '' : `, page ${citation.page}`} {mark(citation)}</figcaption>
               <blockquote className="mt-1 border-l-2 border-rule-strong pl-3 break-words text-ink-soft"><QuoteText quote={quote} /></blockquote>
             </figure>
           ))}

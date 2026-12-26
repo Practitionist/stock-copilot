@@ -1,8 +1,9 @@
 'use client';
+import { useRowFocus } from '@/components/ui/use-row-focus';
 import { Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { iconButton } from '@/components/ui/styles';
@@ -36,8 +37,11 @@ function DeleteConversation({ id, title }: ConversationRow) {
   const [pending, setPending] = useState(false);
   const router = useRouter();
   const toast = useToast();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const moveOn = useRowFocus();
   const remove = async () => {
     setPending(true);
+    if (trigger.current) moveOn(trigger.current);
     try {
       await request(`/api/copilot/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
       setOpen(false);
@@ -47,7 +51,7 @@ function DeleteConversation({ id, title }: ConversationRow) {
   return (
     <Dialog
       open={open} onOpenChange={setOpen} title="Delete this conversation?" description="The questions and answers are removed. Any thesis you saved from them stays."
-      trigger={<button type="button" className={iconButton} aria-label={`Delete: ${title}`}><Trash2 aria-hidden className="size-4" /></button>}
+      trigger={<button ref={trigger} data-removes-row type="button" className={iconButton} aria-label={`Delete: ${title}`}><Trash2 aria-hidden className="size-4" /></button>}
       footer={<><DialogClose render={<Button variant="secondary" />}>Keep it</DialogClose><Button variant="danger" pending={pending} onClick={() => void remove()}>Delete</Button></>}
     >
       <p className="break-words">{title}</p>

@@ -21,7 +21,9 @@ const searchFilings = defineTool({
   inputSchema: z.object({ query: z.string().min(2).max(200), instrumentIds: z.array(id).max(5).optional(), filingIds: z.array(z.string().max(64)).max(5).optional(), limit: z.number().int().min(1).max(8).default(5) }),
   async execute(input, ctx) {
     // viewerId is the session user: another person's upload can never come back.
-    const hits = await ctx.deps.filings.search({ ...input, viewerId: ctx.userId, allowEmbedding: ctx.allowEmbedding });
+    const own = ctx.documents ?? [], elsewhere = input.instrumentIds?.some((i) => !own.some((d) => d.instrumentId === i));
+    const inside = own.length && !input.filingIds?.length && !elsewhere ? { filingIds: own.map((d) => d.id), instrumentIds: undefined } : {};
+    const hits = await ctx.deps.filings.search({ ...input, ...inside, viewerId: ctx.userId, allowEmbedding: ctx.allowEmbedding });
     if (!hits.length) return 'No filing text matches this search.';
     ctx.onProgress('reading', `Reading ${quoteLabel(hits[0])}`);
     await registerCompanies(ctx, hits);

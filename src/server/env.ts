@@ -36,6 +36,8 @@ const schema = z.object({
   INDIA_VENDOR_BASE_URL: optional, INDIA_VENDOR_API_KEY: optional, INDIA_VENDOR_LICENCE_REF: optional,
   /** SEBI Research Analyst registration. Unset = research-tool mode. See src/server/policy.ts. */
   SEBI_RA_REGISTRATION: optional,
+  /** Who to write to when something is wrong or a sign-in is lost. Shown on the grievance and forgot-password pages. */
+  GRIEVANCE_OFFICER_NAME: optional, GRIEVANCE_CONTACT_EMAIL: z.preprocess(blank, z.email().optional()),
   /** A private company list: a file path or an https address. See src/server/market/company-list.ts. */
   INSTRUMENT_LIST_SOURCE: optional, SEC_USER_AGENT: z.preprocess(blank, z.string().default('equity-research-client/1.0')),
 }).superRefine((vars, context) => {

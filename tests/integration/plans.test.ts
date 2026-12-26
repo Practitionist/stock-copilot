@@ -9,6 +9,7 @@ import { billingService } from '@/server/billing';
 import { createAiService } from '@/server/ai/service';
 import { throttleFreeDeep } from '@/server/ai/throttle';
 import { AppError } from '@/server/lib/errors';
+import { getBoardOfConversation } from '@/server/boards';
 import { db } from '@/server/db';
 import * as planRoute from '@/app/api/copilot/plans/[id]/route';
 
@@ -56,6 +57,26 @@ describe('a plan before a full report', () => {
     const plain = await ask(p.id, deep(), { configured: false });
     assert.ok(plain.message?.type === 'answer' && plain.message.outcome === 'FACTS_ONLY');
   });
+  it('draws the planned board when the model draws none, also when it takes the question for one about advice', async () => {
+    const report = async () => {
+      const p = await investor(), { plan } = await planned(p, { question: 'Is Example Industries healthy?' });
+      const mock = mockRuntime((_, prompt) => (/Write the memo from the findings/.test(prompt) ? { json: { ...answer.json, asksForAdvice: true } } : /tool-result|tool-call/.test(prompt) ? { json: { findings: [{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }], gaps: [] } } : getRoce) as never);
+      const r = await ask(p.id, question({ question: 'start', depth: 'deep', instrumentIds: [], plan: { id: plan.planId, steps: STEPS } }), { deps: fakeDeps({ runtime: mock.runtime }) });
+      assert.ok(r.message?.type === 'answer', JSON.stringify(r.message));
+      return { gaps: r.message.answer.gaps.join('\n'), types: (await getBoardOfConversation(p.id, r.conversationId))?.board.blocks.map((b) => b.type) ?? [] };
+    };
+    // The database has no figures of this company yet. That is said, not passed over.
+    const none = await report();
+    assert.match(none.gaps, /Planned for the board but not on it.*charts over time/);
+    const about = { instrumentId: 'NSE:EXAMPLE', key: 'operating_margin', periodType: 'ANNUAL' as const };
+    const inputs = { licence: 'TEST', source: 'test-fixture', sourceUrl: null, asOf: '2026-05-10', currency: 'INR' };
+    await db.metricValue.createMany({ data: ['2025-03-31', '2026-03-31'].map((d, i) => ({ ...about, periodEnd: new Date(d), value: 14 + i, status: 'OK' as const, formulaVersion: 'operating_margin@1', inputs, isLatest: i === 1 })) });
+    try {
+      const some = await report();
+      assert.ok(some.types.includes('chart'), some.types.join());
+      assert.doesNotMatch(some.gaps, /Planned for the board/);
+    } finally { await db.metricValue.deleteMany({ where: about }); }
+  });
   it('starts the work with the person’s own steps, and only then uses the allowance', async () => {
     const p = await investor();
     const { plan, conversationId } = await planned(p);
@@ -74,6 +95,25 @@ describe('a plan before a full report', () => {
     assert.deepEqual(messages.map((m) => m.content.type), ['question', 'plan', 'answer']);
     const kept = messages[1].content as PlanMessage;
     assert.deepEqual([kept.status, kept.plan.steps], ['APPROVED', mine]);
+  });
+  it('is not free when the person adds steps that find nothing, and is when our side fails most of it', async () => {
+    // Researchers find ROCE. For a step about "nothing" they come back empty, and for one about "trouble" they fail.
+    const run = async (steps: string[]) => {
+      const p = await investor(), { plan } = await planned(p);
+      const mock = mockRuntime((_, prompt) => (/Write the memo from the findings/.test(prompt) ? answer : /Your task:[^"]*trouble/.test(prompt) ? { error: new Error('down') } : /Your task:[^"]*nothing/.test(prompt) ? { json: { findings: [], gaps: [] } } : /tool-result|tool-call/.test(prompt) ? { json: { findings: [{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }], gaps: [] } } : getRoce) as never);
+      const r = await approve(p, plan.planId, steps, { ...models(), deps: fakeDeps({ runtime: mock.runtime }) });
+      assert.ok(r.message?.type === 'answer' && r.message.outcome === 'VERIFIED', JSON.stringify(r.message));
+      return debits(r.runId);
+    };
+    const more = (word: string) => [1, 2, 3, 4].map((n) => `Look for ${word} number ${n}`);
+    assert.deepEqual(await run([STEPS[0], 'See how returns moved', ...more('nothing')]), { DEBIT: -1 });
+    assert.deepEqual(await run([STEPS[0], 'See how returns moved', ...more('trouble')]), { DEBIT: -1, REFUND: 1 });
+  });
+  it('says at once that a step of the person’s own cannot be done, and keeps the plan waiting', async () => {
+    const p = await investor(), { plan } = await planned(p), m = models(), none = { ...m, deps: { ...m.deps, filings: { ...m.deps.filings, listFilings: async () => [] } } };
+    await assert.rejects(approve(p, plan.planId, [STEPS[0], 'Read what an earlier report said on debt'], none), refusedWith('INVALID_INPUT', /cannot be done: "Read what an earlier report said on debt"\. We have no report of .*Change it or take it out/));
+    assert.equal(m.calls(), 0);
+    assert.equal(((await getOwnRun(p.id, plan.planId)).message as PlanMessage).status, 'WAITING');
   });
   it('starts one run however often it is approved', async () => {
     const p = await investor();

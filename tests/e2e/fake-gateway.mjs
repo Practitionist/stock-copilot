@@ -14,10 +14,10 @@ globalThis.fetch = async (input, init) => {
   const said = prompt.flatMap((m) => (typeof m.content === 'string' ? [m.content] : m.content.map((p) => p.text ?? p.output?.value ?? ''))).map((t) => (typeof t === 'string' ? t : JSON.stringify(t))).join('\n');
   await new Promise((r) => setTimeout(r, 150));
   if (said.includes('ANSWER TEXT\n')) return reply([{ type: 'text', text: JSON.stringify({ advice: false }) }]);
-  const fact = /^(f\d+) \| ([^|]+) \| (-?[\d.,]+%)/m.exec(said);
-  if (!fact) return reply([{ type: 'tool-call', toolCallId: 'c1', toolName: 'getFacts', input: JSON.stringify({ instrumentId: /[A-Z]+:[A-Z0-9]+(?= \|)/.exec(said)?.[0] ?? 'NASDAQ:AAPL', metricKeys: ['net_margin'], periods: 1 }) }], 'tool-calls');
+  const [fact, before] = [...said.matchAll(/^(f\d+) \| ([^|]+) \| (-?[\d.,]+%)/gm)];
+  if (!fact) return reply([{ type: 'tool-call', toolCallId: 'c1', toolName: 'getFacts', input: JSON.stringify({ instrumentId: /[A-Z]+:[A-Z0-9]+(?= \|)/.exec(said)?.[0] ?? 'NASDAQ:AAPL', metricKeys: ['net_margin'], periods: 2 }) }], 'tool-calls');
   const [, id, , value] = fact;
   // Only these titles survive our checks. Which one it is shows whether the guide reached the model.
   const title = /^LENS: /m.test(said) ? 'Returns and margins' : 'Growth and profit';
-  return reply([{ type: 'text', text: JSON.stringify({ asksForAdvice: false, headline: `Net margin was ${value} in the latest year.`, headlineCitationIds: [id], sections: [{ title, blocks: [{ text: `Of each sale, ${value} was left as profit.`, citationIds: [id] }] }], gaps: [], followUps: [] }) }]);
+  return reply([{ type: 'text', text: JSON.stringify({ asksForAdvice: false, headline: `Net margin was ${value} in the latest year.`, headlineCitationIds: [id], sections: [{ title, blocks: [before ? { text: `Net margin was ${before[3]} a year earlier.`, citationIds: [before[1]] } : { text: `Of each sale, ${value} was left as profit.`, citationIds: [id] }] }], gaps: [], followUps: [] }) }]);
 };

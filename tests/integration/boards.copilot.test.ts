@@ -103,6 +103,36 @@ describe('a question with a model', () => {
   });
 });
 
+describe('a model that answers and leaves the board as it was', () => {
+  const types = async (p: Person, id: string) => (await getBoardOfConversation(p.id, id))?.blocks.map((b) => b.type) ?? null;
+  it('gets a board drawn by rules for a question about figures, and says what was added', async () => {
+    const p = await investor(), r = await ask(p.id, question({ question: 'What was the ROCE?' }), { deps: withModel(getRoce, goodAnswer) }), m = r.message as Answered;
+    assert.equal(m.outcome, 'VERIFIED');
+    assert.deepEqual(await types(p, r.conversationId), ['tiles', 'chart']);
+    assert.ok(m.board!.changes.includes('Added Example Industries') && m.board!.changes.some((c) => /chart of ROCE/.test(c)), m.board!.changes.join(' | '));
+    assert.deepEqual(r.events.map((e) => e.type).filter((t) => t !== 'progress'), ['started', 'board', 'done']);
+    assert.deepEqual(await debits(r.runId), { DEBIT: -1 });
+  });
+  it('gets none for a document, a meaning, a question for advice or a wish for no change', async () => {
+    const p = await investor();
+    for (const text of ['What does the annual report say about ROCE?', 'What does ROCE mean here?', 'Should I buy it with this ROCE?', 'What was the ROCE? No charts please.']) {
+      const r = await ask(p.id, question({ question: text }), { deps: withModel(getRoce, goodAnswer) });
+      assert.notEqual((r.message as Answered).outcome, 'FACTS_ONLY', text);
+      assert.equal(await types(p, r.conversationId), null, text);
+      assert.equal((r.message as Answered).board, undefined, text);
+    }
+  });
+  it('gets the what-if of the question, or none when an input is missing', async () => {
+    const p = await investor(), run = (text: string) => ask(p.id, question({ question: text }), { deps: withModel(getRoce, goodAnswer) });
+    const r = await run('Agar iski sales 10% badhe aur margin 15% ho jaye toh ROCE ka kya hoga?'), board = await boardOf(p, r.conversationId);
+    assert.deepEqual(board.board.blocks.map((b) => b.type === 'scenario' && b.assumptions), [{ revenueGrowth: 10, operatingMargin: 15 }]);
+    assert.match((r.message as Answered).answer.gaps[0], /not a forecast/);
+    const half = await run('Agar iski sales badhe aur margin 15% ho jaye toh ROCE ka kya hoga?');
+    assert.equal(await types(p, half.conversationId), null);
+    assert.ok(!(half.message as Answered).answer.gaps.some((g) => /forecast/.test(g)));
+  });
+});
+
 describe('a question without a model', () => {
   it('gets a board built by rules, from the same figures', async () => {
     const p = await investor();

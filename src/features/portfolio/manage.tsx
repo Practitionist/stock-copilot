@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
@@ -50,6 +51,7 @@ export function EditPortfolio({ id, name: current }: { id: string; name: string 
     await unwrap(deletePortfolioAction(id));
     setOpen(false);
     router.push('/portfolio');
+    focusNext(() => document.querySelector('main h1'));
   });
   return (
     <Dialog open={open} onOpenChange={(v) => { setOpen(v); setSure(false); setName(current); }} title={`Edit ${current}`} trigger={<Button variant="quiet" size="sm">Rename or delete</Button>}>

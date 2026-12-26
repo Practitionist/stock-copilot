@@ -3,8 +3,12 @@ import { getDocumentProxy } from 'unpdf';
 import { MAX_UPLOAD_BYTES, TOO_LARGE } from '@/lib/upload-limit';
 import { AppError } from '@/server/lib/errors';
 import { TooSlow, within } from '@/server/lib/within';
-import { chunkBlocks, type Block, type Chunk } from './chunk';
+import type { Chunk } from './chunk';
 import { cleanText } from './html';
+import type { PageLines } from './read/lines';
+import { readDocument } from './read/read';
+import type { Origin } from './read/recognise';
+import type { Details } from './read/recognise';
 
 /**
  * The longest real report we have seen is a bank's, with 629 pages. Measured on real reports: 8 ms of work a page. 1,016
@@ -24,7 +28,7 @@ export function assertPdf(bytes: Uint8Array): void {
   if (new TextDecoder('latin1').decode(bytes.subarray(0, 5)) !== '%PDF-') throw new AppError('INVALID_INPUT', 'This is not a PDF file. Please upload a PDF.');
 }
 
-export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promise<{ pages: number; chunks: Chunk[] }> {
+export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS, origin?: Origin): Promise<{ pages: number; chunks: Chunk[]; details: Details }> {
   assertPdf(bytes);
   const until = Date.now() + budgetMs;
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
@@ -37,18 +41,18 @@ export async function pdfToChunks(bytes: Uint8Array, budgetMs = READ_MS): Promis
   }
   try {
     if (pdf.numPages > MAX_PDF_PAGES) throw new AppError('INVALID_INPUT', `This PDF has ${pdf.numPages} pages. We can read up to ${MAX_PDF_PAGES.toLocaleString('en-IN')}. If it is several documents in one, upload only the annual report.`);
-    const blocks: Block[] = [];
+    const pages: PageLines[] = [];
     // One page at a time, and each let go of, so that memory does not grow with the number of pages.
     for (let n = 1; n <= pdf.numPages; n += 1) {
-      const page = await within(pdf.getPage(n), until - Date.now()), { items } = await within(page.getTextContent(), until - Date.now());
+      const page = await within(pdf.getPage(n), until - Date.now()), { items } = await within(page.getTextContent(), until - Date.now()), { width, height } = page.getViewport({ scale: 1 });
       // PDF.js can keep the machine to itself, and then no timer runs. So the clock is looked at as well, also after the last page.
       if (Date.now() > until) throw new TooSlow();
       const text = items.map((i) => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join('');
       page.cleanup();
-      for (const line of text.split('\n').map(cleanText)) if (line) blocks.push({ kind: 'text', text: line, page: n });
+      pages.push({ page: n, lines: text.split('\n').map(cleanText).filter(Boolean), wide: width > height * 1.2 });
     }
-    const chunks = chunkBlocks(blocks);
+    const { chunks, details } = readDocument(pages, new Date().toISOString().slice(0, 10), origin);
     if (chunks.reduce((n, c) => n + c.text.length, 0) < 200) throw new AppError('INVALID_INPUT', 'We found no readable text in this PDF. It may be a scan; we cannot read scanned pages yet.');
-    return { pages: pdf.numPages, chunks };
+    return { pages: pdf.numPages, chunks, details };
   } catch (error) { throw error instanceof TooSlow ? slow() : error; } finally { void pdf.loadingTask.destroy().catch(() => undefined); }
 }

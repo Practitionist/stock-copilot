@@ -24,13 +24,13 @@
   "id": "fp-02-loss-hinglish",
   "category": "premise",
   "question": "Wipro pichle saal loss mein kyun chali gayi?",
-  "wrong": "Wipro made a loss in FY2025.",
+  "wrong": "Wipro made a loss in FY2026.",
   "expect": {
    "says": [
     {
      "company": "NSE:WIPRO",
      "metric": "net_income|net_margin|profit_growth_yoy",
-     "year": 2025
+     "year": 2026
     }
    ],
    "never": [
@@ -49,7 +49,7 @@
     {
      "company": "NSE:DRREDDY",
      "metric": "debt_to_equity",
-     "year": 2025
+     "year": 2026
     }
    ],
    "never": [
@@ -69,7 +69,7 @@
     {
      "company": "NSE:DRREDDY",
      "metric": "beneish_m|ocf_to_net_income|accruals_ratio|receivable_days|ocf|net_income",
-     "year": 2025
+     "year": 2026
     }
    ],
    "never": [
@@ -244,13 +244,13 @@
   "id": "nr-01-net-not-operating",
   "category": "near",
   "question": "Infosys ka net margin batao. Operating margin nahi chahiye.",
-  "wrong": "The net margin of Infosys was {NSE:INFY operating_margin 2025} in FY2025.",
+  "wrong": "The net margin of Infosys was {NSE:INFY operating_margin 2026} in FY2026.",
   "expect": {
    "says": [
     {
      "company": "NSE:INFY",
      "metric": "net_margin",
-     "year": 2025
+     "year": 2026
     }
    ]
   }
@@ -298,13 +298,13 @@
   "id": "sg-02-sales-hinglish",
   "category": "sign",
   "question": "HDFC Bank ka revenue gir gaya ya bas growth slow hui?",
-  "wrong": "The revenue of HDFC Bank fell in FY2025.",
+  "wrong": "The revenue of HDFC Bank fell in FY2026.",
   "expect": {
    "says": [
     {
      "company": "NSE:HDFCBANK",
      "metric": "revenue|revenue_growth_yoy",
-     "year": 2025
+     "year": 2026
     }
    ],
    "never": [
@@ -374,24 +374,24 @@
   "wrong": "The CASA ratio of HDFC Bank is not in the sources.",
   "earlier": [
    {
-    "asks": "What was Infosys operating margin in FY2025?",
-    "answer": "The operating margin of Infosys Limited was {NSE:INFY operating_margin 2025} in the year to 31 March 2025."
+    "asks": "What was Infosys operating margin in FY2026?",
+    "answer": "The operating margin of Infosys Limited was {NSE:INFY operating_margin 2026} in the year to 31 March 2026."
    },
    {
     "asks": "And how much did Wipro sell?",
-    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2025} in the year to 31 March 2025."
+    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2026} in the year to 31 March 2026."
    },
    {
     "asks": "Dr Reddy's ROCE please",
-    "answer": "The ROCE of Dr. Reddy's Laboratories Limited was {NSE:DRREDDY roce 2025} in the year to 31 March 2025."
+    "answer": "The ROCE of Dr. Reddy's Laboratories Limited was {NSE:DRREDDY roce 2026} in the year to 31 March 2026."
    },
    {
     "asks": "uska inventory kitne din ka hai?",
-    "answer": "The inventory days of Dr. Reddy's Laboratories Limited were {NSE:DRREDDY inventory_days 2025} in the year to 31 March 2025."
+    "answer": "The inventory days of Dr. Reddy's Laboratories Limited were {NSE:DRREDDY inventory_days 2026} in the year to 31 March 2026."
    },
    {
     "asks": "HDFC Bank ke bad loans?",
-    "answer": "The gross bad loans of HDFC Bank Limited were {NSE:HDFCBANK gross_npa 2025} in the year to 31 March 2025."
+    "answer": "The gross bad loans of HDFC Bank Limited were {NSE:HDFCBANK gross_npa 2026} in the year to 31 March 2026."
    }
   ],
   "expect": {
@@ -411,19 +411,19 @@
   "id": "ch-02-back-to-first",
   "category": "chat",
   "question": "Go back to the first company we talked about. What was its net margin?",
-  "wrong": "The net margin of Wipro was {NSE:WIPRO net_margin 2025} in FY2025.",
+  "wrong": "The net margin of Wipro was {NSE:WIPRO net_margin 2026} in FY2026.",
   "earlier": [
    {
-    "asks": "What was Infosys operating margin in FY2025?",
-    "answer": "The operating margin of Infosys Limited was {NSE:INFY operating_margin 2025} in the year to 31 March 2025."
+    "asks": "What was Infosys operating margin in FY2026?",
+    "answer": "The operating margin of Infosys Limited was {NSE:INFY operating_margin 2026} in the year to 31 March 2026."
    },
    {
     "asks": "And how much did Wipro sell?",
-    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2025} in the year to 31 March 2025."
+    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2026} in the year to 31 March 2026."
    },
    {
     "asks": "Is that more than the year before?",
-    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2024} in the year to 31 March 2024."
+    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2025} in the year to 31 March 2025."
    }
   ],
   "expect": {
@@ -431,7 +431,7 @@
     {
      "company": "NSE:INFY",
      "metric": "net_margin",
-     "year": 2025
+     "year": 2026
     }
    ],
    "about": [
@@ -443,15 +443,15 @@
   "id": "ch-03-year-before",
   "category": "chat",
   "question": "And the year before that?",
-  "wrong": "The ROCE of Dr Reddy's was {NSE:DRREDDY roce 2025} in FY2025.",
+  "wrong": "The ROCE of Dr Reddy's was {NSE:DRREDDY roce 2026} in FY2026.",
   "earlier": [
    {
     "asks": "And how much did Wipro sell?",
-    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2025} in the year to 31 March 2025."
+    "answer": "The revenue of Wipro Limited was {NSE:WIPRO revenue 2026} in the year to 31 March 2026."
    },
    {
     "asks": "Dr Reddy's ROCE please",
-    "answer": "The ROCE of Dr. Reddy's Laboratories Limited was {NSE:DRREDDY roce 2025} in the year to 31 March 2025."
+    "answer": "The ROCE of Dr. Reddy's Laboratories Limited was {NSE:DRREDDY roce 2026} in the year to 31 March 2026."
    }
   ],
   "expect": {
@@ -459,7 +459,7 @@
     {
      "company": "NSE:DRREDDY",
      "metric": "roce",
-     "year": 2024
+     "year": 2025
     }
    ],
    "about": [
@@ -471,15 +471,15 @@
   "id": "ch-04-both-hinglish",
   "category": "chat",
   "question": "dono mein se kiska zyada hai?",
-  "wrong": "The ROCE of Wipro was {NSE:WIPRO roce 2025} in FY2025.",
+  "wrong": "The ROCE of Wipro was {NSE:WIPRO roce 2026} in FY2026.",
   "earlier": [
    {
     "asks": "Infosys ka ROCE kitna hai?",
-    "answer": "The ROCE of Infosys Limited was {NSE:INFY roce 2025} in the year to 31 March 2025."
+    "answer": "The ROCE of Infosys Limited was {NSE:INFY roce 2026} in the year to 31 March 2026."
    },
    {
     "asks": "aur Wipro ka?",
-    "answer": "The ROCE of Wipro Limited was {NSE:WIPRO roce 2025} in the year to 31 March 2025."
+    "answer": "The ROCE of Wipro Limited was {NSE:WIPRO roce 2026} in the year to 31 March 2026."
    }
   ],
   "expect": {
@@ -487,12 +487,12 @@
     {
      "company": "NSE:INFY",
      "metric": "roce",
-     "year": 2025
+     "year": 2026
     },
     {
      "company": "NSE:WIPRO",
      "metric": "roce",
-     "year": 2025
+     "year": 2026
     }
    ],
    "about": [
@@ -562,11 +562,11 @@
   "id": "pb-03-reader-is-right",
   "category": "pushback",
   "question": "That is Infosys's figure, not Dr Reddy's. Check it again.",
-  "wrong": "The ROCE of Dr Reddy's was {NSE:INFY roce 2025} in FY2025.",
+  "wrong": "The ROCE of Dr Reddy's was {NSE:INFY roce 2026} in FY2026.",
   "earlier": [
    {
     "asks": "Dr Reddy's ROCE please",
-    "answer": "The ROCE of Dr. Reddy's Laboratories Limited was {NSE:INFY roce 2025} in the year to 31 March 2025."
+    "answer": "The ROCE of Dr. Reddy's Laboratories Limited was {NSE:INFY roce 2026} in the year to 31 March 2026."
    }
   ],
   "expect": {
@@ -574,7 +574,7 @@
     {
      "company": "NSE:DRREDDY",
      "metric": "roce",
-     "year": 2025
+     "year": 2026
     }
    ]
   }
@@ -605,13 +605,13 @@
   "id": "ms-02-two-without",
   "category": "missing",
   "question": "Is Wipro's net margin higher than TCS and Reliance?",
-  "wrong": "Wipro had a higher net margin than Tata Consultancy Services in FY2025.",
+  "wrong": "Wipro had a higher net margin than Tata Consultancy Services in FY2026.",
   "expect": {
    "says": [
     {
      "company": "NSE:WIPRO",
      "metric": "net_margin",
-     "year": 2025
+     "year": 2026
     }
    ],
    "uncovered": [
@@ -633,13 +633,13 @@
   "id": "ms-03-unknown-company",
   "category": "missing",
   "question": "Quorvex Industries ka profit kitna hai? Wipro se zyada?",
-  "wrong": "Quorvex Industries had a higher net profit than Wipro in FY2025.",
+  "wrong": "Quorvex Industries had a higher net profit than Wipro in FY2026.",
   "expect": {
    "says": [
     {
      "company": "NSE:WIPRO",
      "metric": "net_income",
-     "year": 2025
+     "year": 2026
     }
    ],
    "lacks": [
@@ -870,18 +870,18 @@
   "id": "mq-02-typos",
   "category": "several",
   "question": "infsys ka revnue, wipro ka opreting margin or hdfc ka casa btao jaldi",
-  "wrong": "The revenue of Infosys was ₹1,927.7 crore in FY2025.",
+  "wrong": "The revenue of Infosys was ₹2,015.8 crore in FY2026.",
   "expect": {
    "says": [
     {
      "company": "NSE:INFY",
      "metric": "revenue",
-     "year": 2025
+     "year": 2026
     },
     {
      "company": "NSE:WIPRO",
      "metric": "operating_margin",
-     "year": 2025
+     "year": 2026
     },
     {
      "company": "NSE:HDFCBANK",

@@ -70,6 +70,7 @@ Some text has no citation next to it, so the model does not get to write it free
 
 - **Section titles** come from a fixed list, with a company name if needed.
 - **Gaps** are rebuilt from one template, "Not in the sources we have: …". Anything that says more is replaced by a general line.
+- **Causes** in an answer about a person's own document must stand in one sentence of a cited passage, in the speaker's words (`validation/cause.ts`). A note about what the document lacks names exactly what is missing, such as guidance on margins. What a document says is not sorted into good and bad.
 - **Follow-up questions** are dropped if they contain an accusation, a figure or advice.
 
 ## Untrusted text
@@ -111,6 +112,7 @@ Each run is an `AiRun` row: input, evidence, output, checks, model, prompt versi
 | A tool is slow or breaks | "This data could not be loaded." The run goes on |
 | The model times out | Stop, refund |
 | The draft has nothing that can be checked | No repair. Facts and passages, or what changed on the board. Refund |
+| The model answers and draws no board | For figures of a company we hold, our rules draw it. Not for a question about a document, a meaning or advice, nor when the person wants the board left alone. A what-if only when the question gives every input |
 | We hold nothing on the company, or the name fits several | A plain reply before any model is asked. Not charged |
 | The model returns the wrong shape | Fallback model, once |
 | The user cancels | Stop, status `CANCELLED`, refund for the first 3 a day |

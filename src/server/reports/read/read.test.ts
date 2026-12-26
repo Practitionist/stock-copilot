@@ -131,7 +131,7 @@ describe('wordings that differ between companies', () => {
 
 describe('pages made to do harm', () => {
   const item = (str: string, x = 40, y = 700, over: object = {}) => ({ str, transform: [8, 0, 0, 8, x, y], width: str.length * 4, height: 8, ...over });
-  const quick = (pages: PageText[]) => { const start = Date.now(); const got = readReport(pages); assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`); return got; };
+  const quick = (pages: PageText[]) => { const start = process.cpuUsage(); const got = readReport(pages); const { user, system } = process.cpuUsage(start), ms = Math.round((user + system) / 1000); assert.ok(ms < 4000, `${ms} ms of work`); return got; };
   it('ends quickly on huge, odd and broken text', () => {
     const many = Array.from({ length: 12_000 }, (_, i) => item(i % 3 ? '1,234' : 'Total', 20 + (i * 37) % 500, 20 + (i * 13) % 790));
     quick([{ page: 1, items: many }]);

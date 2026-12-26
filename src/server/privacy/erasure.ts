@@ -36,10 +36,15 @@ export async function eraseAccount(identity: Identity, password: string | undefi
   const person = await db.user.findUnique({ where: { id: userId }, select: { accounts: { where: { providerId: 'credential', password: { not: null } }, select: { password: true } } } });
   if (!person) throw new AppError('NOT_FOUND', 'This account no longer exists.');
   await assertItIsThem(identity, person.accounts[0]?.password, password);
+  return eraseUnasked(identity.user);
+}
+
+/** The same without asking who it is. Only for our own scripts: whoever calls this must have a reason of their own. */
+export async function eraseUnasked({ id: userId, email }: { id: string; email: string }): Promise<ErasureReport> {
   // From here on nobody can sign in, on this device or another, unless something fails and we say so.
   try {
     const [, request] = await Promise.all([blockSignIns(userId), db.privacyRequest.create({ data: { userId, type: 'ERASURE', status: 'IN_PROGRESS', dueAt: dueDate() } })]);
-    return await erase({ id: userId }, identity.user.email, request.id);
+    return await erase({ id: userId }, email, request.id);
   } catch (error) {
     await allowSignIns(userId).catch(() => log.error('privacy.erasure_block_not_lifted'));
     throw error;
@@ -116,15 +121,21 @@ async function deleteEverything(subject: Subject, email: string, report: Erasure
 export async function purgeExpiredRecords(now = new Date()) {
   const { registered } = policy();
   const before = (id: RetentionRule['id']) => ({ lt: purgeBefore(RETENTION[id], registered, now) });
-  const [runs, consents, requests, payments, audit] = [
-    await db.aiRun.deleteMany({ where: { userId: null, createdAt: before('PROCESSING_LOG') } }),
-    await db.consentRecord.deleteMany({ where: { userId: null, createdAt: before('CONSENT_PROOF') } }),
-    await db.privacyRequest.deleteMany({ where: { userId: null, createdAt: before('PRIVACY_REQUEST') } }),
-    await db.payment.deleteMany({ where: { userId: null, createdAt: before('FINANCIAL') } }),
-    await db.auditLog.deleteMany({ where: { createdAt: before('STAFF_AUDIT') } }),
-  ];
-  // Last, so a file store that does not answer fails the job but does not keep the records.
-  const { purgeAbandonedUploads } = await import('@/server/filings');
-  const uploads = await purgeAbandonedUploads(now);
-  return { runs: runs.count, consents: consents.count, requests: requests.count, payments: payments.count, audit: audit.count, uploads };
+  // One that fails must not keep the others from their work, tonight or any night. The job still counts as failed.
+  const failures: unknown[] = [];
+  const part = async (name: string, work: () => Promise<number>) => {
+    try { return await work(); } catch (error) { failures.push(error); log.error('privacy.purge_part_failed', { part: name, error: error instanceof Error ? error.name : 'unknown' }); return 0; }
+  };
+  const result = {
+    runs: await part('runs', async () => (await db.aiRun.deleteMany({ where: { userId: null, createdAt: before('PROCESSING_LOG') } })).count),
+    consents: await part('consents', async () => (await db.consentRecord.deleteMany({ where: { userId: null, createdAt: before('CONSENT_PROOF') } })).count),
+    requests: await part('requests', async () => (await db.privacyRequest.deleteMany({ where: { userId: null, createdAt: before('PRIVACY_REQUEST') } })).count),
+    payments: await part('payments', async () => (await db.payment.deleteMany({ where: { userId: null, createdAt: before('FINANCIAL') } })).count),
+    audit: await part('audit', async () => (await db.auditLog.deleteMany({ where: { createdAt: before('STAFF_AUDIT') } })).count),
+    uploads: await part('uploads', async () => (await import('@/server/filings')).purgeAbandonedUploads(now)),
+    // Answers whose document was deleted when only its quotes were taken out. Last, because it reads the most.
+    leftovers: await part('leftovers', async () => (await import('./deleted-source')).removeLeftovers()),
+  };
+  if (failures.length) throw failures[0];
+  return result;
 }

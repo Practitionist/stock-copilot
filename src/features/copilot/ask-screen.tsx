@@ -1,15 +1,17 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import type { AllowanceView, InstrumentRef, ResolvedBoard } from '@/contracts';
+import { MAX_ASKED_DOCUMENTS, type AllowanceView, type DocumentView, type InstrumentRef, type ResolvedBoard } from '@/contracts';
 import { blockAnchor } from '@/features/boards/block-frame';
 import { BoardPane } from '@/features/boards/board-pane';
 import { blockOfChange } from '@/features/boards/changes';
 import { useBoard } from '@/features/boards/use-board';
 import { shortName } from '@/features/company/name';
-import type { UploadConfig } from '@/features/documents/send';
-import { AddReport } from '@/features/documents/add-report';
+import { linkIn, readLink, siteOf, type UploadConfig } from '@/features/documents/send';
+import { DocumentStart } from './document-start';
+import { AddReport, AddUnlisted } from '@/features/documents/add-report';
 import { canAfford, costText, type Depth } from './allowance';
 import { retiredGuide, type AskInput, type ThreadItem } from './ask-state';
 import { Composer } from './composer';
@@ -30,6 +32,8 @@ export interface AskScreenProps {
   side?: Side;
   split: Split;
   companies: InstrumentRef[];
+  /** The person's own documents the questions go to. */
+  documents: DocumentView[];
   suggestions: string[];
   /** Already in the box. */
   question: string;
@@ -63,7 +67,13 @@ export function AskScreen(props: AskScreenProps) {
   /** Taken offline while this page was open. */
   const [retired, setRetired] = useState<string[]>([]);
   const [announcement, setAnnouncement] = useState('');
-  const [split, setSplit] = useState(props.split);
+  const [documents, setDocuments] = useState(props.documents);
+  /** How long the conversation was when the last document was added. */
+  const [askedAt, setAskedAt] = useState(-1);
+  const [readingFrom, setReadingFrom] = useState<string | null>(null);
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  // Answers about a document draw no board, so the chat gets the room. The person can still open it.
+  const [split, setSplit] = useState<Split>(props.documents.length && !props.board ? { ...props.split, hidden: 'board' } : props.split);
   const [side, setSide] = useState<Side>(props.side ?? 'chat');
   /** The version of the board that was on screen when it was last visible. */
   const [seen, setSeen] = useState(0);
@@ -120,8 +130,30 @@ export function AskScreen(props: AskScreenProps) {
     void ask(q, props.guides.find((g) => g.slug === q.lensSlug)?.title);
   }, [ask, props.guides]);
   const withGuide = guide ? { lensSlug: guide.slug } : {};
-  const submit = () => {
-    send({ question: question.trim(), depth: factsOnly ? 'quick' : depth, instrumentIds: companies.map((c) => c.id), includePortfolio: usePortfolio && !factsOnly, ...withGuide });
+  const about = (list: readonly DocumentView[]) => (list.length ? { documentIds: list.map((d) => d.id) } : {});
+  /** Adds one to what is asked about. A conversation without a board gets no empty space for one. */
+  const addDocument = (d: DocumentView): DocumentView[] => {
+    setAskedAt(items.length);
+    const next = [...documents.filter((x) => x.id !== d.id), d].slice(-MAX_ASKED_DOCUMENTS);
+    setDocuments(next);
+    setLinkProblem(null);
+    if (!board) setSplit((s) => ({ ...s, hidden: 'board' }));
+    setAnnouncement(`${d.title} has been read. You can ask about it.`);
+    return next;
+  };
+  const submit = async () => {
+    const link = linkIn(question);
+    let text = question.trim(), asked = documents;
+    if (link) {
+      setLinkProblem(null);
+      setReadingFrom(siteOf(link.url));
+      try { asked = addDocument(await readLink(link.url, companies[0]?.id ?? null)); } catch (e) { setLinkProblem(errorText(e)); return; } finally { setReadingFrom(null); }
+      text = link.rest;
+      setQuestion(text);
+      // Only the link was given. What it is and what can be asked comes up now.
+      if (text.length < 3) { setQuestion(''); input.current?.focus({ preventScroll: true }); return; }
+    }
+    send({ question: text, depth: factsOnly || asked.length ? 'quick' : depth, instrumentIds: companies.map((c) => c.id), includePortfolio: usePortfolio && !factsOnly, ...about(asked), ...withGuide });
     // The board keeps the companies from here on. One report asked for is not a wish for the next question too.
     if (board) setCompanies([]);
     setDepth('quick');
@@ -131,7 +163,7 @@ export function AskScreen(props: AskScreenProps) {
   const pick = (q: string) => {
     if (running || (!factsOnly && allowance !== null && !canAfford(allowance, 'quick'))) return fill(q);
     setSide('chat');
-    send({ question: q, depth: 'quick', instrumentIds: board ? [] : companies.map((c) => c.id), includePortfolio: false, ...withGuide });
+    send({ question: q, depth: 'quick', instrumentIds: board ? [] : companies.map((c) => c.id), includePortfolio: false, ...about(documents), ...withGuide });
   };
   const show = (to: Side) => { setSide(to); setSeen(control.shown); };
   const showChange = (change: string) => {
@@ -145,19 +177,24 @@ export function AskScreen(props: AskScreenProps) {
     });
   };
   /** A report confirmed since the answer was written has filled the gap. */
-  const offer = (uncovered: readonly { id: string; name: string }[]) => <AddReport companies={uncovered.filter((c) => !props.ownFigures.includes(c.id) && !board?.companies.some((b) => b.id === c.id && b.coverage))} from={conversationId} uploads={props.uploads !== null} />;
+  const offer = (uncovered: readonly { id: string; name: string }[], unlisted: readonly string[] = []) => <><AddUnlisted names={unlisted} from={conversationId} uploads={props.uploads !== null} /><AddReport companies={uncovered.filter((c) => !props.ownFigures.includes(c.id) && !board?.companies.some((b) => b.id === c.id && b.coverage))} from={conversationId} uploads={props.uploads !== null} /></>;
 
+  // The note and its button go, so the keyboard moves to the box they were about.
+  const consented = () => { setAiConsent(true); focusNext(() => input.current); };
   const composer = (
     <Composer
-      size={started ? 'thread' : 'start'} question={question} onQuestion={setQuestion} companies={companies.filter((c) => !board?.companies.some((b) => b.id === c.id))} onCompanies={setCompanies} onBoard={board?.companies ?? []}
+      size={started ? 'thread' : 'start'} question={question} onQuestion={(q) => { setQuestion(q); setLinkProblem(null); }} companies={companies.filter((c) => !board?.companies.some((b) => b.id === c.id))} onCompanies={setCompanies} onBoard={board?.companies ?? []}
       depth={depth} onDepth={setDepth} usePortfolio={usePortfolio} onUsePortfolio={setUsePortfolio} hasPortfolio={props.hasPortfolio} allowance={allowance} factsOnly={factsOnly} uploads={props.uploads} ownFigures={props.ownFigures}
+      documents={documents} onDocument={addDocument} onRemoveDocument={(id) => setDocuments(documents.filter((d) => d.id !== id))} readingFrom={readingFrom} linkProblem={linkProblem}
       guides={guides} guide={guide} onGuide={setGuide}
       onUndo={board?.canUndo ? () => void control.step('undo').then((done) => { if (done) setAnnouncement('The last change to the board was undone.'); }) : null}
-      running={running !== null} onAsk={submit} onStop={() => { stop(); setAnnouncement('Stopped.'); input.current?.focus(); }} inputRef={input}
+      running={running !== null} onAsk={() => void submit()} onStop={() => { stop(); setAnnouncement('Stopped.'); input.current?.focus(); }} inputRef={input}
     />
   );
   const answer = items.findLast((i) => i.content.type === 'answer')?.content;
   const uncovered = answer?.type === 'answer' ? answer.uncovered ?? [] : [];
+  // Added in the middle of a conversation and not asked about yet.
+  const fresh = documents.length > 0 && !running && documents.some((d) => !props.documents.some((x) => x.id === d.id)) && items.length === askedAt;
   const status = <p className="sr-only" role="status" aria-live="polite">{running ? step ?? announcement : announcement}</p>;
 
   if (started) {
@@ -165,8 +202,8 @@ export function AskScreen(props: AskScreenProps) {
       <>
         {status}
         <Workspace
-          title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
-          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={() => setAiConsent(true)} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} /></>}
+          title={props.conversation?.title ?? firstQuestion(items)} split={split} onSplit={(s) => { setSplit(s); setSeen(control.shown); }} side={side} onSide={show} empty={!board && !waiting && running?.input.depth !== 'quick'} boardChanged={control.shown !== seen} keyboard={keyboard} composer={composer}
+          chat={<>{aiConsent ? null : <div className="mx-auto max-w-2xl px-4 pt-4"><AiNote ai={props.ai} consent={false} onConsent={consented} /></div>}<Thread state={state} waiting={waiting} plainWords={props.plainWords} aiOn={aiConsent && props.ai.configured} latest={latest} offer={offer} onPick={pick} onSend={send} reportCost={allowance ? costText(allowance, 'deep') : null} onShow={board ? showChange : null} />{fresh ? <div className="mx-auto max-w-2xl px-4 pb-5"><DocumentStart documents={documents} onPick={pick} /></div> : null}</>}
           board={(corner) => <BoardPane control={control} conversationId={conversationId} companyIds={companies.map((c) => c.id)} working={running !== null || waiting} uncovered={uncovered} corner={corner} offer={offer} />}
         />
       </>
@@ -178,10 +215,10 @@ export function AskScreen(props: AskScreenProps) {
       {status}
       <h1 className="text-[1.75rem] sm:text-4xl">Ask about a company</h1>
       <p className="mt-2 mb-6 max-w-prose text-ink-soft">You get a short answer and a board of charts you can change. Every figure is checked against its source first.</p>
-      <AiNote ai={props.ai} consent={aiConsent} onConsent={() => setAiConsent(true)} />
+      <AiNote ai={props.ai} consent={aiConsent} onConsent={consented} />
       {composer}
       <div className="mt-8">
-        {company ? <Suggestions company={company} own={props.ownFigures.includes(company.id)} uploads={props.uploads !== null} uploaded={props.uploadedFor.includes(company.id)} initial={props.companies[0]?.id === company.id ? props.suggestions : null} onPick={pick} />
+        {documents.length ? <DocumentStart documents={documents} onPick={pick} /> : company ? <Suggestions company={company} own={props.ownFigures.includes(company.id)} uploads={props.uploads !== null} uploaded={props.uploadedFor.includes(company.id)} initial={props.companies[0]?.id === company.id ? props.suggestions : null} onPick={pick} />
           : <Examples onPick={pick} />}
       </div>
       {props.children}

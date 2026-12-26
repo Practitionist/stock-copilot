@@ -1,37 +1,48 @@
 import 'server-only';
-import { BOARD_LIMITS, messageContentSchema, type AiService, type Board, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
+import { BOARD_LIMITS, messageContentSchema, PLAN_SECTIONS, type AiService, type Board, type AskRequest, type CopilotEvent, type InstrumentRef, type MessageContent } from '@/contracts';
 import type { AiRun, Prisma } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
 import { log, requestContext } from '@/server/lib/log';
 import { boardCompanies } from '@/server/boards/companies';
+import { documentsToAsk } from '@/server/filings';
 import { viewerMarket } from '@/server/reports/viewer-market';
 import { changesOfRun } from '@/server/boards/store';
 import { shortName } from '@/features/company/name';
 import { list } from '@/lib/board/rules';
 import { describeChanges } from '@/lib/board/describe';
 import { billingService } from '@/server/billing';
+import { asksWhatWasSaid } from './agents/documents';
+import { asksWhatFollowed, whatFollowed } from './agents/said';
 import { groupIn } from './evidence/groups';
 import { topicMetrics } from './evidence/topics';
 import { MANY } from './board/compose';
+import { cannotDo, whatWeHold } from './agents/report';
 import { factsOnly, runCopilot, runPlanner, type CopilotOutcome } from './agents/copilot';
 import type { CopilotInput } from './agents/session';
 import { aiStatus, RESERVE_MICRO_USD, STALE_AFTER_MS } from './config';
 import { aiPermission, NO_CONSENT } from './permission';
 import { evaluateGate } from './policy/gate';
-import { answerWithoutAsking } from './ask-first';
+import { besideAnswer } from './beside';
+import { answerWithoutAsking, namesNobodyHas, notInOurList } from './ask-first';
 import { BoardDesk } from './board/desk';
 import { boardPort } from './board/port';
 import { askedChange } from './evidence/change';
 import { loadMany } from './agents/many';
-import { layOut, runCommand } from './board/without-ai';
-import { companiesInQuestion } from './evidence/facts-only';
+import { companiesToDraw } from './board/when';
+import { asksWhatIf } from './board/what-if';
+import { drawWhatIf, layOut, runCommand } from './board/without-ai';
+import { WHAT_IF_NOTE } from './policy/notes';
+import { companiesInQuestion, namesInQuestion } from './evidence/names';
+import { mayNameAnother, strangers } from './evidence/unlisted';
 import { activeLens } from './lens-context';
 import { asJson, declineMessage, toMessage } from './messages';
 import { markApproved, newPlanMessage, openPlan, planRunKey, type ApprovedPlan } from './plan';
 import { isOpenStatus, watchRun, writeRun, type RunRef } from './ownership';
 import { closeRun, INTERRUPTED, refund, settleStopped, STOPPED, toRunView, withBoardNote } from './runs';
 import { StepRecorder } from './steps';
+import { reportsBehind } from '@/server/reports/source';
+import { stillThere } from '@/server/privacy/deleted-source';
 import type { AiDeps } from './types';
 
 type AskInput = Parameters<AiService['ask']>[0];
@@ -77,15 +88,16 @@ async function context(named: InstrumentRef[], earlier: CopilotInput['history'],
   const own = OWN_DOCUMENT.test(question) ? (await Promise.all((named.length ? named : recent).map((c) => deps.filings.listFilings(c.id, userId)))).flat().filter((f) => f.isUpload && f.status === 'INDEXED').map((f) => f.title) : [];
   return { ...(recent.length ? { recent } : {}), ...(own.length ? { ownDocuments: own.slice(0, 4) } : {}) };
 }
-interface Asked { companies: InstrumentRef[]; /** The one a group is compared with. */ focus: InstrumentRef | null; /** Said with the answer: who is in it, who did not fit, and whose figures we lack. */ notes: string[] }
+interface Asked { companies: InstrumentRef[]; /** The one a group is compared with. */ focus: InstrumentRef | null; /** Said with the answer: who is in it, who did not fit, and whose figures we lack. */ notes: string[]; /** Named, and no company of our list. */ unlisted: string[]; /** The words name a company of ours. */ inWords: boolean }
 /** Picked, and named in the words: "@Infosys compared with Wipro" is about both. A group such as "private sector banks" brings in every member we hold figures of. */
-async function companiesAsked(picked: InstrumentRef[], question: string, userId: string, board: Promise<BoardDesk>, deps: Pick<AiDeps, 'market'>): Promise<Asked> {
-  const named = await companiesInQuestion(question, deps.market), most = BOARD_LIMITS.companies;
+async function companiesAsked(picked: InstrumentRef[], question: string, userId: string, board: Promise<BoardDesk>, deps: Pick<AiDeps, 'market'>, /** A chosen document wins: "all private sector banks" is then part of what is asked about it, not an order for a comparison. */ aboutDocument = false): Promise<Asked> {
+  // Of a document it does not matter whether its company is in our list.
+  const words = await namesInQuestion(question, deps.market), named = words.companies, unlisted = aboutDocument ? [] : words.unlisted, most = BOARD_LIMITS.companies;
   const all = [...picked, ...named.filter((n) => !picked.some((p) => p.id === n.id))];
-  const group = groupIn(question, all.length ? all : (await board).onBoard);
+  const group = aboutDocument ? null : groupIn(question, all.length ? all : (await board).onBoard);
   if (!group) {
     const left = all.slice(most).map((c) => shortName(c));
-    return { companies: all.slice(0, most), focus: null, notes: left.length ? [`You named ${all.length} companies. A board holds up to ${most}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.`] : [] };
+    return { companies: all.slice(0, most), focus: null, unlisted, inWords: named.length > 0, notes: left.length ? [`You named ${all.length} companies. A board holds up to ${most}, so ${list(left)} ${left.length === 1 ? 'is' : 'are'} left out.`] : [] };
   }
   const refs = await boardCompanies(group.members, userId), members = group.members.flatMap((id) => refs.get(id) ?? []).filter((c) => !all.some((a) => a.id === c.id));
   const companies = [...all, ...members.filter((c) => c.coverage)], out = companies.slice(most), without = members.filter((c) => !c.coverage);
@@ -96,7 +108,7 @@ async function companiesAsked(picked: InstrumentRef[], question: string, userId:
   ];
   // A follow-up such as "and its peers?" is still about the company in front.
   const { onBoard, board: shown } = await board, front = focusOf(shown) ?? (onBoard.length === 1 ? onBoard[0].id : null);
-  return { companies: companies.slice(0, most), focus: all.find((c) => group.members.includes(c.id)) ?? companies.find((c) => c.id === front) ?? null, notes };
+  return { companies: companies.slice(0, most), focus: all.find((c) => group.members.includes(c.id)) ?? companies.find((c) => c.id === front) ?? null, notes, unlisted, inWords: true };
 }
 /** The company in front on the charts of a board that compares many. */
 const focusOf = (board: Board | null): string | null => board?.blocks.flatMap((b) => (b.type === 'chart' && b.focus ? [b.focus] : []))[0] ?? null;
@@ -110,15 +122,35 @@ function manyAsked({ companies, focus }: Asked, question: string, board: BoardDe
   return { companies: onBoard, focus: onBoard.find((c) => c.id === front) ?? null, onBoard: [...new Set(board.board?.blocks.flatMap((b) => (b.type === 'chart' && b.kind === 'rank' ? b.metricKeys : [])) ?? [])] };
 }
 /** What the question named, added to an answer: who did not fit, and whose accounts we lack. */
-const withAsked = (o: CopilotOutcome, { notes }: Asked): CopilotOutcome => (notes.length ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...notes] } } : o);
-const lacking = ({ companies }: Asked) => { const none = companies.filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return none.length ? { uncovered: none } : {}; };
+const withAsked = (o: CopilotOutcome, { notes, unlisted }: Asked): CopilotOutcome => {
+  const all = [...(unlisted.length && o.validation.reason !== 'not_listed' ? [`We do not have ${list(unlisted)} in our list of companies, so ${unlisted.length === 1 ? 'it is' : 'they are'} left out here.`] : []), ...notes];
+  return all.length ? { ...o, answer: { ...o.answer, gaps: [...o.answer.gaps, ...all] } } : o;
+};
+/** A suggestion about a company we do not have leads nowhere. */
+async function withoutUnlisted(o: CopilotOutcome, market: AiDeps['market']): Promise<CopilotOutcome> {
+  const followUps = (await Promise.all(o.answer.followUps.map(async (f) => (mayNameAnother(f) && (await namesInQuestion(f, market)).unlisted.length ? [] : [f])))).flat();
+  return followUps.length === o.answer.followUps.length ? o : { ...o, answer: { ...o.answer, followUps } };
+}
+const lacking = ({ companies, unlisted }: Pick<Asked, 'companies' | 'unlisted'>, meant: readonly InstrumentRef[] = []) => { const absent = unlisted.length ? { unlisted } : {}, none = [...companies, ...meant].filter((c) => !c.coverage).map((c) => ({ id: c.id, name: shortName(c) })); return { ...absent, ...(none.length ? { uncovered: none } : {}) }; };
 
-/** Saves the answer and closes the run together. False when it was cancelled, or its user erased the account, in the meantime. */
-async function complete(ref: RunRef, conversationId: string, message: MessageContent, data: Prisma.AiRunUpdateManyMutationInput): Promise<boolean> {
+/** Documents of this person whose title or company carries one of the names. */
+async function titlesNaming(userId: string, names: readonly string[]): Promise<string[]> {
+  const rows = await db.filing.findMany({ where: { ownerUserId: userId, status: 'INDEXED', OR: names.flatMap((n) => [{ title: { contains: n, mode: 'insensitive' as const } }, { companyName: { contains: n, mode: 'insensitive' as const } }]) }, select: { title: true }, orderBy: { createdAt: 'desc' }, take: 3 });
+  return rows.map((r) => r.title);
+}
+
+/** The person's documents an answer was written with, also those it does not cite. */
+const documentsBehind = ({ evidence, citations }: CopilotOutcome, asked: readonly { id: string }[]) => [...new Set([...asked.map((d) => d.id), ...evidence.passages.flatMap((p) => (p.own ? [p.filingId] : [])), ...citations.flatMap((c) => (c.type === 'passage' && c.provenance.licence === 'USER' ? [c.filingId] : [])), ...evidence.facts.flatMap((f) => reportsBehind(f.source))])];
+
+/** Saves the answer and closes the run together. Gives what was saved: a document deleted meanwhile is no longer in it. False when the run was cancelled, or its user erased the account. */
+async function complete(ref: RunRef, conversationId: string, written: MessageContent, given: Prisma.AiRunUpdateManyMutationInput, used: readonly string[] = []): Promise<MessageContent | false> {
   return db.$transaction(async (tx) => {
+    // First, in the same order as a deletion takes them, so that neither waits for the other for ever.
+    const { message, run } = await stillThere(tx, { message: written, run: { input: null, evidence: given.evidence, output: given.output, validation: given.validation } }, used);
+    const data = { ...given, ...(used.length ? { evidence: asJson(run.evidence), output: asJson(run.output), validation: asJson(run.validation) } : {}) };
     if (!(await writeRun(ref, { ...data, finishedAt: new Date() }, { onlyOpen: true, tx }))) return false;
     if (await tx.conversation.count({ where: { id: conversationId } })) await tx.message.create({ data: { conversationId, role: 'assistant', runId: ref.id, content: asJson(message) } });
-    return true;
+    return message;
   });
 }
 
@@ -170,6 +202,12 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
   async function assertDeepLeft(userId: string): Promise<void> {
     if ((await billingService.getAllowance(userId)).deep.remaining <= 0) throw new AppError('ALLOWANCE_EXHAUSTED', 'You have used all your full reports. You can wait for your next allowance, buy a top-up or change plan.');
   }
+  /** A step of the person's own that nothing we hold can answer is said before it starts, while they can still change it. */
+  async function assertDoable(deps: AiDeps, userId: string, { own, request }: ApprovedPlan): Promise<void> {
+    if (!own.length) return;
+    const held = await whatWeHold({ input: { userId, instruments: await resolveInstruments(deps, request.instrumentIds) }, deps });
+    for (const step of own) { const why = cannotDo(step, held); if (why) throw new AppError('INVALID_INPUT', `This step cannot be done: "${step}". ${why.charAt(0).toUpperCase()}${why.slice(1)}. Change it or take it out.`); }
+  }
   /** Asked before the run exists, so a plan that cannot start now stays waiting instead of being used up. */
   async function assertCanStart(userId: string): Promise<void> {
     const p = await aiPermission({ userId, reserveMicroUsd: RESERVE_MICRO_USD.deep, configured: available() });
@@ -182,7 +220,28 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
     try { await layOut({ question, companies, focus: many?.focus?.id ?? null, change: many?.change, level: many?.level, citations: outcome.citations, evidence: outcome.evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
     const { answer } = outcome;
     // "Which companies" has no figures of one company to list. The board is the whole answer; the first gap still says why no AI wrote it.
-    return desk.change && desk.board?.blocks.length && !answer.sections.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
+    return desk.change && desk.board?.blocks.length && !answer.sections.length && !answer.headlineCitationIds.length ? { ...outcome, answer: { ...answer, headline: 'What we have for this is on the board.', gaps: answer.gaps.filter((g) => !g.startsWith('We could not tell which company')) } } : outcome;
+  }
+
+  /** A report was promised with a board. What the writer did not draw is drawn by the rules, and what cannot be drawn is named. */
+  async function drawReport({ sections, companies: about }: ApprovedPlan, companies: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, question: string): Promise<CopilotOutcome> {
+    const { answer, citations, evidence } = outcome;
+    try { await layOut({ question, companies: companies.length ? companies : await resolveInstruments(getDeps(), about.map((c) => c.id)), planned: sections, citations, evidence }, desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+    const missing = sections.filter((s) => !desk.board?.blocks.some((b) => b.type === s));
+    return missing.length ? { ...outcome, answer: { ...answer, gaps: [...answer.gaps, `Planned for the board but not on it, because there was nothing to show: ${list(missing.map((s) => PLAN_SECTIONS[s].toLowerCase()))}.`] } } : outcome;
+  }
+
+  /** The model answered and left the board as it was. When the question was about figures we hold, the rules draw them, as they do without a model. */
+  async function drawUndrawn(question: string, named: InstrumentRef[], outcome: CopilotOutcome, desk: BoardDesk, deps: Pick<AiDeps, 'market'>): Promise<CopilotOutcome> {
+    // Beside a refusal to give advice a board would look like a hint.
+    if (outcome.validation.advice) return outcome;
+    const cited = new Set(outcome.citations.map((c) => c.id)), ids = [...new Set(outcome.evidence.facts.flatMap((f) => (cited.has(f.id) && f.value !== null && f.company ? [f.company.id] : [])))];
+    const known = named.length ? [] : (await Promise.all(ids.map((id) => deps.market.getInstrument(id)))).filter((i) => i !== null);
+    const companies = companiesToDraw({ question, named, known, board: desk.board, cited: ids, quotes: outcome.citations.some((c) => c.type === 'passage') });
+    if (!companies.length) return outcome;
+    if (!asksWhatIf(question)) return drawWithoutAi(companies, outcome, desk, question, undefined);
+    try { await drawWhatIf(question, companies[0], desk); } catch (e) { log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' }); }
+    return desk.whatIf ? { ...outcome, answer: { ...outcome.answer, gaps: [WHAT_IF_NOTE, ...outcome.answer.gaps] } } : outcome;
   }
 
   async function ask(input: AskInput): Promise<void> {
@@ -197,18 +256,21 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       const run = await existing;
       if (run) return replay(run, input);
       approved = await openPlan(userId, input.request.plan, input.request.idempotencyKey);
+      await assertDoable(deps, userId, approved);
       await assertCanStart(userId);
       await input.beforeReport?.();
     }
     const request = approved?.request ?? input.request;
     const [found, instruments, lens] = await Promise.all([existing, resolveInstruments(deps, request.instrumentIds), request.lensSlug ? activeLens(request.lensSlug, approved !== null) : null]);
     if (found) return replay(found, input);
+    const documents = await documentsToAsk(userId, request.documentIds ?? []);
+    if (documents.length && request.depth === 'deep') throw new AppError('INVALID_INPUT', 'A full report is about a company and its accounts. Ask about a document with a quick answer, or take the document off the question.');
     const conversationId = await openConversation(userId, request);
     let run: AiRun;
     try {
       run = await db.aiRun.create({ data: {
         userId, kind: approved ? 'DEEP_MEMO' : request.depth === 'deep' ? 'DEEP_PLAN' : 'QUICK_ANSWER', status: 'RUNNING', instrumentId: instruments[0]?.id ?? null, conversationId, idempotencyKey,
-        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null, ...(approved ? { plan: { id: approved.id, steps: approved.steps } } : {}) },
+        input: { question: request.question, depth: request.depth, instrumentIds: request.instrumentIds, includePortfolio: request.includePortfolio, lens: lens ? `${lens.slug}@${lens.version}` : null, ...(documents.length ? { documentIds: documents.map((d) => d.id) } : {}), ...(approved ? { plan: { id: approved.id, steps: approved.steps } } : {}) },
         requestId: requestContext.getStore()?.requestId,
       } });
     } catch (e) {
@@ -248,24 +310,29 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
       }
 
       const opened = BoardDesk.open(boardPort({ userId, runId, conversationId }), request.question.replace(/\s+/g, ' ').slice(0, 80), send);
-      const [scope, blocked, earlier, board] = await Promise.all([companiesAsked(instruments, request.question, userId, opened, deps), blockedReason(userId, runId, request.depth), history(conversationId, runId), opened]);
+      const [scope, blocked, earlier, board] = await Promise.all([
+        // Whose document it is counts as named. "They" is then that company.
+        resolveInstruments(deps, documents.flatMap((d) => d.instrumentId ?? [])).then((own) => companiesAsked([...instruments, ...own.filter((o) => !instruments.some((i) => i.id === o.id))], request.question, userId, opened, deps, documents.length > 0)),
+        blockedReason(userId, runId, request.depth), history(conversationId, runId), opened,
+      ]);
       desk = board;
       // An approved plan has been past here: its question is not an order.
-      const edited = gate.action === 'ALLOW' && !approved ? await runCommand(request.question, board, deps, instruments) : null;
+      const edited = gate.action === 'ALLOW' && !approved && !documents.length ? await runCommand(request.question, board, deps, instruments) : null;
       if (edited) {
         await complete(ref, conversationId, edited, { status: 'SUCCEEDED', output: asJson({ message: edited }), validation: { outcome: 'BOARD_EDIT' }, latencyMs: Date.now() - started });
         send({ type: 'done', runId, message: edited });
         return;
       }
-      const asksMany = request.depth === 'quick' ? manyAsked(scope, request.question, board) : undefined, many = asksMany && await loadMany(asksMany, request.question, deps);
+      const asksMany = request.depth === 'quick' && !documents.length ? manyAsked(scope, request.question, board) : undefined, many = asksMany && await loadMany(asksMany, request.question, deps);
       const copilot: CopilotInput = {
         ...(many ? { many } : {}),
-        allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME',
-        history: earlier, named: scope.companies, ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, board, ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
+        allowEmbedding: blocked === null, runId, userId, question: request.question, depth: request.depth, instruments: documents.length ? scope.companies : instruments, includePortfolio: request.includePortfolio, reframe: gate.action === 'REFRAME' && !(documents.length > 0 && asksWhatWasSaid(request.question)),
+        history: earlier, named: scope.companies, ...(scope.unlisted.length ? { unlisted: scope.unlisted } : {}), ...(!scope.companies.length && !documents.length && (earlier.length || board.onBoard.length) ? { strangers: strangers(request.question) } : {}), ...(await context(scope.companies, earlier, request.question, userId, deps)), lens, ...(documents.length ? { documents } : { board }), ...(approved ? { plan: approved } : {}), signal: controller.signal, onStep: steps.add,
         onProgress: (stage, label) => send({ type: 'progress', stage, label }),
       };
       // Nothing to answer from: said at once, before a model or the allowance is used.
-      const plain = blocked || approved ? null : await answerWithoutAsking(copilot, deps, scope.companies);
+      const absent = approved || documents.length ? [] : await namesNobodyHas(copilot, { ...scope, around: instruments.length > 0 || board.onBoard.length > 0 || Boolean(copilot.recent?.length) }, deps.market);
+      const plain = absent.length ? await notInOurList(copilot, deps, absent, await titlesNaming(userId, absent)) : blocked || approved || documents.length ? null : await answerWithoutAsking(copilot, deps, scope.companies);
       if (!plain && !blocked && request.depth === 'deep' && !approved) {
         await assertDeepLeft(userId);
         const { companies: named } = scope;
@@ -287,20 +354,30 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       let outcome: CopilotOutcome;
-      if (plain) outcome = plain;
+      const said = documents.length && gate.action === 'ALLOW' && asksWhatFollowed(request.question) ? await whatFollowed(userId, request.question, documents) : null;
+      if (said) outcome = said;
+      else if (plain) outcome = plain;
       else if (blocked) {
-        send({ type: 'progress', stage: 'reading', label: 'Collecting reported figures and filing passages' });
+        send({ type: 'progress', stage: 'reading', label: documents.length ? 'Looking through what you asked about' : 'Collecting reported figures and filing passages' });
         const { companies: named } = scope;
         // A follow-up that names no company is about the ones on the board.
-        outcome = await factsOnly({ ...copilot, instruments: named.length ? named : board.onBoard }, deps, blocked);
-        outcome = await drawWithoutAi(named, outcome, board, request.question, many);
+        outcome = await factsOnly({ ...copilot, instruments: named.length || copilot.strangers?.length ? named : board.onBoard }, deps, blocked);
+        if (!documents.length) outcome = await drawWithoutAi(named, outcome, board, request.question, many);
       } else {
         await billingService.debitForRun({ userId, runId, depth: request.depth });
         // Which charts a comparison of many needs does not depend on a model, so the reader sees them while it still writes.
         const drawn = many ? layOut({ question: request.question, companies: scope.companies, focus: many.focus?.id, change: many.change, level: many.level, citations: [], evidence: { facts: [], passages: [], injectionsRemoved: 0 } }, board).catch((e: unknown) => log.error('ai.board_failed', { error: e instanceof Error ? e.name : 'unknown' })) : null;
         [outcome] = await Promise.all([runCopilot(copilot, deps), drawn]);
-        // The model could not answer. The figures shown instead get a board as well.
-        if (outcome.outcome === 'FACTS_ONLY' && !outcome.cancelled && !controller.signal.aborted && !board.change) outcome = await drawWithoutAi(scope.companies, outcome, board, request.question, many);
+        if (approved && !outcome.cancelled && !controller.signal.aborted) outcome = await drawReport(approved, scope.companies, outcome, board, request.question);
+        else if (!outcome.cancelled && !controller.signal.aborted && !board.change && !documents.length) {
+          // The model could not answer. The figures shown instead get a board as well.
+          outcome = outcome.outcome === 'FACTS_ONLY' ? await drawWithoutAi(scope.companies, outcome, board, request.question, many) : await drawUndrawn(request.question, scope.companies, outcome, board, deps);
+        }
+      }
+      if (outcome.answer.followUps.length) outcome = await withoutUnlisted(outcome, deps.market);
+      if (!documents.length && !outcome.cancelled) {
+        const beside = await besideAnswer(outcome, request.question, userId).catch((e: unknown) => { log.error('ai.beside_failed', { error: e instanceof Error ? e.name : 'unknown' }); return []; });
+        if (beside.length) outcome = { ...outcome, answer: { ...outcome.answer, gaps: [...outcome.answer.gaps, ...beside] } };
       }
       await steps.flush();
       const usage = { modelId: outcome.modelId, promptRefs: asJson(outcome.prompts), ...outcome.usage, evidence: asJson(outcome.evidence), latencyMs: Date.now() - started };
@@ -313,16 +390,16 @@ export function createAiService({ deps: getDeps, configured }: AiServiceOptions)
         return;
       }
       const charged = !blocked && outcome.chargeable;
-      const message = { ...toMessage(withAsked(outcome, scope), charged, board.change), ...lacking(scope) };
+      const message = { ...toMessage(withAsked(outcome, scope), charged, board.change), ...(documents.length ? {} : lacking(absent.length ? { ...scope, unlisted: [...absent] } : scope, outcome.meant)) };
       const saved = await complete(ref, conversationId, message, {
         ...usage, status: outcome.outcome === 'TRIMMED' ? 'TRIMMED' : 'SUCCEEDED', error: outcome.validation.reason, validation: asJson(outcome.validation),
         output: asJson({ message, thesisDraft: outcome.thesisDraft }),
-      });
+      }, documentsBehind(outcome, documents));
       if (saved && !charged && !blocked) await refund(runId, outcome.validation.outcome.toLowerCase());
       // Stopped while the answer was being saved.
       const stopped = saved ? null : await settleStopped(ref);
       log.info('ai.run', { runId, depth: request.depth, outcome: outcome.outcome, charged, ms: Date.now() - started, costMicroUsd: outcome.usage.costMicroUsd, issues: outcome.validation.issues.length });
-      send({ type: 'done', runId, message: stopped ?? message });
+      send({ type: 'done', runId, message: stopped ?? (saved || message) });
     } catch (error) {
       await steps.flush().catch(() => undefined);
       const known = error instanceof AppError ? error : null;

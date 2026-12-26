@@ -30,7 +30,7 @@ Design direction: a modern workspace. White, soft panels with quiet borders, one
 
 **A thesis changes.** A filing lands and the inbox shows "Your thesis on X moved to watch". The user opens it to see which reason changed, the observed value and the source. The screen never says what to do with the shares.
 
-**Upload a report.** Choose a PDF and link a company. It is read while the user waits, then they can ask. If it cannot be read, the reason is shown and nothing is stored.
+**Read a document.** Paste a link in the chat or on My documents, or choose a PDF. We work out what it is, and the person can correct it. It is read while the user waits, then they can ask. If it cannot be read, the reason is shown and nothing is stored.
 
 **Import a portfolio.** Paste or upload a CSV. Fix unmatched rows. Confirm. See weights and the holdings without a thesis.
 
