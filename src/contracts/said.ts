@@ -51,7 +51,7 @@ export interface SaidRow {
 export interface SaidView { company: string; documents: { id: string; title: string; periodEnd: string | null }[]; rows: SaidRow[] }
 
 /** Kept with each document: what in it looks ahead and what it reports. Read by rules, once. */
-export const SAID_VERSION = 1;
+export const SAID_VERSION = 2;
 const due = z.object({ kind: z.enum(['NEXT_QUARTER', 'QUARTER', 'YEAR', 'THIS_YEAR', 'NEXT_YEAR', 'DATE', 'NONE']), quarter: z.number().optional(), year: z.number().optional(), date: z.string().optional() });
 export type Due = z.infer<typeof due>;
 const about = z.object({

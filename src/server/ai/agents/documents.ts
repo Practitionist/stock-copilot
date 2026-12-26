@@ -9,6 +9,7 @@ import { searchTerms, type Term } from '../evidence/topics.ts';
 import { REMOVED_MARK, safeLabel } from '../evidence/untrusted.ts';
 import type { AiDeps } from '../types.ts';
 import { extractNumbers, findAdvisoryLanguage, normaliseText } from '../validation/grounding.ts';
+import { findTerms } from '../validation/terms.ts';
 import { isSlideLine } from '../../filings/read/opening.ts';
 import { speakerOf } from '../../filings/read/speakers.ts';
 import type { CopilotSession } from './session.ts';
@@ -21,7 +22,7 @@ const PASSAGES = 24;
 export const describeDocuments = (documents: readonly AskedDocument[]): string => `The reader's documents, oldest first:\n${documents.map((d) => `- "${safeLabel(d.title)}" | ${DOCUMENT_TYPE_NAMES[d.type]}${d.companyName ? ` | ${safeLabel(d.companyName, 60)}` : ''}${d.instrumentId ? ` | ${d.instrumentId}` : ''}${d.periodEnd ? ` | about the period to ${longDate(d.periodEnd)}` : ''}${d.date ? ` | said or published on ${longDate(d.date)}` : ''}`).join('\n')}`;
 
 /** Words for the document itself and the people in it. Every page has them, so they find nothing. */
-const OF_DOCUMENTS = /^(?:call|document|transcript|presentation|slide|release|report|page|management|analyst|mention|tone|buy|sell|hold|baare|bola|bole|kaha)/;
+const OF_DOCUMENTS = /^(?:call|document|transcript|presentation|slide|release|report|page|management|analyst|mention|tone|buy|sell|hold|after|baare|bola|bole|kaha)/;
 /** "Margins, against all private sector banks" looks for margins. */
 const OF_GROUP = /^(?:private|pvt|sector|bank|lender|indian)/;
 const termsOf = (question: string, documents: readonly AskedDocument[]) => searchTerms(question, documents.flatMap((d) => d.companyName ?? [])).filter((t) => !OF_DOCUMENTS.test(t.word) && !(groupIn(question, []) && OF_GROUP.test(t.word)));
@@ -65,8 +66,10 @@ export async function documentsOnly(input: Pick<CopilotSession['input'], 'questi
   ledger.setUserCompanies(input.instruments);
   const terms = termsOf(question, documents);
   const chosen = !terms.length ? [] : await Promise.all(documents.map(async (d) => {
-    const found = await searchEach([d], input, deps), quotes = choosePassages(found, ledger, terms, question);
-    return { d, quotes: quotes.length || d.type !== 'PRESENTATION' ? quotes : slideLines(found, ledger, terms) };
+    const found = await searchEach([d], input, deps), full = choosePassages(found, ledger, terms, question), lines = full.length || !['PRESENTATION', 'OTHER'].includes(d.type) ? full : slideLines(found, ledger, terms);
+    // A note says it in few words. On a call a short sentence is mostly talk, unless it has a figure.
+    const short = lines.length || d.type === 'ANNUAL_REPORT' ? [] : choosePassages(found, ledger, terms, question, true).filter((q) => d.type !== 'TRANSCRIPT' || /\d/.test(q.quote));
+    return { d, quotes: lines.length ? lines : short };
   }));
   const sections = chosen.filter((c) => c.quotes.length).map(({ d, quotes }) => ({
     title: `From ${safeLabel(d.title, 100)}`,
@@ -90,4 +93,27 @@ export function figuresNotThere(session: CopilotSession): string[] {
 export const asksWhatWasSaid = (question: string): boolean => /\b(?:did|do|does|has|have)\b[^?]*\b(?:management|they|the\s+(?:company|bank|document|call|report|release)|analysts?|it|\p{Lu}\p{Ll}+)\b[^?]*\b(?:say|said|expect|guide|guided|mention|answer|think|explain|give|given)\b/iu.test(question) && !/\b(?:should|shall|can|must)\s+(?:i|we)\b|\b(?:buy|sell|hold|invest|target\s+price|share\s+price|stock\s+price)\b/i.test(question);
 
 /** The gap of an answer about a document is about that document, not about everything we hold. */
+/** What a company says in its own document is not good or bad news because somebody asked whether to buy. All of it goes under one plain title. */
+export function unsorted(answer: Answer): Answer {
+  const sided = (title: string) => /^Evidence (?:that supports|to worry)/i.test(title), title = 'What the filings say';
+  if (!answer.sections.some((s) => sided(s.title))) return answer;
+  const [first, ...more] = answer.sections.filter((s) => sided(s.title) || s.title === title);
+  return { ...answer, sections: answer.sections.flatMap((s) => (s === first ? [{ title, blocks: [s, ...more].flatMap((x) => x.blocks) }] : more.includes(s) ? [] : [s])) };
+}
+const QUALIFIER = /\b(?:guidance|guided|outlook|forecasts?|targets?|expect(?:s|ed|ations?)?|break-?down|split|reasons?)\b/i;
+/** "Revenue growth is not in the document", when only guidance on it is missing: the note says what exactly is missing, or it goes when the document does speak of that. */
+export function preciseGaps(gaps: readonly string[], session: Pick<CopilotSession, 'input' | 'ledger'>): string[] {
+  const asked = QUALIFIER.exec(session.input.question)?.[0].toLowerCase(), read = [...session.ledger.passages.values()].map((p) => p.text);
+  const what = asked === undefined ? null : /^(?:expect|guid|outlook|forecast)/.test(asked) ? 'guidance on' : /^target/.test(asked) ? 'a target for' : /^reason/.test(asked) ? 'the reason for' : 'the split of';
+  return [...new Set(gaps.flatMap((g) => {
+    const m = /^(Not in the sources we have: |We did not find this in the document: )(.+)\.$/.exec(g), subject = m?.[2] ?? '', terms = findTerms(subject);
+    if (!m || !terms.length || QUALIFIER.test(subject)) return [g];
+    const there = terms.every((t) => read.some((p) => findTerms(p).some((x) => [...t.keys].some((k) => x.keys.has(k)))));
+    if (!there) return [g];
+    // Named with more than the measure, such as "by region": that is what is missing.
+    const rest = terms.reduce((s, t) => s.replace(t.text, ' '), subject).replace(/\b(?:for|of|the|its|in|and|or)\b/gi, ' ').trim(), named = [...session.ledger.companies.values()].some((c) => rest && c.name.toLowerCase().startsWith(rest.toLowerCase().split(' ')[0]));
+    return rest && !named ? [g] : what ? [`${m[1]}${what} ${subject}.`] : [];
+  }))];
+}
+
 export const inDocument = (gap: string): string => gap.replace(/^Not in the sources we have: /, 'We did not find this in the document: ');

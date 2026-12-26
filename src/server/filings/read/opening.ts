@@ -19,19 +19,25 @@ const TOPICS: { about: string; find: RegExp }[] = [
 const MOST = 5;
 const FIGURE = /(?:₹|\$|\bRs\.?)\s?\d|\d(?:[\d,.]*\d)?\s?(?:%|crores?|lakhs?|million|billion|bps)/gi;
 const NOISE = /\bconsists?\s+of\b|forward-looking|safe harbou?r|subject to|risks and uncertainties|see note|refer to|for the convenience|constant currency.*(?:defined|product)|\bthank you\b|disclaimer|non-gaap/i;
-/** A line of a slide: a few words with a figure, without the full stop of a sentence. */
-export const isSlideLine = (s: string) => !/\b(?:of|to|by|and|the|at|in|with|for|from)$/i.test(s) && s.length >= 18 && s.length <= 160 && (s.match(/\p{L}{3,}/gu)?.length ?? 0) >= 2 && (s.match(/\d[\d,.]*/g)?.length ?? 0) <= 4;
+const VALUE = String.raw`(?:(?:₹|US\$|\$|Rs\.?|INR|USD)\s?)?\d[\d,]*(?:\.\d+)?\+?\s?(?:%|x\b|bps\b|(?:lakh\s+)?crores?\b|cr\b|lakhs?\b|millions?\b|mn\b|billions?\b|bn\b|[MB]\b)?`;
+/** "Operating margin of 14.2%", "Revenue of ₹412 crore, up 9% on the year", "Farms 61% of revenue": a name, its figure, and at most how it moved. */
+const PAIR = new RegExp(String.raw`^(?:[•■▪●○◦‣✓➢–-]\s*|\*\s+)?\p{Lu}[\p{L}&/' -]{3,60}?(?:\s*[:–-]\s*|\s+(?:of|was|were|is|at|stood at|was at)\s+(?:about\s+)?|\s+)${VALUE}(?:\s*,?\s+(?:up|down|an increase of|a growth of|increase of|decrease of|growth of|against)\s+(?:by\s+)?${VALUE}(?:\s+[\p{L}-]+){0,5}|(?:\s+(?:of|on|as of|in|for)(?:\s+[\p{L}\d-]+){1,5}))?\.?$`, 'u');
+const UNIT = /[₹$%]|\b(?:crores?|cr|lakhs?|million|mn|billion|bn|bps|INR|USD|Rs)\b|\d[MB]\b/i;
+/** A clean line of a slide. Rows of a chart, two labels run together and footnotes are none. */
+export const isSlideLine = (s: string) => s.length >= 12 && s.length <= 160 && UNIT.test(s) && !/\)\d|\d\)\p{L}/u.test(s) && !/\b(?:of|to|by|and|the|at|in|with|for|from)$/i.test(s) && PAIR.test(s);
+/** A sentence that can stand by itself: not a footnote, not half a quotation, and not one that points back. */
+const standsAlone = (s: string) => /^["“]?\p{Lu}/u.test(s) && !/^["“]?(?:This|That|These|Those|It|Such)\b/.test(s) && (s.match(/["“”]/g)?.length ?? 0) % 2 === 0 && !/labou?r codes?|illustrative|\bnote\s*:/i.test(s) && (s.match(/\b(?:QoQ|YoY)\b/g)?.length ?? 0) <= 2;
 
 export function openingOf(type: DocumentType, parts: readonly Part[]): Opening {
   // A year's report speaks of dozens of parts of a business, and rules cannot tell the profit of one from that of the whole. So it gets questions only.
-  if (type === 'ANNUAL_REPORT') return { points: [], questions: questionsFor(type, parts) };
+  if (type === 'ANNUAL_REPORT') return { v: 2, points: [], questions: questionsFor(type, parts) };
   const talk = type === 'TRANSCRIPT', slides = type === 'PRESENTATION';
   const all = parts.flatMap((part, order) => {
     const who = speakerOf(part.section);
     if (talk && who?.role !== 'management') return [];
     return pieces(sanitiseDocument(part.text).text).flatMap(({ text, row }) => {
       const whole = text.length >= 45 && text.length <= 330 && /[.!?]["”’)]*$/.test(text), figures = text.match(FIGURE)?.length ?? 0;
-      if (row || !(whole || (slides && figures && isSlideLine(text))) || text.includes(REMOVED_MARK) || NOISE.test(text) || /\?["”’)]*$/.test(text) || findAdvisoryLanguage(text).length) return [];
+      if (row || !((whole && (!slides || standsAlone(text))) || (slides && figures && isSlideLine(text))) || text.includes(REMOVED_MARK) || NOISE.test(text) || /\?["”’)]*$/.test(text) || findAdvisoryLanguage(text).length) return [];
       return [{ text, figures, page: part.page, who: who?.name ?? null, order: order / parts.length }];
     });
   });
@@ -43,7 +49,7 @@ export function openingOf(type: DocumentType, parts: readonly Part[]): Opening {
     const best = all.filter((c) => find.test(c.text) && !points.some((p) => p.quote === c.text)).map((c) => ({ c, s: score(c) })).filter((x) => x.s > -3).sort((a, b) => b.s - a.s)[0]?.c;
     if (best) points.push({ about, quote: best.text, page: best.page, who: best.who });
   }
-  return { points: points.sort((a, b) => ORDER.indexOf(a.about) - ORDER.indexOf(b.about)), questions: questionsFor(type, parts) };
+  return { v: 2, points: points.sort((a, b) => ORDER.indexOf(a.about) - ORDER.indexOf(b.about)), questions: questionsFor(type, parts) };
 }
 /** As a reader wants them: what happened, then what they expect. */
 const ORDER = ['Sales', 'Margins', 'Profit', 'Bad loans', 'Orders and demand', 'Debt and cash', 'What they expect'];

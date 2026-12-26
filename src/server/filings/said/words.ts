@@ -35,7 +35,7 @@ const NOT_IT = /\b(?:costs?|percentage|per\s?cent|proportion|share|part|portion|
 export const before = (all: readonly Spot[], at: number): Spot | undefined => all.findLast((s) => s.end <= at);
 
 /** Words that may stand before "revenue" without naming a part of the company. */
-const LOOSE = new Set('our the its their total overall net gross reported quarterly annual full year company company’s company\'s s in for of and that this is was be a an with on to we expect non-gaap non gaap constant currency adjusted normalized normalised underlying organic operating said while now sequential quarter these those'.split(' '));
+const LOOSE = new Set('our the its their total overall net gross reported quarterly annual full year company company’s company\'s s in for of and that this is was be a an with on to we expect non-gaap non gaap constant currency adjusted normalized normalised underlying organic operating said while now sequential quarter these those will maintain keep should'.split(' '));
 const TIME = /\b(?:quarter|year|months?|period|fiscal|FY|Q[1-4]|terms|constant|half|january|february|march|april|may|june|july|august|september|october|november|december|20\d\d|\d+)\b/i;
 /** Whose figure it is. "IT services" for "IT services revenue" and "revenue from our IT Services business segment". Empty when the company as a whole is meant or nothing is said. Null when it is a part we cannot name: such a figure is never compared. */
 export function partOf(t: string, spot: Spot): string | null {

@@ -74,6 +74,23 @@ describe('what a document is', () => {
     const got = recognise(pages(cover), TODAY);
     assert.deepEqual([got.company, got.type, got.periodEnd], ['Example Pumps Limited', 'TRANSCRIPT', '2026-09-30']);
   });
+  it('is not taken for the owner of a logo inside, and knows a deck by its foot, its site and what it repeats', () => {
+    const slide = (n: number, ...lines: string[]) => [...lines, `${n} © 2026 Sample Systems`];
+    const deck = [['Investor', 'Presentation', 'October 2026'], slide(2, 'We are Sample', 'FY27 Q2 Revenue $487.6M', 'Offices in India'), slide(3, 'Q2FY26 Q1FY27 Q2FY27'), ...Array.from({ length: 16 }, (_, i) => slide(i + 4, 'Q2 FY27: more', 'Q3 FY27 is ahead')), slide(20, 'Our partners', 'Ratings & Analytics Ltd'), slide(21, 'Q2FY26 Q1FY27 Q2FY27')];
+    for (const origin of [{}, { site: 'www.samplesystems.com' }]) assert.deepEqual(recognise(pages(deck, true), TODAY, origin), { type: 'PRESENTATION', company: 'Sample Systems', periodEnd: '2026-09-30', date: null });
+    // With nothing else to go by, nobody is guessed.
+    const bare = deck.map((p) => p.filter((l) => !/Sample/.test(l)));
+    assert.equal(recognise(pages(bare.filter((p) => p.length), true), TODAY).company, null);
+    // The name of the file helps where the pages are silent.
+    assert.equal(recognise(pages([['Notes on the call, in ₹'], ['More of it']]), TODAY, { file: 'factsheet-q2fy27' }).periodEnd, '2026-09-30');
+  });
+  it('knows a call on a single page, with the jobs beside the names', () => {
+    const one = [['Example Pumps Limited', 'Earnings Conference Call, Q2 FY27, October 20, 2026', 'Asha Rao - Chief Executive Officer:', 'Our operating margin for the quarter was 14.0%.', 'Moderator: The first question is from the line of Karan Vora from Sample Capital.', 'Karan Vora: What is the outlook for margins?', 'Asha Rao: We will maintain margins between 13% and 15%.']];
+    const { details, chunks } = read(one);
+    assert.equal(details.type, 'TRANSCRIPT');
+    assert.ok(chunks.some((c) => c.section === 'Asha Rao, Chief Executive Officer (management)' && c.text.includes('14.0%')));
+    assert.ok(openingOf(details.type, chunks).points.some((p) => p.quote.includes('14.0%')));
+  });
   it('names it in plain words', () => {
     assert.equal(titleFor({ type: 'TRANSCRIPT', company: 'Example Pumps Limited', periodEnd: '2026-09-30', date: null }), 'Example Pumps call transcript, period to 30 September 2026');
     assert.equal(titleFor({ type: 'OTHER', company: null, periodEnd: null, date: null }), null);
@@ -95,6 +112,10 @@ describe('what is in it', () => {
   it('reads slides and results too', () => {
     assert.ok(open(SLIDES, true).points.some((p) => p.quote === '• Operating margin of 14.2%' || p.quote === 'Operating margin of 14.2%'));
     assert.ok(open(RESULTS).points.some((p) => p.quote.startsWith('Net sales were ₹1,204 crore')));
+  });
+  it('shows nothing of a slide that cannot stand by itself', () => {
+    for (const junk of ['Revenue (₹ million)7.8% QoQ 20.0% YoY 8.4% QoQ 30.3% YoY', '~1.8% on PAT in Q3 FY26 due to New Labour Codes', '*Illustrative workings, not guidance: based on market cap of ~₹83,276 Cr (Sept.', 'Net sales 1,204 1,131', '*Operating margin of 14.2%', 'This reflects a 7.8% increase, with an EBIT margin of 15.0%.']) assert.deepEqual(openingOf('PRESENTATION', [{ page: 1, section: null, text: junk }]).points, [], junk);
+    for (const good of ['Revenue of ₹412 crore, up 9% on the year', 'EBIT margin: 15.0%', 'Order book of ₹640 crore', 'Farms 61% of revenue', '* Operating margin of 14.2%']) assert.equal(openingOf('PRESENTATION', [{ page: 1, section: null, text: good }]).points[0]?.quote, good, good);
   });
   it('offers questions the document can answer', () => {
     const { questions } = open(CALL);

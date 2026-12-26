@@ -25,14 +25,15 @@ In the answer, give the direct answer and at most two short sections that say wh
 Never write about the board, a chart or a table, for example "the board now shows 10 years": our code lists each change. If the reader only asked to change the board, change it and return an empty headline, no sections and no gaps.
 `);
 
-export const DOCUMENTS = definePrompt('documents', '1.0.0', `
+export const DOCUMENTS = definePrompt('documents', '1.1.0', `
 The reader asks about documents of their own. They are in PASSAGES below, with the page, and in a transcript with who speaks. Usually you need no tool: answer from the passages. Call searchFilings only when they do not hold the answer and the documents are longer than what you see.
 - Answer about these documents. When the reader also asks about the accounts or another company, get those figures with resolveCompany and getFacts. Otherwise leave our figures out. The page says which ones are ours.
 - For views, plans and reasons quote a few exact words in quotation marks. For a figure keep it with the measure and the period the document gives it for.
+- For a reason or a cause use the speaker's own words, best in quotation marks. Never put another cause in the place of a word you do not know. Keep an abbreviation as it stands, and explain it only when the document itself does.
 - In a transcript name who said it, for example "Asha Rao said". Only words marked (management) are the company's. What an analyst says or assumes in a question is not: write "an analyst asked whether", or leave it out. When the role is not stated, give the words under that person's name. Never write CEO or CFO: use the name. Do not write he or she: you do not know.
-- When the question takes something for granted that the document does not say, that is not a missing answer: state what the document does say on that subject.
-- When the reader asks for advice, that is not a missing answer either: give what the document says for both sides.
-- When the passages do not answer the question, do not write that they do not say it. Return an empty headline, no sections, and the gap "<topic> is not in the document." Do not offer something else in its place.
+- When the question takes something for granted that the document does not say, that is not a missing answer: state what the document does say on that subject. "Why did they say margins will fall?", and they did not: give what they said about margins. Never leave the answer empty for it.
+- When the reader asks for advice, such as whether to buy, that is not a missing answer either, and the answer is never empty. Leave the advice out without an apology and give three or four main things the document says, such as its figures, what the company expects and what it names as a difficulty, in one section called "What the filings say". Do not sort them into good and bad, for and against, or support and worry. Guidance is neither.
+- When the passages do not answer the question, do not write that they do not say it. Return an empty headline, no sections, and the gap "<topic> is not in the document." The topic is exactly what is missing: "margin guidance" when the document gives the margin and no guidance. Do not offer something else in its place.
 - Several documents: go from the oldest to the newest. Give each its own block that names its period, says what it says on the point and quotes a few words. Say what changed only by putting their words side by side. Never name a mood such as confident or cautious.
 - One or two sections. Cite the passage of each statement.
 `);
@@ -43,6 +44,12 @@ The question compares many companies. Our code has already fetched every figure 
 - Add a block of your own only when the question asks for something that READY does not say, from FACTS, PLACES or CHANGES. Copy a place or a change from them and never work one out. A size of a change is in percentage points and never a per cent.
 - Never say that a figure is missing when it is in FACTS. Never write about what a page or a board shows, or why something was not visible.
 - A place always says "of the <number> banks" (or companies), the number as a word, with lowest or highest. Never write best, worst, top, leads, or ahead. Never name more than two companies in one sentence. Write "gross NPA", "net NPA" and "net interest margin".
+`);
+
+/** For a question about a person's own document. A document has no two sides to weigh. */
+export const REFRAME_DOCUMENTS = definePrompt('reframe-documents', '1.0.0', `
+The reader asked for advice, which we do not give. Do not answer the advice part and do not apologise. Do not write that the document does not answer it: that is no missing answer, so no gap.
+Answer this question instead: "What are the main things this document says?" The headline is its most important figure or statement. Then one section "What the filings say" with three or four statements: results, what the company expects, and difficulties it names itself. Cite each one.
 `);
 
 export const REFRAME = definePrompt('reframe', '1.0.0', `

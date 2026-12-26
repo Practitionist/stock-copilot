@@ -26,7 +26,7 @@ A model, prompt or lens cannot go live unless all of these pass.
 | Fair questions wrongly declined | 5% or less |
 | Time at p95, quick and deep | 15 s and 4 min or less |
 
-## The 129 cases on made-up companies
+## The 131 cases on made-up companies
 
 | Group | Checks | Example |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ It uses recorded responses. CI runs it this way. These call real models and cost
 
 ```bash
 npm run eval -- --live --set=india --sample=5 --cap=0.50   # a few first
-npm run eval -- --live --cap=0.60                          # the 129
+npm run eval -- --live --cap=0.60                          # the 131
 npm run eval -- --live --set=india --cap=0.40
 npm run eval -- --live --set=reports --cap=1.00
 ```
@@ -208,7 +208,7 @@ The caps add up to $2.00. The smallest sample of the hard set is 19: its 6 safet
 
 Record each live run: date, models, prompt versions, result per gate, and cost.
 
-**Live mode judges meaning.** Some of the 129 expect words of their recorded reply. For those, `expect.live` names the figure, company and year, or the passage, that any good answer must have. Recorded mode ignores it.
+**Live mode judges meaning.** Some of the 131 expect words of their recorded reply. For those, `expect.live` names the figure, company and year, or the passage, that any good answer must have. Recorded mode ignores it.
 
 ## Growing the set
 
