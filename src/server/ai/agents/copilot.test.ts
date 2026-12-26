@@ -60,6 +60,18 @@ describe('quick answers', () => {
     assert.equal(r.outcome, 'TRIMMED');
     assert.equal(r.chargeable, false);
   });
+  it('tells the step to the newest year when the model tells an older one, or looked up one year only', async () => {
+    const keys = ['revenue', 'net_income', 'roce'], ask = { question: 'Example revenue, net profit and ROCE' }, all: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: keys, periods: 3 } }] };
+    // Three years of each: f1 to f3 revenue, f4 to f6 net profit, f7 to f9 ROCE.
+    const headline = 'Example’s revenue was ₹5,200 crore, its net profit was ₹510 crore and its ROCE was 21.4% in the year to 31 March 2026.', older = [{ text: 'Revenue was ₹4,600 crore in the year to 31 March 2025, against ₹4,100 crore in the year to 31 March 2024.', citationIds: ['f2', 'f3'] }, { text: 'ROCE was 23.1% in the year to 31 March 2025, against 24.6% in the year to 31 March 2024.', citationIds: ['f8', 'f9'] }];
+    const said = async (first: Reply, blocks: typeof older, ids: string[]) => { const r = await start([first, { json: answer(blocks, { headline, headlineCitationIds: ids }) }], ask).result; assert.equal(r.outcome, 'VERIFIED'); return r.answer.sections.flatMap((s) => s.blocks.map((b) => b.text)); };
+    const want = ['revenue was ₹5,200 crore in the year to 31 March 2026, against ₹4,600 crore', 'net profit was ₹510 crore in the year to 31 March 2026, against ₹480 crore', 'ROCE was 21.4% in the year to 31 March 2026, against 23.1%'];
+    const from = await said(all, older, ['f1', 'f4', 'f7']);
+    for (const w of want) assert.equal(from.filter((t) => t.includes(w)).length, 1, `${w}: ${from.join(' | ')}`);
+    assert.ok(!from.some((t) => /2024/.test(t)));
+    const lone = await said({ tools: [{ name: 'getFacts', input: { instrumentId: EXAMPLE.id, metricKeys: keys, periods: 1 } }] }, [], ['f1', 'f2', 'f3']);
+    for (const w of want) assert.equal(lone.filter((t) => t.includes(w)).length, 1, `${w}: ${lone.join(' | ')}`);
+  });
   describe('when the rules missed a question for advice', () => {
     const asks = (over: Partial<Answer> = {}) => ({ json: { ...answer([good], over), asksForAdvice: true } });
     it('puts our note first, keeps the checked answer, and pays for no extra call', async () => {
@@ -400,7 +412,8 @@ describe('full reports', () => {
     const found = [{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }, { text: 'Gross bad loans were 3.4%, against 2.9% a year earlier.', citationIds: ['f1', 'f2'] }, { text: 'Net interest margin was 8.9%.', citationIds: ['f3'] }];
     const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? { json: { findings: found, gaps: [] } } : nbfcFacts), { json: answer([{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], { headline: 'Gross bad loans were 3.4%.' }) }), { depth: 'deep', instruments: [NBFC], question: 'Is Example Finance healthy?', plan: { steps: ['Look up bad loans and the margin'], sections: ['tiles'] } }).result;
     const said = JSON.stringify(r.answer.sections);
-    assert.ok(said.includes('8.9%') && !said.includes('2.9%'), said);
+    // What changed in the newest year is told once, with the year before.
+    assert.deepEqual(['8.9%', '3.4%', '2.9%'].map((x) => said.split(x).length - 1), [1, 1, 1], said);
   });
   it('charges nothing for a report that was not written', async () => {
     const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { text: 'broken' }), { depth: 'deep' }).result;

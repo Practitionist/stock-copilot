@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { Browser, closeDb } from './auth.support.ts';
-import { makeAccounts, makeBucket, retireAccounts } from '../../scripts/preview-demo.ts';
+import { makeAccounts, makeBucket, retireAccounts, SAMPLE } from '../../scripts/preview-demo.ts';
 import { DEMO_ACCOUNTS } from '@/server/auth/demo';
 import { getIdentity } from '@/server/auth/session';
 import { db } from '@/server/db';
@@ -95,6 +95,52 @@ describe('the demo accounts of a preview', () => {
     try { assert.deepEqual(await look(), ['business_admin', false, false]); } finally { delete process.env.PREVIEW_URLS; delete process.env.DEMO_PASSWORD; }
   });
   it('never put the password in the log of the build', () => assert.ok(said.length > 0 && !said.join().includes(FIRST) && !said.join().includes(SECOND)));
+});
+
+describe('the demo investor holds a sample', () => {
+  const INVESTOR = 'investor@demo.test', idOf = async () => (await db.user.findUniqueOrThrow({ where: { email: INVESTOR } })).id;
+  const held = async () => { const userId = await idOf(); return { portfolios: (await db.investorPortfolio.findMany({ where: { userId }, include: { holdings: true } })).map((p) => [p.name, p.holdings.length]), lists: (await db.watchlist.findMany({ where: { userId }, include: { items: true } })).map((w) => [w.name, w.items.length]) }; };
+  const FULL = { portfolios: [['Sample portfolio', 5]], lists: [['Banks I watch', 3]] };
+  const again = async () => { await forgetTries(); await makeAccounts(FIRST); };
+  // Other tests make these companies in their own way, so only what is missing is made, and it goes again.
+  let made: string[] = [];
+  before(async () => {
+    const ids = [...SAMPLE.holdings.map(([id]) => id), ...SAMPLE.watched], there = (await db.instrument.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((i) => i.id);
+    made = ids.filter((id) => !there.includes(id));
+    await db.instrument.createMany({ data: made.map((id) => ({ id, exchange: 'NSE', symbol: id.slice(4), name: `${id.slice(4)} Limited`, country: 'IN', currency: 'INR', entityType: 'GENERAL' })) });
+  });
+  after(async () => { await clear(); await db.instrument.deleteMany({ where: { id: { in: made } } }); });
+  beforeEach(async () => { await clear(); await again(); });
+  it('for the investor alone, and once', async () => {
+    await again();
+    assert.deepEqual(await held(), FULL);
+    assert.equal(await db.investorPortfolio.count({ where: { user: { email: { in: EMAILS } } } }), 1);
+    for (const [, quantity, price] of SAMPLE.holdings) assert.ok(quantity % 5 === 0 && price % 100 === 0, 'plainly an example');
+  });
+  it('also when the account is older than the sample, but never beside holdings of its own', async () => {
+    const userId = await idOf();
+    const empty = async () => { await db.investorPortfolio.deleteMany({ where: { userId } }); await db.watchlist.deleteMany({ where: { userId } }); await db.auditLog.deleteMany({ where: { action: 'demo.sample', target: userId } }); };
+    await empty(); await again();
+    assert.deepEqual(await held(), FULL);
+    await empty(); await db.investorPortfolio.create({ data: { userId, name: 'Mine' } }); await again();
+    assert.deepEqual(await held(), { portfolios: [['Mine', 0]], lists: FULL.lists });
+  });
+  it('that is the person’s own from then on: a change or a deletion stays', async () => {
+    const userId = await idOf();
+    await db.holding.deleteMany({ where: { instrumentId: 'NSE:TCS', portfolio: { userId } } });
+    await db.watchlist.deleteMany({ where: { userId } });
+    await again();
+    assert.deepEqual(await held(), { portfolios: [['Sample portfolio', 4]], lists: [] });
+    // Retiring takes back only what is still ours.
+    await retireAccounts();
+    assert.deepEqual(await held(), { portfolios: [['Sample portfolio', 4]], lists: [] });
+  });
+  it('that goes when they are retired, and comes back with them', async () => {
+    await retireAccounts();
+    assert.deepEqual(await held(), { portfolios: [], lists: [] });
+    await again();
+    assert.deepEqual(await held(), FULL);
+  });
 });
 
 describe('the file bucket of a preview', () => {

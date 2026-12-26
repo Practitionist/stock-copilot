@@ -4,7 +4,7 @@ import type { Answer } from '../../../contracts/copilot.ts';
 import type { MetricPoint } from '../../../contracts/index.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import { BANK, EXAMPLE, US } from '../testing/fixtures.ts';
-import { hasBothSides, inPlainWords, polished, sidesByCompany, whyMissing, withAllPlaces, withReasons, yearByYear } from './polish.ts';
+import { hasBothSides, inPlainWords, polished, sidesByCompany, whyMissing, withAllPlaces, withNewestStep, withReasons, yearByYear } from './polish.ts';
 
 const NEEDS_DEBT = 'Not enough data. Missing: total debt.';
 const point = (key: string, value: number | null, over: Partial<MetricPoint> = {}): MetricPoint => ({ key, periodType: 'ANNUAL', periodEnd: '2026-03-31', value, currency: null, status: value === null ? 'INSUFFICIENT_DATA' : 'OK', reason: value === null ? NEEDS_DEBT : null, formulaVersion: 't@1', provenance: null, ...over });
@@ -86,4 +86,29 @@ it('says each bank of a comparison once, and one that is measured otherwise with
   const a = withAllPlaces(answer('Alpha Bank had the highest provision coverage of the three banks in 2026, at 75.8%.', [ids[0]!], [{ title: 'What the numbers show', blocks: [{ text: 'Omega Bank’s provision coverage was 80.49% in the year to 31 March 2026. Beta Bank’s provision coverage was 73.57% in the year to 31 March 2026.', citationIds: [ids[3]!, ids[1]!] }] }], ['Provision coverage: Omega Bank, at 80.49% in 2026, stands beside the order and not in it, because it counts loans already written off, and most of the others do not.', 'Something else.']), ['provision_coverage'], ledger);
   assert.deepEqual(texts(a), ['Provision coverage in the year to 31 March 2026, highest first: Alpha Bank 75.8%, Beta Bank 73.57%, Delta Bank 67.21%. Omega Bank, at 80.49%, is not in this order, because it counts loans already written off, and most of the others do not.']);
   assert.deepEqual(a.gaps, ['Something else.']);
+});
+
+describe('what changed starts from the newest year', () => {
+  const Q = 'Example revenue, net profit and ROE';
+  const open = () => { const ledger = new EvidenceLedger(), id = (key: string, value: number, y: number) => ledger.addMetric(EXAMPLE, point(key, value, { periodEnd: `${y}-03-31` }))!.id; return { ledger, roe: [14.29, 14.56, 16.09].map((v, i) => id('roe', v, 2026 - i)), margin: [24.53, 24.66, 26.1].map((v, i) => id('net_margin', v, 2026 - i)) }; };
+  const head = 'Example’s ROE was 14.29% and its net margin was 24.53% in the year to 31 March 2026.';
+  const newest = (what: string, a: string, z: string) => `Example Industries’ ${what} was ${a} in the year to 31 March 2026, against ${z} in the year to 31 March 2025.`;
+  it('puts the newest step in place of an older one', () => {
+    const { ledger, roe, margin } = open();
+    const a = withNewestStep(answer(head, [roe[0]!, margin[0]!], [{ title: 'What the numbers show', blocks: [{ text: 'ROE was 14.56% in the year to 31 March 2025, against 16.09% in the year to 31 March 2024. Net margin was 24.66% in the year to 31 March 2025, against 26.1% in the year to 31 March 2024.', citationIds: [roe[1]!, roe[2]!, margin[1]!, margin[2]!] }] }]), ledger, Q);
+    assert.deepEqual(texts(a), [newest('ROE', '14.29%', '14.56%'), newest('net margin', '24.53%', '24.66%')]);
+  });
+  it('adds it when the answer leaves it out, once, and keeps it when the headline is tidied', () => {
+    const { ledger, roe, margin } = open(), good = { text: 'ROE was 14.29% in the year to 31 March 2026, against 14.56% a year earlier.', citationIds: [roe[0]!, roe[1]!] };
+    const a = withNewestStep(answer(head, [roe[0]!, margin[0]!], [{ title: 'What the numbers show', blocks: [good] }]), ledger, Q);
+    assert.deepEqual(a.sections, [{ title: 'What changed', blocks: [{ text: newest('net margin', '24.53%', '24.66%'), citationIds: [margin[0], margin[1]] }] }, { title: 'What the numbers show', blocks: [good] }]);
+    assert.deepEqual(polished(a, { ...over(ledger), question: Q }).sections, a.sections);
+    assert.deepEqual(withNewestStep(a, ledger, Q), a);
+  });
+  it('leaves questions about more years or another year alone, and invents nothing', () => {
+    const { ledger, roe, margin } = open(), a = answer(head, [roe[0]!, margin[0]!], []);
+    for (const q of ['ROE over the last five years', 'ROE in FY2025', 'ROE since 2021']) assert.equal(withNewestStep(a, ledger, q), a);
+    const lone = new EvidenceLedger(), id = lone.addMetric(EXAMPLE, point('roe', 14.29))!.id;
+    assert.deepEqual(withNewestStep(answer('Example’s ROE was 14.29%.', [id], []), lone, Q).sections, []);
+  });
 });

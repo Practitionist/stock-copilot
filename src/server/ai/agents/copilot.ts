@@ -31,7 +31,9 @@ import { planMemo, runDeep, type Plan, type ReportOutput } from './deep.ts';
 import { followGuide } from './guide.ts';
 import { account, worthCharging } from './report.ts';
 import { documentsOnly, figuresNotThere, inDocument, preciseGaps, unsorted, notFound, saysNothing } from './documents.ts';
-import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons, yearByYear } from './polish.ts';
+import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons, wantsYearBefore, withNewestStep, yearByYear } from './polish.ts';
+import { isMetricKey } from '../../../contracts/metrics.ts';
+import { addMetrics } from '../tools/market-tools.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -98,7 +100,9 @@ function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost:
   const lead = asked ? null : (one && notWhatFiguresShow(question, one, keys, session.ledger)) ?? changeHeadline(session);
   const basis = !papers && asksBasis(question) ? howMeasured(keys, session.ledger) : null;
   const led = lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, picks = asked !== null && picksOne(led, session);
-  const clean = cleanUncited(papers ? led : polished(led, { ledger: session.ledger, question, quick: session.input.depth === 'quick', keepsHeadline: !picks }), session.ledger, question);
+  // Before repeats go: a sentence with last year's figure beside the newest one is not a repeat.
+  const stepped = papers || asked || session.input.many ? led : withNewestStep(led, session.ledger, question);
+  const clean = cleanUncited(papers ? led : polished(stepped, { ledger: session.ledger, question, quick: session.input.depth === 'quick', keepsHeadline: !picks }), session.ledger, question);
   if (basis) clean.sections = [...clean.sections, { title: 'How it is measured', blocks: [basis] }];
   // The model sees lists called FACTS and PLACES. A reader does not.
   clean.followUps = clean.followUps.map((f) => f.replace(/\s+(?:in|from|of|among)\s+(?:the\s+|these\s+|your\s+)?(?:facts|places|changes|ledger|evidence)\b/gi, ''));
@@ -235,7 +239,9 @@ async function run(asked: CopilotInput, deps: AiDeps, report: { of?: ReportOutpu
   }
   const original = Math.max(countBlocks(draft), countBlocks(answer));
   const outcome = last.ok ? 'VERIFIED' : 'TRIMMED';
-  const clean = finalise(leadWithNewest(trimmed.answer, ledger, input.question), session, advice, await noSuchYear(input.question, askedAbout(input), ledger, deps, many?.points)), final = { ...clean, gaps: [...clean.gaps, ...guideNotes] };
+  const lead = leadWithNewest(trimmed.answer, ledger, input.question);
+  if (!advice && !many && !input.documents?.length) await lookUpYearBefore(lead, session, deps);
+  const clean = finalise(lead, session, advice, await noSuchYear(input.question, askedAbout(input), ledger, deps, many?.points)), final = { ...clean, gaps: [...clean.gaps, ...guideNotes] };
   if (deps.adviceCheck && !(await isFreeOfAdvice(session, final))) {
     if (input.signal.aborted) return cancelled(session);
     // No verdict counts as a bad verdict: an answer nobody could check is not shown.
@@ -274,6 +280,14 @@ async function lookUpMissing(answer: Answer, ledger: CopilotSession['ledger'], d
       const facts = points.sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).map((p) => ({ p, at: span.ends.some((e) => isAt({ periodEnd: p.periodEnd, periodType: p.periodType, company: { country: instrument!.country } } as Fact, span.type, e)) }));
       for (const { p, at } of facts) if (at || p === facts[0].p) ledger.addMetric(instrument!, p);
     } catch { /* told apart by what is still missing */ }
+  }));
+}
+/** The model looked up one year only. What changed in it needs the year before as well. */
+async function lookUpYearBefore(answer: Answer, { ledger, input }: CopilotSession, deps: AiDeps): Promise<void> {
+  const facts = [...ledger.facts.values()], alone = wantsYearBefore(answer, input.question, ledger.facts).filter((f) => isMetricKey(f.metricKeys![0]!) && !facts.some((o) => o.value !== null && o.periodType === 'ANNUAL' && o.company?.id === f.company!.id && o.metricKeys?.length === 1 && o.metricKeys[0] === f.metricKeys![0] && o.periodEnd! < f.periodEnd!));
+  await Promise.all([...Map.groupBy(alone, (f) => f.company!.id)].map(async ([id, own]) => {
+    // Without it the answer stands as it is.
+    try { const i = await deps.market.getInstrument(id); if (i) await addMetrics({ deps, ledger }, i, own.map((f) => f.metricKeys![0]!), 'ANNUAL', 2); } catch { /* nothing to add */ }
   }));
 }
 const MOST_LOOK_UPS = 12;

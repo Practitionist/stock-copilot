@@ -10,6 +10,7 @@ import { storageVars } from '@/lib/storage-settings';
 import { adjustAllowance } from '@/server/admin/customers';
 import { getAuth } from '@/server/auth/auth';
 import { DEMO_ACCOUNTS } from '@/server/auth/demo';
+import { inTransaction, lockUser } from '@/server/billing/lock';
 import { db } from '@/server/db';
 import { eraseUnasked } from '@/server/privacy';
 import { signedHeaders } from '@/server/filings/s3-sign';
@@ -37,6 +38,40 @@ const EXTRAS = [['QUICK', 300], ['DEEP', 10]] as const, extraKey = (unit: string
 const isOurs = async (userId: string) => (await db.creditGrant.count({ where: { userId, idempotencyKey: { in: EXTRAS.map(([unit]) => `admin:${extraKey(unit, userId)}`) } } })) > 0;
 
 /**
+ * What the demo investor owns and watches. Made up: round numbers of shares at round prices that nobody paid, under a name
+ * that says so. The companies are real, and so are their figures.
+ */
+export const SAMPLE = {
+  portfolio: 'Sample portfolio', holdings: [['NSE:HDFCBANK', 10, 1000], ['NSE:INFY', 20, 1500], ['NSE:WIPRO', 50, 200], ['NSE:DRREDDY', 10, 1000], ['NSE:TCS', 5, 3000]],
+  watchlist: 'Banks I watch', watched: ['NSE:ICICIBANK', 'NSE:AXISBANK', 'NSE:KOTAKBANK'],
+} as const;
+const GIVEN = 'demo.sample';
+/** Given once. After that it is the person's own: what they changed or deleted is not put back by the next build. */
+async function giveSample(userId: string) {
+  const ids = [...SAMPLE.holdings.map(([id]) => id), ...SAMPLE.watched];
+  // Without the companies, on a database that was not filled, there is nothing to hold yet. The next build tries again.
+  if ((await db.instrument.count({ where: { id: { in: ids } } })) < ids.length) return console.log('Demo sample: the companies are not loaded yet.');
+  await inTransaction(async (tx) => {
+    // Two builds at once: the second waits here and then sees that it was given.
+    await lockUser(tx, userId);
+    if (await tx.auditLog.count({ where: { action: GIVEN, target: userId } })) return;
+    if (!(await tx.investorPortfolio.count({ where: { userId } }))) await tx.investorPortfolio.create({ data: { userId, name: SAMPLE.portfolio, holdings: { create: SAMPLE.holdings.map(([instrumentId, quantity, avgCost]) => ({ instrumentId, quantity, avgCost })) } } });
+    if (!(await tx.watchlist.count({ where: { userId } }))) await tx.watchlist.create({ data: { userId, name: SAMPLE.watchlist, items: { create: SAMPLE.watched.map((instrumentId) => ({ instrumentId })) } } });
+    await tx.auditLog.create({ data: { action: GIVEN, target: userId, reason: 'Made-up holdings for the demo investor of a test site' } });
+  });
+}
+/** Taken back when the accounts are retired, unless the person made it their own. */
+async function takeSampleBack(userIds: string[]) {
+  const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join(), userId = { in: userIds };
+  const [portfolios, lists] = await Promise.all([db.investorPortfolio.findMany({ where: { userId, name: SAMPLE.portfolio }, include: { holdings: true } }), db.watchlist.findMany({ where: { userId, name: SAMPLE.watchlist }, include: { items: true } })]);
+  const mine = portfolios.filter((p) => same(p.holdings.map((h) => `${h.instrumentId} ${h.quantity.toNumber()} ${h.avgCost.toNumber()}`), SAMPLE.holdings.map((h) => h.join(' ')))), watched = lists.filter((w) => same(w.items.map((i) => i.instrumentId), SAMPLE.watched));
+  await db.$transaction([
+    db.investorPortfolio.deleteMany({ where: { id: { in: mine.map((p) => p.id) } } }), db.watchlist.deleteMany({ where: { id: { in: watched.map((w) => w.id) } } }),
+    db.auditLog.deleteMany({ where: { action: GIVEN, target: { in: userIds } } }),
+  ]);
+}
+
+/**
  * An account that someone else opened with one of these addresses is deleted with all it holds, and a new one is made.
  * Whoever holds the address before we make it a demo account, or knows an older password, must not stay signed in. When
  * nothing changed the sessions are left alone, so a new build does not sign out the people who are looking around.
@@ -58,12 +93,13 @@ export async function makeAccounts(password: string) {
       ...(hash ? [credential ? db.account.update({ where: { id: credential.id }, data: { password: hash } }) : db.account.create({ data: { id: randomUUID(), accountId: user.id, providerId: 'credential', userId: user.id, password: hash } })] : []),
       ...(unchanged ? [] : [db.session.deleteMany({ where: { userId: user.id } })]),
     ]);
+    if (role === 'investor') await giveSample(user.id);
     for (const [unit, delta] of EXTRAS) await adjustAllowance(user.id, user.id, { unit, delta, reason: 'Demo account on a test site', idempotencyKey: extraKey(unit, user.id) });
   }
   console.log(`Demo accounts: ${DEMO_ACCOUNTS.length} ready.`);
 }
 
-/** Nobody can sign in to them any more, and they are staff no more. What they hold stays, for when the demo is switched on again. */
+/** Nobody can sign in to them any more, and they are staff no more. The sample goes; what people added stays, for when the demo is switched on again. */
 export async function retireAccounts() {
   const found = await db.user.findMany({ where: { email: { in: DEMO_ACCOUNTS.map((a) => a.email) } }, select: { id: true } }), userId = { in: found.map((u) => u.id) };
   if (found.length) await db.$transaction([
@@ -71,6 +107,7 @@ export async function retireAccounts() {
     db.user.updateMany({ where: { id: userId }, data: { role: 'investor', twoFactorEnabled: false } }),
     db.session.deleteMany({ where: { userId } }),
   ]);
+  if (found.length) await takeSampleBack(found.map((u) => u.id));
   console.log(`Demo accounts: DEMO_PASSWORD is not set. ${found.length ? `${found.length} taken out of use.` : 'There are none.'}`);
 }
 
