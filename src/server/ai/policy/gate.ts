@@ -41,4 +41,4 @@ export function evaluateGate(rawQuestion: string): GateDecision {
 export { REFRAME_NOTE } from './notes.ts';
 /** Without AI only questions that figures or passages can answer are offered. */
 export const FACTS_FOLLOW_UPS = ['What would have to go wrong for this company?', 'How much of the profit arrived as cash?'];
-export const REFRAME_FOLLOW_UPS = ['Turn my view into a thesis you can track', 'What would have to go wrong for this company?'];
+export const REFRAME_FOLLOW_UPS = ['Turn my view into a thesis: a written reason you can check later', 'What would have to go wrong for this company?'];

@@ -110,6 +110,8 @@ export async function factsOnly(input: CopilotInput, deps: AiDeps, reason: { cod
     const theirs = cleanUncited(notes, together(session.ledger, ledger), input.question).gaps;
     answer.gaps.splice(1, 0, ...withoutRepeats(answer.gaps, theirs, { companies }).slice(answer.gaps.length));
   }
+  // The reason was written before anyone knew whether there are figures.
+  if (!answer.sections.length) answer = { ...answer, gaps: answer.gaps.map((g) => (g === reason.text ? g.replace(/,? so here are the figures and passages(?: we (?:have|found)| instead)?\./, '. We have no figures or passages for this either.') : g)) };
   // A what-if that the model put on the board stays there, so what it is gets said here too.
   if (input.board?.whatIf) answer.gaps.splice(1, 0, WHAT_IF_NOTE);
   const final = input.reframe ? withReframe(answer, answer.sections.some((s) => s.title.startsWith('Went ')) ? FACTS_REFRAME_NOTE : NO_ADVICE_NOTE, FACTS_FOLLOW_UPS) : answer;

@@ -6,6 +6,7 @@ import { shortName } from '../../../features/company/name.ts';
 import { longDate } from '../evidence/format.ts';
 import { safeLabel } from '../evidence/untrusted.ts';
 import { pickComparable } from '../tools/filing-tools.ts';
+import type { EvidenceIndex } from '../validation/answer.ts';
 import type { CopilotSession } from './session.ts';
 
 /** What a full report can be made from. A plan may promise that and nothing else, and what was approved is answered step by step. */
@@ -36,9 +37,18 @@ export interface StepResult { step: string; findings: Finding[]; why: string | n
 const inAnswer = (r: StepResult, cited: ReadonlySet<string>) => r.findings.some((f) => f.citationIds.some((id) => cited.has(id)));
 const citedIn = (a: Answer) => new Set([...a.headlineCitationIds, ...a.sections.flatMap((s) => s.blocks.flatMap((b) => b.citationIds))]);
 
-/** What a step found and the writer left out goes back in. These sentences passed the checker already. */
-export function withEveryStep(answer: Answer, results: readonly StepResult[]): Answer {
-  const cited = citedIn(answer), lost = results.filter((r) => r.findings.length && !inAnswer(r, cited)).flatMap((r) => r.findings.slice(0, 2));
+/** Of one step this many sentences go back in at most. The rest is detail. */
+const PUT_BACK = 4;
+/**
+ * What a step found and the writer left out goes back in: a step without a trace, and each measure that is nowhere in the
+ * answer. These sentences passed the checker already.
+ */
+export function withEveryStep(answer: Answer, results: readonly StepResult[], facts: EvidenceIndex['facts']): Answer {
+  const cited = citedIn(answer), about = (ids: Iterable<string>) => [...ids].flatMap((id) => { const f = facts.get(id); return f?.metricKeys?.map((k) => `${f.company?.id} ${k}`) ?? []; }), told = new Set(about(cited));
+  const lost = results.flatMap((r) => {
+    const absent = !inAnswer(r, cited);
+    return r.findings.filter((f) => { const own = about(f.citationIds), fresh = own.length ? own.every((k) => !told.has(k)) : absent; if (fresh) for (const k of own) told.add(k); return fresh; }).slice(0, PUT_BACK);
+  });
   return lost.length ? { ...answer, sections: [...answer.sections, { title: 'What the research found', blocks: lost }] } : answer;
 }
 /** How much of the plan the reader got, and a plain sentence for each step they did not get. */

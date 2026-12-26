@@ -53,13 +53,13 @@ const getFacts = defineTool({
 
 const getFunding = defineTool({
   name: 'getFunding', scope: 'public', timeoutMs: 8000, maxChars: 3000,
-  description: 'What a bank or finance company owes: borrowings, customer deposits (banks) and equity to assets, for the last years. Use it for any question about the debt or deposits of a lender. Other companies: getFacts with debt_to_equity.',
+  description: 'What a bank or finance company has lent out and what it owes: total loans, borrowings, customer deposits (banks) and equity to assets, for the last years. Use it for any question about the debt, deposits or size of the loan book of a lender. Other companies: getFacts with debt_to_equity.',
   inputSchema: z.object({ instrumentId, periods: z.number().int().min(1).max(5).default(3) }),
   async execute(input, ctx) {
     const instrument = await instrumentOrThrow(ctx, input.instrumentId);
     if (instrument.entityType !== 'BANK' && instrument.entityType !== 'NBFC') return 'This is only for banks and finance companies. Use getFacts with debt_to_equity.';
     ctx.onProgress('reading', `Reading what ${safeLabel(instrument.name, 60)} owes`);
-    const rows = await fundingOf(instrument, input.periods, ctx);
+    const rows = await fundingOf(instrument, input.periods, ctx, { loans: true });
     const missing = rows.filter((r) => !r.facts.length).map((r) => `${r.what}: not available for this company.`);
     return [...rows.flatMap((r) => r.facts.map(ctx.ledger.factLine)), ...missing, 'Deposits are customers’ money, not debt. Never call them debt or add them to borrowings.'].join('\n');
   },

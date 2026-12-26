@@ -54,7 +54,7 @@ const TERMS: [string, string[]][] = [
   // Ownership
   ['promoters?[’\']?s?\\s+(?:holdings?|stakes?|ownership|shareholding)|promoters?\\s+(?:hold|own|held|owned)', ['promoter_holding']], ['(?:promoters?[’\']?s?\\s+)?(?:share\\s+)?pledg(?:e[ds]?|ing)', ['promoter_pledge']],
   // Things filings give figures for that we do not compute
-  ['capex|capital\\s+(?:expenditure|spending)', ['x:capex']], ['order\\s+(?:book|backlog|inflows?)|orders', ['x:orders']], ['attrition', ['x:attrition']], ['dividends?', ['x:dividend']], ['deposits?', ['x:deposits', 'casa']], ['advances|loan\\s+book|loan\\s+growth', ['x:advances']],
+  ['capex|capital\\s+(?:expenditure|spending)', ['x:capex']], ['order\\s+(?:book|backlog|inflows?)|orders', ['x:orders']], ['attrition', ['x:attrition']], ['dividends?', ['x:dividend']], ['total\\s+loans|loans\\s+given|loan\\s+book|money\\s+(?:it\\s+has\\s+)?lent(?:\\s+out)?', ['x:loans']], ['deposits?', ['x:deposits', 'casa']], ['advances|loan\\s+book|loan\\s+growth', ['x:advances']],
   ['tax\\s+rate', ['x:tax']], ['market\\s+share', ['x:market_share']], ['headcount|employees', ['x:headcount']], ['volumes?', ['x:volume']], ['capacity(?:\\s+utili[sz]ation)?|utili[sz]ation', ['x:capacity']], ['exports?', ['x:exports']], ['other\\s+expenses|employee\\s+costs?|raw\\s+material\\s+costs?', ['x:costs']],
 ];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

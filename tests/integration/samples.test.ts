@@ -128,10 +128,8 @@ describe('sample test questions', () => {
         const line = q.figures.lines.find((l) => l.label === METRIC_BY_KEY.get(metric)!.label)!;
         const year = newestYear(company, metric, named), f = figures.get(figureKey({ company, metric, year }));
         if (f?.value == null) assert.deepEqual(line.values, [], `${q.key} ${metric}`);
-        else assert.ok(line.values[0].value.startsWith(displayValue(f.value, f.unit === 'days' ? 'count' : f.unit, f.currency as 'INR' | 'USD' | undefined)) && line.values[0].period === `year to 31 March ${year}`, `${q.key} ${metric}`);
+        else assert.ok(line.values.find((v) => v.period === `year to 31 March ${year}`)?.value.startsWith(displayValue(f.value, f.unit === 'days' ? 'count' : f.unit, f.currency as 'INR' | 'USD' | undefined)) && line.values.every((v) => v.source && v.sourceUrl), `${q.key} ${metric}`);
       }
-      assert.equal(q.figures.sources.length > 0, q.figures.lines.some((l) => l.values.length > 0), q.key);
-      assert.ok(q.figures.sources.every((s) => s.source && s.sourceUrl), q.key);
     }
   });
   it('show our figures as they are now on the saved question, and never save them', async () => {
@@ -172,9 +170,9 @@ describe('sample test questions', () => {
       for (const r of rows) await db.metricValue.update({ where: { id: r.id }, data: { value: r.value, status: r.status } });
       return SAMPLE_QUESTIONS.map((q) => q.key).filter((k) => !keys.includes(k));
     };
-    assert.deepEqual(await lose('NSE:WIPRO', 'interest_cover', 2025), ['debt-interest']);
-    assert.deepEqual(await lose('NSE:DRREDDY', 'ocf_to_net_income', 2025), [], 'cash is only shown beside the days');
-    assert.deepEqual(await lose('NSE:DRREDDY', 'receivable_days', 2025), ['cash-stuck']);
+    assert.deepEqual(await lose('NSE:WIPRO', 'interest_cover', 2100), ['debt-interest']);
+    assert.deepEqual(await lose('NSE:DRREDDY', 'ocf_to_net_income', 2100), [], 'cash is only shown beside the days');
+    assert.deepEqual(await lose('NSE:DRREDDY', 'receivable_days', 2100), ['cash-stuck']);
     assert.deepEqual(await lose('NSE:HDFCBANK', 'gross_npa', 2024), ['bank-halved'], 'the year before is needed to compare');
   });
   it('about a named year show that year, however many newer ones arrive, or go', async () => {
@@ -183,11 +181,12 @@ describe('sample test questions', () => {
     const rest = { ...row, id: undefined };
     const find = async (key: string) => (await offered()).flatMap((g) => g.questions).find((q) => q.key === key);
     const before = (await find('cash-slow-payers'))!.figures;
-    const newer = [2026, 2027, 2028, 2029, 2030].map((y) => new Date(`${y}-03-31`));
+    const newer = [2031, 2032, 2033, 2034, 2035].map((y) => new Date(`${y}-03-31`));
     await db.metricValue.createMany({ data: newer.map((periodEnd, i) => ({ ...rest, periodEnd, value: 100 + i, missing: rest.missing as object, inputs: rest.inputs as object })) });
     try {
-      assert.deepEqual((await find('cash-slow-payers'))!.figures, before);
-      assert.equal(before.lines[0].values.length, 3);
+      const now = (await find('cash-slow-payers'))!.figures.lines[0].values, years = now.map((v) => Number(v.period.slice(-4)));
+      assert.deepEqual(now.slice(-3), before.lines[0].values.slice(-3), 'the year it names and the two before it');
+      assert.deepEqual(years, [2035, 2034, 2025, 2024, 2023], 'and the newest ones');
       await db.metricValue.update({ where: { id: row.id }, data: { value: null, status: 'INSUFFICIENT_DATA' } });
       assert.equal(await find('cash-slow-payers'), undefined);
     } finally {

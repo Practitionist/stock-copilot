@@ -38,7 +38,7 @@ export async function startFromSample(actorId: string, key: string): Promise<{ i
 }
 
 /** Read again each time a page shows them, never saved with a question: they carry a licence and a source, and they change. */
-export interface OwnFigures { company: { id: string; name: string }; lines: { label: string; values: { value: string; period: string }[] }[]; sources: { source: string; sourceUrl: string | null; asOf: string }[] }
+export interface OwnFigures { company: { id: string; name: string }; lines: { label: string; /** What it means, in a few words. */ plain: string; values: { value: string; period: string; source: string | null; sourceUrl: string | null }[] }[] }
 export interface SampleQuestionView extends Pick<SampleQuestion, 'key' | 'question' | 'level' | 'tests' | 'good' | 'bad'> {
   company: InstrumentRef;
   /** What the form starts with: the good and the bad answer. */
@@ -64,19 +64,19 @@ async function pointsFor(asked: readonly Asked[]) {
     const company = held.find((h) => h.instrument.id === companyId);
     if (!company) return null;
     const { year } = sample;
-    const points = year ? pointsOf(company.instrument, rows.filter((r) => r.instrumentId === companyId)).filter((p) => yearOf(p) <= year && yearOf(p) > year - YEARS) : company.points;
+    // The newest years are shown beside a named one, so that nobody takes it for the latest.
+    const points = year ? [...company.points.filter((p) => yearOf(p) > year).filter((p, _, all) => all.filter((o) => o.key === p.key && o.periodEnd > p.periodEnd).length < 2), ...pointsOf(company.instrument, rows.filter((r) => r.instrumentId === companyId)).filter((p) => yearOf(p) <= year && yearOf(p) > year - YEARS)] : company.points;
     return { instrument: company.instrument, points: points.filter((p) => p.value !== null && measuresOf(sample).includes(p.key)) };
   };
 }
 
 function ownFigures({ instrument, points }: { instrument: { id: string; name: string }; points: readonly MetricPoint[] }, sample: SampleQuestion): OwnFigures {
   const lines = measuresOf(sample).map((key) => {
-    const { label, unit } = METRIC_BY_KEY.get(key)!;
+    const { label, plain, unit } = METRIC_BY_KEY.get(key)!;
     const show = (p: MetricPoint) => (unit === 'days' ? `${displayValue(p.value, 'count')} days` : displayValue(p.value, unit, p.currency === 'INR' || p.currency === 'USD' ? p.currency : undefined));
-    return { label, values: points.filter((p) => p.key === key).map((p) => ({ value: show(p), period: periodLabel('ANNUAL', p.periodEnd) })) };
+    return { label, plain, values: points.filter((p) => p.key === key).map((p) => ({ value: show(p), period: periodLabel('ANNUAL', p.periodEnd), source: p.provenance?.source ?? null, sourceUrl: p.provenance?.sourceUrl ?? null })) };
   });
-  const shown = points.flatMap((p) => (p.provenance ? [p.provenance] : []));
-  return { company: { id: instrument.id, name: instrument.name }, lines, sources: [...new Map(shown.map(({ source, sourceUrl, asOf }) => [`${source} ${sourceUrl}`, { source, sourceUrl, asOf }])).values()] };
+  return { company: { id: instrument.id, name: instrument.name }, lines };
 }
 
 /** A question about a figure needs that figure. One that names a year needs that year and the one before, to compare. */

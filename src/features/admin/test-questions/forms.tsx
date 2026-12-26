@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CompanySearch } from '@/components/shell/company-search';
@@ -6,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { textLink } from '@/components/ui/styles';
+import { addReportHref } from '@/features/documents/add-report';
 import type { InstrumentRef } from '@/contracts';
 import { useHydrated } from '@/components/shell/use-hydrated';
 import { api, ApiFailure, useAction } from '@/features/settings/client';
@@ -37,6 +40,7 @@ export function NewTestQuestion({ guides, sample, guideId }: { guides: readonly 
       {sample ? <p role="status" className="border-l-2 border-pen pl-3">Filled in from the sample. Nothing is saved yet.</p> : null}
       <Field label="Question" hint="Write it the way a customer would." required><Textarea name="question" rows={2} minLength={3} maxLength={2000} defaultValue={sample?.question} autoFocus={sample !== undefined} /></Field>
       <CompanySearch label="Company" hideLabel={false} placeholder="Type a name or symbol" defaultValue={company} onSelect={setCompany} onClear={() => setCompany(null)} />
+      {company && !company.coverage ? <p role="status" className="border-l-2 border-warn pl-3"><strong>We have no figures for {company.name} yet.</strong> The answer can only say that. To ask about it, <Link href={addReportHref(company.id, null)} className={textLink}>add its annual report</Link>. Only you can then ask about it, on the Ask page and not here.</p> : null}
       <Field label="A good answer must cover" hint="In plain words. For example: how bad loans changed over three years, and why." required><Textarea name="mustCover" rows={sample ? 6 : 3} minLength={3} maxLength={2000} defaultValue={sample?.mustCover} /></Field>
       {sample && sample.company.id === company?.id ? <Figures figures={sample.figures} /> : null}
       {guides.length ? <Field label="Guide" hint="The newest version is used, even if it is not live yet." optional><Select name="lensId" defaultValue={guideId} placeholder="No guide" options={guides.map((g) => ({ value: g.id, label: g.title }))} /></Field> : null}
@@ -62,14 +66,16 @@ export function RunTestQuestion({ id, again }: { id: string; again: boolean }) {
 export function JudgeForm({ q }: { q: TestQuestionView }) {
   const admin = useAdmin();
   const [note, setNote] = useState(q.note ?? '');
+  const [asked, setAsked] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null), lacks = note.trim().length < 3;
   const judge = (verdict: 'GOOD' | 'NEEDS_WORK') => admin.run(() => api(`${BASE}/${q.id}`, 'PATCH', { answeredAt: q.answeredAt, verdict, ...(note.trim() ? { note } : {}) }), 'Verdict saved');
   return (
     <div className="flex max-w-2xl flex-col gap-3">
-      <Field label="Note" hint="Needed for “Needs work”. Say what is missing or wrong, so it can be fixed."><Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={1000} /></Field>
+      <Field label="Note" hint="Needed for “Needs work”. Say what is missing or wrong, so it can be fixed." error={asked && lacks ? 'Write in a few words what is missing or wrong. Then press “Needs work” again.' : null}><Textarea ref={box} value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={1000} /></Field>
       <ErrorText>{admin.error}</ErrorText>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" aria-pressed={q.verdict === 'GOOD'} disabled={admin.disabled || admin.pending} onClick={() => void judge('GOOD')}>Good</Button>
-        <Button variant="secondary" aria-pressed={q.verdict === 'NEEDS_WORK'} disabled={admin.disabled || admin.pending || note.trim().length < 3} onClick={() => void judge('NEEDS_WORK')}>Needs work</Button>
+        <Button variant="secondary" aria-pressed={q.verdict === 'NEEDS_WORK'} disabled={admin.disabled || admin.pending} onClick={() => { if (lacks) { setAsked(true); box.current?.focus(); } else void judge('NEEDS_WORK'); }}>Needs work</Button>
       </div>
     </div>
   );

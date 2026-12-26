@@ -391,9 +391,24 @@ describe('full reports', () => {
     assert.ok(!r.answer.gaps.some((g) => /^Step/.test(g)), r.answer.gaps.join());
     assert.equal(r.chargeable, true);
   });
+  it('puts back a measure that a step found and the writer passed over, but says nothing twice', async () => {
+    const found = [{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }, { text: 'Gross bad loans were 3.4%, against 2.9% a year earlier.', citationIds: ['f1', 'f2'] }, { text: 'Net interest margin was 8.9%.', citationIds: ['f3'] }];
+    const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? { json: { findings: found, gaps: [] } } : nbfcFacts), { json: answer([{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], { headline: 'Gross bad loans were 3.4%.' }) }), { depth: 'deep', instruments: [NBFC], question: 'Is Example Finance healthy?', plan: { steps: ['Look up bad loans and the margin'], sections: ['tiles'] } }).result;
+    const said = JSON.stringify(r.answer.sections);
+    assert.ok(said.includes('8.9%') && !said.includes('2.9%'), said);
+  });
   it('charges nothing for a report that was not written', async () => {
     const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { text: 'broken' }), { depth: 'deep' }).result;
     assert.equal(r.chargeable, false);
+  });
+});
+
+describe('an answer that could not be supported', () => {
+  it('promises no figures when there are none', async () => {
+    const { EMPTY } = await import('../testing/fixtures.ts');
+    const r = await start(() => ({ text: 'broken' }), { instruments: [EMPTY], question: 'How is it doing?' }).result;
+    assert.ok(!r.answer.sections.length && !/here are the figures/.test(r.answer.gaps.join()), r.answer.gaps.join());
+    assert.match(r.answer.gaps[0], /did not use your allowance/);
   });
 });
 

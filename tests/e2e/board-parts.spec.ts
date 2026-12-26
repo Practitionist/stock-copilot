@@ -125,7 +125,7 @@ test('a link opens signed out, can be copied to an account, and stops when it is
   await expect(stranger.getByRole('heading', { level: 1, name: 'Infosys' })).toBeVisible();
   await expect(stranger.getByText(/This is not investment advice/)).toBeVisible();
   await expect(stranger.getByText(/Assumptions chosen by the person who shared this/)).toBeVisible();
-  await expect(stranger.getByRole('region', { name: 'Sources' }).getByRole('listitem').first()).toContainText('Infosys: Annual report filed in the US');
+  await expect(stranger.getByRole('region', { name: 'Sources' }).getByRole('listitem').first()).toContainText('Infosys: Yearly report to the US regulator');
   await expect(stranger.getByText('All other assumptions are as reported in the last accounts, or worked out from them.')).toBeVisible();
   await expect(stranger.getByRole('textbox')).toHaveCount(0);
   const html = await stranger.content();

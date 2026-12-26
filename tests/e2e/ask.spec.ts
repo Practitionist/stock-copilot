@@ -11,9 +11,12 @@ async function newMember(page: Page): Promise<string> {
   await page.goto('/companies');
   const first = page.getByRole('main').locator('a[href="/companies/NASDAQ/AAPL"]').first();
   await expect(first, 'needs a company with figures: npm run db:seed -- --recorded').toBeVisible();
+  // The name comes from the page that opens, not from the list that is still there while it does.
+  const heading = page.getByRole('heading', { level: 1 }), list = await heading.innerText();
   await first.click();
-  await page.waitForLoadState('networkidle');
-  const name = await page.getByRole('heading', { level: 1 }).innerText();
+  await expect(page).toHaveURL(/\/companies\/NASDAQ\/AAPL$/);
+  await expect(heading).not.toHaveText(list);
+  const name = await heading.innerText();
   await page.getByRole('link', { name: 'Ask about this company' }).click();
   await expect(page).toHaveURL(/\/signup/);
   await page.waitForLoadState('networkidle');

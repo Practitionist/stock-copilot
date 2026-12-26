@@ -66,7 +66,7 @@ export async function runDeep(session: CopilotSession): Promise<ReportOutput> {
   const written = await session.call('deep.writer', [SYSTEM, WRITER, ...(input.board ? [BOARD] : []), ANSWER_FORMAT, ASKS_ADVICE, ...(input.reframe ? [REFRAME] : [])], message, draftSchema, LIMITS.writer, input.board ? { tools: writerTools(session.toolContext) } : {});
   if (written.output) {
     const out = outputOf(written.output);
-    return { ...out, answer: withEveryStep(out.answer, steps), steps, written: true };
+    return { ...out, answer: withEveryStep(out.answer, steps, ledger.facts), steps, written: true };
   }
   if (written.stop === 'cancelled') return { answer: null, failure: 'cancelled' };
   // The findings already passed the checker, so they can be shown even if the writer failed.

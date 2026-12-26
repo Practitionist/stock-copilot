@@ -4,5 +4,5 @@ import type { TestQuestionView } from '@/server/test-questions';
 
 /** The answer the way a customer reads it, without the questions to ask next. */
 export function TestAnswer({ answer }: { answer: NonNullable<TestQuestionView['answer']> }) {
-  return <AnswerMessageView message={{ ...answer, answer: { ...answer.answer, followUps: [] } }} plainWords={false} onFollowUp={() => undefined} onShow={null} />;
+  return <AnswerMessageView message={{ ...answer, answer: { ...answer.answer, followUps: [] } }} plainWords onFollowUp={() => undefined} onShow={null} />;
 }

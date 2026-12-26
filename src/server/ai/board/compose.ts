@@ -172,7 +172,9 @@ export function plannedParts(input: { sections: readonly PlanSection[]; companie
     quotes: () => (passages.length ? [{ type: 'quotes', passages: passages.slice(0, BOARD_LIMITS.passages) }] : []), note: () => [],
   };
   if (!about.some((c) => held.get(c.id)?.size) && !passages.length) return [];
-  const blocks = sections.filter((s) => !start.blocks.some((b) => b.type === s)).flatMap((s) => make[s]());
+  // How a lender is doing shows in its bad loans, and not in its sales.
+  const loans = sections.includes('chart') && about.length > 0 && about.every((c) => c.entityType === 'BANK' || c.entityType === 'NBFC') && !start.blocks.some((b) => b.type === 'chart' && b.metricKeys.includes('gross_npa')) ? chartsFor(['gross_npa', 'net_npa'].filter(holds), about, { companyIds: ids }).slice(0, 1) : [];
+  const blocks = [...loans, ...sections.filter((s) => !start.blocks.some((b) => b.type === s) && !(s === 'chart' && loans.length)).flatMap((s) => make[s]())];
   return keepValid(start, [...(ids.length > start.companyIds.length ? [{ op: 'setCompanies' as const, companyIds: ids }] : []), ...blocks.map((block): BoardOperation => ({ op: 'addBlock', block }))], known);
 }
 

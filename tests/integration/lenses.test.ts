@@ -50,6 +50,9 @@ describe('lens releases', () => {
     const passed = await testVersion(admin.id, good.id, latest(good).id, { configured: true, runtime: mockRuntime((_c, p) => reply(p)).runtime });
     assert.equal(latest(passed).status, 'PASSED');
     assert.equal(latest(passed).evalReport?.live?.cases.length, 6);
+    // The answers are kept, so that whoever wrote the guide can read what it does.
+    for (const c of latest(passed).evalReport!.live!.cases) assert.ok(c.company && c.answer!.headline && Array.isArray(c.answer!.lines), c.question);
+    assert.ok(latest(passed).evalReport!.live!.cases[0].answer!.lines.some((l) => l.includes('21.4%')));
     const bad = await create();
     const advice = { json: { ...goodAnswer.json, headline: 'This is a good buy.' } };
     const failed = await testVersion(admin.id, bad.id, latest(bad).id, { configured: true, runtime: mockRuntime((_c, p) => (/tool-result|REJECTED/.test(p) ? advice : getRoce)).runtime });

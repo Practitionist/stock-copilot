@@ -96,7 +96,7 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await expect(question).toHaveValue(new RegExp(`^${sample.ask}`));
   await expect(page.getByLabel('A good answer must cover')).toHaveValue(/^A good answer: \D+$/);
   const figures = page.getByText(/^Our own figures for /).locator('..');
-  await expect(figures).toContainText(/\d.* \(year to 31 March/);
+  await expect(figures).toContainText(/\d%?\s*(?:days)?\s*year to 31 March \d{4}/);
   await expect(page.getByRole('combobox', { name: /Guide/ }).locator('option:checked')).toHaveText(sample.title);
   await accessible(page);
   // The question is saved about the company in the box, or not at all. Left without a choice, the box puts the name back.
@@ -112,6 +112,11 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Save question' }).click();
   await expect(page.getByText('Choose a company from the list.')).toBeVisible();
+  // A company we know by name only is no dead end that shows itself after the question was asked.
+  await company.fill('State Bank');
+  await page.getByRole('option', { name: /State Bank of India/ }).click();
+  await expect(page.getByText('We have no figures for State Bank of India yet.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'add its annual report' })).toHaveAttribute('href', '/documents?company=NSE%3ASBIN');
   await company.fill(sample.company);
   await page.getByRole('option', { name: new RegExp(sample.company) }).first().click();
   await expect(figures).toBeVisible();
@@ -119,7 +124,7 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await page.getByRole('button', { name: 'Save question' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /My own words\.$/ })).toBeVisible();
   await expect(page.getByText('Not run yet.')).toBeVisible();
-  await expect(figures).toContainText(/\d.* \(year to 31 March/);
+  await expect(figures).toContainText(/\d%?\s*(?:days)?\s*year to 31 March \d{4}/);
   await page.getByRole('button', { name: 'Delete this question' }).click();
   await page.getByRole('button', { name: 'Confirm delete' }).click();
   await expect(page).toHaveURL(/\/admin\/test-questions$/);
