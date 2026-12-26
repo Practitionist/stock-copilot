@@ -31,7 +31,8 @@ import { planMemo, runDeep, type Plan, type ReportOutput } from './deep.ts';
 import { followGuide } from './guide.ts';
 import { account, worthCharging } from './report.ts';
 import { documentsOnly, figuresNotThere, inDocument, preciseGaps, unsorted, notFound, saysNothing } from './documents.ts';
-import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons, yearByYear } from './polish.ts';
+import { hasBothSides, inPlainWords, polished, sidesByCompany, withAllPlaces, withReasons, wantsYearBefore, withNewestStep, yearByYear } from './polish.ts';
+import { isMetricKey } from '../../../contracts/metrics.ts';
 import { runQuick } from './quick.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
@@ -98,7 +99,9 @@ function finalise(answer: Answer, session: CopilotSession, asked: AskedBy, lost:
   const lead = asked ? null : (one && notWhatFiguresShow(question, one, keys, session.ledger)) ?? changeHeadline(session);
   const basis = !papers && asksBasis(question) ? howMeasured(keys, session.ledger) : null;
   const led = lead ? { ...answer, headline: lead.text, headlineCitationIds: lead.citationIds } : answer, picks = asked !== null && picksOne(led, session);
-  const clean = cleanUncited(papers ? led : polished(led, { ledger: session.ledger, question, quick: session.input.depth === 'quick', keepsHeadline: !picks }), session.ledger, question);
+  // Before repeats go: a sentence with last year's figure beside the newest one is not a repeat.
+  const stepped = papers || asked || session.input.many ? led : withNewestStep(led, session.ledger, question);
+  const clean = cleanUncited(papers ? led : polished(stepped, { ledger: session.ledger, question, quick: session.input.depth === 'quick', keepsHeadline: !picks }), session.ledger, question);
   if (basis) clean.sections = [...clean.sections, { title: 'How it is measured', blocks: [basis] }];
   // The model sees lists called FACTS and PLACES. A reader does not.
   clean.followUps = clean.followUps.map((f) => f.replace(/\s+(?:in|from|of|among)\s+(?:the\s+|these\s+|your\s+)?(?:facts|places|changes|ledger|evidence)\b/gi, ''));
@@ -235,7 +238,10 @@ async function run(asked: CopilotInput, deps: AiDeps, report: { of?: ReportOutpu
   }
   const original = Math.max(countBlocks(draft), countBlocks(answer));
   const outcome = last.ok ? 'VERIFIED' : 'TRIMMED';
-  const clean = finalise(leadWithNewest(trimmed.answer, ledger, input.question), session, advice, await noSuchYear(input.question, askedAbout(input), ledger, deps, many?.points)), final = { ...clean, gaps: [...clean.gaps, ...guideNotes] };
+  const lead = leadWithNewest(trimmed.answer, ledger, input.question);
+  if (!advice && !many && !input.documents?.length) await lookUpYearBefore(lead, session, deps);
+  if (input.signal.aborted) return cancelled(session);
+  const clean = finalise(lead, session, advice, await noSuchYear(input.question, askedAbout(input), ledger, deps, many?.points)), final = { ...clean, gaps: [...clean.gaps, ...guideNotes] };
   if (deps.adviceCheck && !(await isFreeOfAdvice(session, final))) {
     if (input.signal.aborted) return cancelled(session);
     // No verdict counts as a bad verdict: an answer nobody could check is not shown.
@@ -275,6 +281,22 @@ async function lookUpMissing(answer: Answer, ledger: CopilotSession['ledger'], d
       for (const { p, at } of facts) if (at || p === facts[0].p) ledger.addMetric(instrument!, p);
     } catch { /* told apart by what is still missing */ }
   }));
+}
+/** The model looked up one year only. What changed in it needs the year before as well. */
+async function lookUpYearBefore(answer: Answer, { ledger, input, timeLeft }: CopilotSession, deps: AiDeps): Promise<void> {
+  const yearOf = (f: { periodEnd?: string | null }) => Number(f.periodEnd!.slice(0, 4)), facts = [...ledger.facts.values()];
+  const alone = wantsYearBefore(answer, input.question, ledger.facts).filter((f) => isMetricKey(f.metricKeys![0]!) && !facts.some((o) => o.value !== null && o.periodType === 'ANNUAL' && o.company?.id === f.company!.id && o.metricKeys?.length === 1 && o.metricKeys[0] === f.metricKeys![0] && yearOf(o) === yearOf(f) - 1));
+  if (!alone.length || input.signal.aborted) return;
+  let timer: NodeJS.Timeout | undefined, stop = () => {};
+  // The answer is ready. It waits as long as for any look-up of figures, and leaves half of what is left to the last check.
+  const enough = new Promise<null>((done) => { stop = () => done(null); timer = setTimeout(stop, Math.min(8000, timeLeft / 2)); input.signal.addEventListener('abort', stop, { once: true }); });
+  await Promise.all([...Map.groupBy(alone, (f) => f.company!.id)].map(async ([id, own]) => {
+    // Without it the answer stands as it is. What comes too late is not added.
+    const found = await Promise.race([enough, Promise.all([deps.market.getInstrument(id), deps.market.getMetrics(id, own.map((f) => f.metricKeys![0]!), { periodType: 'ANNUAL' })]).catch(() => null)]);
+    if (found?.[0]) for (const p of found[1]) if (p.value !== null && own.some((f) => f.metricKeys![0] === p.key && yearOf(p) >= yearOf(f) - 1)) ledger.addMetric(found[0], p);
+  }));
+  clearTimeout(timer);
+  input.signal.removeEventListener('abort', stop);
 }
 const MOST_LOOK_UPS = 12;
 
