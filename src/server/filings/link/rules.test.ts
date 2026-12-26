@@ -66,5 +66,15 @@ describe('robots.txt', () => {
     assert.equal(ok('User-agent: *\nDisallow: /Q2%20call', '/Q2 call.pdf'), false);
   });
   it('allows what nothing forbids, also in an empty or meaningless file', () => { for (const t of ['', '<html>not found</html>', 'Disallow: /']) assert.equal(ok(t, '/a.pdf'), true); });
+  it('stays quick and small for a file made to be large: thousands of names, each with thousands of rules', () => {
+    const t = Date.now(), before = process.memoryUsage().heapUsed;
+    assert.equal(ok(`${'user-agent: a\n'.repeat(10_000)}${'user-agent: *\n'.repeat(3000)}${'allow: /x\n'.repeat(4000)}disallow: /a`, '/a.pdf'), false);
+    assert.ok(Date.now() - t < 500, `${Date.now() - t} ms`);
+    assert.ok(process.memoryUsage().heapUsed - before < 100e6);
+  });
+  it('is not kept from the rules for us by those for others, and passes over a line that is far too long', () => {
+    assert.equal(ok(`User-agent: other\n${'Disallow: /x\n'.repeat(6000)}\nUser-agent: *\nDisallow: /a`, '/a.pdf'), false);
+    assert.equal(ok(`User-agent: *\nDisallow: /${'b'.repeat(10_000)}\nDisallow: /a`, '/a.pdf'), false);
+  });
   it('stays quick for a rule made to be slow', () => { const t = Date.now(); ok(`User-agent: *\nDisallow: /${'*a'.repeat(3000)}b`, `/${'a'.repeat(2000)}`); assert.ok(Date.now() - t < 200); });
 });

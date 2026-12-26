@@ -20,6 +20,15 @@ const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const toDate = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00Z`) : null);
 /** Everyone together, so that many people cannot use us to burden one site. */
 const SITE = { max: 120, windowSec: 3600 };
+/** The one way to a link. Every site it leads to is counted, and so is what it sends. */
+const fetchFor = (userId: string, url: string) => fetchPdf(url, { site: (host) => rateLimit(`link-site:${host}`, SITE), size: (bytes) => spendTransfer(userId, bytes) });
+/** The name of the file in a link. A stray "%" is allowed in an address and cannot be decoded. */
+function fileName({ pathname, hostname }: URL): string {
+  const last = pathname.split('/').at(-1) ?? '';
+  let name = last;
+  try { name = decodeURIComponent(last); } catch { /* as it is written */ }
+  return name.replace(/\.pdf$/i, '') || hostname;
+}
 
 /** Reads the PDF behind a link, once. Its text, figures and address are kept. The file is not. */
 export async function addFromLink(input: { userId: string; url: string; instrumentId: string | null }): Promise<FilingSummary> {
@@ -29,15 +38,14 @@ export async function addFromLink(input: { userId: string; url: string; instrume
   await assertKnownCompany(instrumentId);
   await assertRoomForUpload(userId);
   await assertTransferLeft(userId, 1);
-  await rateLimit(`link-site:${address.hostname}`, SITE);
-  const { bytes, url } = await fetchPdf(address.href, (size) => spendTransfer(userId, size));
-  return ingestUpload({ userId, instrumentId, title: decodeURIComponent(address.pathname.split('/').at(-1) ?? '').replace(/\.pdf$/i, '') || address.hostname, bytes, sourceUrl: url });
+  const { bytes, url } = await fetchFor(userId, address.href);
+  return ingestUpload({ userId, instrumentId, title: fileName(address), bytes, sourceUrl: url });
 }
 
 /** For checking figures against the page they came from, the file itself is needed. It is fetched again and then kept until the document is deleted. */
 export async function keepFile(userId: string, filing: Pick<Filing, 'id' | 'sourceUrl' | 'contentHash'>): Promise<string> {
   if (!filing.sourceUrl) throw missing();
-  const { bytes } = await fetchPdf(filing.sourceUrl, (size) => spendTransfer(userId, size));
+  const { bytes } = await fetchFor(userId, filing.sourceUrl);
   if (hashOf(bytes) !== filing.contentHash) throw new AppError('CONFLICT', 'The document at this link has changed since we read it. Delete it here and add the link again, or upload the file.');
   const storageKey = `uploads/${userId}/${filing.contentHash}.pdf`;
   await documentStorage().put(storageKey, bytes, 'application/pdf');

@@ -43,15 +43,15 @@ export async function runDeep(session: CopilotSession): Promise<ReportOutput> {
   const held = await whatWeHold(session);
   let failure: string | null = null;
   const steps = await Promise.all(plan.steps.map(async (step): Promise<StepResult & { gaps: string[] }> => {
-    const why = cannotDo(step, held);
-    if (why) return { step, findings: [], why, gaps: [] };
+    const why = cannotDo(step, held), theirs = input.plan?.own?.includes(step) ?? false;
+    if (why) return { step, findings: [], why, gaps: [], theirs };
     const { output, stop } = await session.call('deep.worker', [SYSTEM, WORKER], `${session.brief()}\n\nYour task:\n- ${step}`, findingsSchema, LIMITS.worker, { tools: workerTools(session.toolContext) });
     if (stop === 'cancelled' || input.signal.aborted) return { step, findings: [], why: 'the research for it did not finish', gaps: [] };
     if (!output) failure ??= stop;
     const all = output?.findings ?? [], passed = all.filter((f) => checkText({ where: 'finding', text: f.text, citationIds: f.citationIds, requireCitation: true }, ledger).length === 0);
     const findings = [...passed, ...await toldByCode(step, all.filter((f) => !passed.includes(f)), passed, session)];
     if (!output) return { step, findings, why: findings.length ? null : 'the research for it did not finish', gaps: [] };
-    return { step, findings, why: findings.length ? null : output.findings.length ? 'what it found did not pass our checks' : 'it found nothing in our sources', gaps: output.gaps };
+    return { step, findings, why: findings.length ? null : output.findings.length ? 'what it found did not pass our checks' : 'it found nothing in our sources', gaps: output.gaps, theirs: theirs && !output.findings.length && !findings.length };
   }));
   if (input.signal.aborted) return { answer: null, failure: 'cancelled' };
 

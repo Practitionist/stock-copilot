@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { StatementLines } from '../../../contracts/index.ts';
 import { fundingOf } from '../evidence/lender-debt.ts';
 import { BANK, fakeDeps } from '../testing/fixtures.ts';
-import { toldByCode } from './report.ts';
+import { toldByCode, worthCharging, type StepResult } from './report.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 
 const year = (y: number, deposits: number, netAdvances: number, borrowings: number): StatementLines => ({ periodType: 'ANNUAL', periodEnd: `${y}-03-31`, fiscalLabel: `FY${y}`, currency: 'INR', values: { deposits, netAdvances, borrowings, grossAdvances: null, shareholdersEquity: 1e11, totalAssets: 1e12 } as unknown as StatementLines['values'], derived: [], breaks: [], provenance: { source: 'test', sourceUrl: null, asOf: `${y}-03-31`, licence: 'TEST' } });
@@ -32,4 +32,14 @@ describe('a step about figures we hold', () => {
     assert.ok(told.length > 0 && told.every((t) => !/Bank’s loans/.test(t.text)), told.map((t) => t.text).join(' | '));
     assert.deepEqual(await toldByCode('Read what the auditor says', [], [], open()), []);
   });
+});
+
+const good: StepResult = { step: 's', findings: [{ text: 'f', citationIds: ['f1'] }], why: null }, ours: StepResult = { step: 's', findings: [], why: 'the research for it did not finish' }, theirs: StepResult = { ...ours, why: 'it found nothing in our sources', theirs: true };
+it('a report counts by the steps that could be expected of us', () => {
+  assert.equal(worthCharging(2, [good, good, theirs, theirs, theirs, theirs]), true, 'padded with steps that lead nowhere');
+  assert.equal(worthCharging(1, [good, theirs]), true);
+  assert.equal(worthCharging(1, [good, ours]), true);
+  assert.equal(worthCharging(1, [good, ours, ours]), false, 'our side failed most of it');
+  assert.equal(worthCharging(1, [good, ours, ours, theirs]), false);
+  assert.equal(worthCharging(0, [theirs]), false, 'nothing was found');
 });

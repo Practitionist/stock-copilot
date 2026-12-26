@@ -213,6 +213,14 @@ describe('erasure', () => {
     assert.ok(await db.conversation.findUnique({ where: { id: conversation.id } }));
   });
 
+  it('purges the rest when one part fails, and still says that it failed', async () => {
+    const old = new Date(Date.now() - 370 * 86_400_000), run = await db.aiRun.create({ data: { userId: null, createdAt: old, kind: 'QUICK_ANSWER', input: {} } });
+    const audit = await db.auditLog.create({ data: { action: 'x', target: 'y', createdAt: old } });
+    await db.$executeRaw`CREATE FUNCTION test_locked() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'consents are locked'; END $$`;
+    await db.$executeRaw`CREATE TRIGGER test_locked BEFORE DELETE ON consent_records EXECUTE FUNCTION test_locked()`;
+    try { await assert.rejects(purgeExpiredRecords(), /consents are locked/); } finally { await db.$executeRaw`DROP FUNCTION test_locked() CASCADE`; }
+    assert.deepEqual([await db.aiRun.count({ where: { id: run.id } }), await db.auditLog.count({ where: { id: audit.id } })], [0, 0]);
+  });
   it('purges kept records only when their time is up, and never a live account', async () => {
     const p = await signUp();
     const old = new Date(Date.now() - 370 * 86_400_000);
