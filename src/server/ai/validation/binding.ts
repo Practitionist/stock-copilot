@@ -23,6 +23,7 @@ interface Clause extends Spot { comparison: boolean }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH = `(${MONTHS.join('|')})[a-z]*\\.?`;
+export const EARLIER = /\b(?:(?:a|one|the)\s+(?:year|quarter)\s+(?:earlier|before|ago)|(?:the\s+)?(?:previous|prior|preceding)\s+year|(?:the\s+)?year\s+before|previously|earlier)\b/gi;
 const PERIODS: [RegExp, (m: RegExpExecArray) => Period][] = [
   [/\bq([1-4])\s*(?:of\s+)?(?:fy)?\s?'?(20\d\d|\d\d)?(?:[-–/]\d\d)?\b/gi, (m) => ({ kind: 'quarter', quarter: Number(m[1]), ...(m[2] ? { year: full(m[2]) } : {}) })],
   [/\b(?:the\s+)?(?:last|latest|previous|this|(?:june|september|december|march)|first|second|third|fourth)\s+quarter\b/gi, () => ({ kind: 'quarter', quarter: null })],
@@ -30,7 +31,7 @@ const PERIODS: [RegExp, (m: RegExpExecArray) => Period][] = [
   [new RegExp(`\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?${MONTH}\\s+(?:\\d{1,2},?\\s+)?((?:19|20)\\d\\d)\\b`, 'gi'), (m) => ({ kind: 'calendar', year: Number(m[2]), month: MONTHS.indexOf(m[1].toLowerCase().slice(0, 3)) + 1 })],
   [/(?<![\d.,₹$])((?:19|20)\d\d)[-–/](\d\d)(?!\d|\.\d)/g, (m) => ({ kind: 'fiscal', year: full(m[2]) })],
   [/(?<![\d.,₹$-])((?:19|20)\d\d)(?!\d|[.,]\d|\s?(?:%|crore|lakh|cr\b|days))/g, (m) => ({ kind: 'calendar', year: Number(m[1]) })],
-  [/\b(?:(?:a|one|the)\s+(?:year|quarter)\s+(?:earlier|before|ago)|(?:the\s+)?(?:previous|prior|preceding)\s+year|(?:the\s+)?year\s+before|previously|earlier)\b/gi, () => ({ kind: 'earlier' })],
+  [EARLIER, () => ({ kind: 'earlier' })],
   [/\b(?:latest|most\s+recent)\s+(?:financial\s+|fiscal\s+|reported\s+)?year\b/gi, () => ({ kind: 'latest' })],
 ];
 const full = (s: string) => (s.length === 2 ? 2000 + Number(s) : Number(s));

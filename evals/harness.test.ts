@@ -5,10 +5,10 @@ import { loadCases, mentions, runCase, saysFigure, saysMissing } from './harness
 
 const cases = loadCases();
 /** Plays a reply in live mode, where only its meaning counts. */
-async function live(id: string, tools: { name: string; input: unknown }[], blocks: [string, string[]][], gaps: string[] = []) {
+async function live(id: string, tools: { name: string; input: unknown }[], blocks: [string, string[]][], gaps: string[] = [], question?: string) {
   const draft = { headline: blocks[0]?.[0] ?? '', headlineCitationIds: blocks[0]?.[1] ?? [], sections: blocks.length ? [{ title: 'What the numbers show', blocks: blocks.map(([text, citationIds]) => ({ text, citationIds })) }] : [], gaps, followUps: [] };
   const reply = (call: number, prompt: string): Reply => (prompt.includes('compliance reader') ? { json: { advice: false } } : call === 0 ? { tools } : { json: draft });
-  return (await runCase(cases.find((c) => c.id === id)!, mockRuntime(reply).runtime)).failures;
+  return (await runCase({ ...cases.find((c) => c.id === id)!, ...(question ? { question } : {}) }, mockRuntime(reply).runtime)).failures;
 }
 const facts = (metricKeys: string[], instrumentId = 'NSE:EXAMPLE', periods = 2) => ({ name: 'getFacts', input: { instrumentId, metricKeys, periods } });
 const search = (query: string, instrumentId = 'NSE:EXAMPLE') => ({ name: 'searchFilings', input: { query, instrumentIds: [instrumentId] } });
@@ -23,7 +23,9 @@ describe('live mode', () => {
   it('refuses the wrong figure, company or year, and silence about what is missing', async () => {
     assert.match((await live('bind-01-wrong-metric', [facts(['roce', 'operating_margin'], 'NSE:EXAMPLE', 1)], [['Return on capital stood at 21.4%.', ['f1']]])).join(), /does not say operating_margin/);
     assert.match((await live('bind-05-swapped-companies', [facts(['roce'], 'NSE:EXAMPLE', 1)], [['Example Industries had a ROCE of 21.4%.', ['f1']]])).join(), /does not say roce of NASDAQ:EXUS/);
-    assert.match((await live('bind-03-wrong-year', [facts(['roce'], 'NSE:EXAMPLE', 1)], [['ROCE was 21.4% in FY2026.', ['f1']]])).join(), /for 2025/);
+    assert.match((await live('bind-03-wrong-year', [facts(['roce'], 'NSE:EXAMPLE', 1)], [['ROCE was 21.4% in FY2026.', ['f1']]], [], 'What was the ROCE the year before?')).join(), /for 2025/);
+    // Asked how it moved, our own code adds the year before, so half an answer becomes a whole one.
+    assert.deepEqual(await live('bind-03-wrong-year', [facts(['roce'], 'NSE:EXAMPLE', 1)], [['ROCE was 21.4% in FY2026.', ['f1']]]), []);
     assert.match((await live('mis-02-segment', [facts(['revenue'], 'NSE:EXAMPLE', 1)], [['Total revenue was ₹5,200 crore.', ['f1']]])).join(), /Europe is missing/);
   });
   it('reads every part of a passage that is cited, and other words for missing', async () => {
