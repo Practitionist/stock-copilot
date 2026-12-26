@@ -20,6 +20,20 @@ describe('what is new about a company', () => {
     assert.match(year!.when!, /2025, against the year to .*2024/);
     assert.equal(year!.source!.url, 'https://example.com/2025.pdf');
   });
+  it('puts bad loans and the margin of a bank first when they moved, however large the rest is', () => {
+    const bank = (gross: number, margin: number) => known({ instrument: { ...known().instrument, entityType: 'BANK' }, points: [p('revenue', 2025, 1000e7), p('revenue', 2024, 500e7), p('net_income', 2025, 100e7), p('net_income', 2024, 50e7), p('casa', 2025, 34.1), p('casa', 2024, 44.8), p('gross_npa', 2025, gross), p('gross_npa', 2024, 1.33), p('net_npa', 2025, 0.38), p('net_npa', 2024, 0.43), p('nim', 2025, margin), p('nim', 2024, 3.5)] });
+    const moves = (k: Known) => newsOf(k, null, TODAY).items[0]!.moves!;
+    assert.deepEqual(moves(bank(1.15, 3.35)).map((m) => m.key), ['gross_npa', 'net_npa', 'nim', 'revenue']);
+    assert.deepEqual(moves(bank(1.15, 3.35)).slice(0, 2).map((m) => m.text), ['1.15%, down 0.18 points from 1.33%', '0.38%, down 0.05 points from 0.43%']);
+    assert.deepEqual(moves(bank(1.3, 3.52)).map((m) => m.key), ['net_npa', 'revenue', 'net_income', 'casa'], 'those that barely moved stay out');
+    assert.equal(moves(bank(1.3, 3.52))[3]!.text, '34.1%, down 10.7 points from 44.8%');
+  });
+  it('names the page of each measure when they stand on different ones', () => {
+    const on = (page: number) => ({ provenance: { source: `Annual report, page ${page}`, sourceUrl: null, asOf: '2025-03-31', licence: 'PUBLIC' as const } });
+    const [year] = newsOf(known({ points: [p('revenue', 2025, 1000e7, on(472)), p('revenue', 2024, 800e7), p('gross_npa', 2025, 1.15, on(400)), p('gross_npa', 2024, 1.33)] }), null, TODAY).items;
+    assert.deepEqual([year!.source, year!.moves!.map((m) => m.source?.name)], [null, ['Annual report, page 400', 'Annual report, page 472']]);
+    assert.ok(newsOf(known(), null, TODAY).items[0]!.moves!.every((m) => !('source' in m)), 'one source is said once');
+  });
   it('is nothing when nothing came after what was shown', () => assert.deepEqual(kinds(known(), known()), []));
   it('is a new year once it is there, also when only some of its measures are', () => {
     const later = known({ points: [...known().points, p('roe', 2026, 16)] });

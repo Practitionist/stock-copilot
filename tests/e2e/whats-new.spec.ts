@@ -34,6 +34,8 @@ test('a first visit shows the newest year and says so, a second one only what ca
   const bank = page.getByRole('region', { name: 'HDFC Bank' });
   await expect(bank.getByRole('heading', { name: /Figures for the year to/ })).toBeVisible();
   await expect(bank.getByText(/(?:up|down) [\d.]+(?: points|%) from /).first()).toBeVisible();
+  // Bad loans come first for a bank, to the second decimal.
+  await expect(bank.getByRole('listitem').filter({ hasText: /points|%/ }).getByRole('listitem').first()).toContainText(/Gross bad loans.*[\d.]+%, down 0\.18 points from 1\.33%/);
   await expect(page.getByRole('main')).not.toContainText(/\b(?:you should|buy|sell)\b/i);
   await accessible(page);
   await shown;
@@ -60,4 +62,24 @@ test('someone who follows nothing is told where to start', async ({ page }) => {
   await expect(page.getByText('Nothing to follow yet')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Add what you own' })).toBeVisible();
   await accessible(page);
+});
+
+test('the page can be walked by keyboard, in the order it is read, and every stop can be seen', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A phone has no Tab key.');
+  await withCompanies(await signUp(page));
+  await page.goto('/portfolio/whats-new');
+  await expect(page.getByText('This is your first look.')).toBeVisible();
+  const links = page.getByRole('main').getByRole('link'), names = await links.evaluateAll((all) => all.map((a) => a.textContent));
+  await links.first().focus();
+  const walked: (string | null)[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const at = await page.evaluate(() => { const e = document.activeElement!, r = e.getBoundingClientRect(), s = getComputedStyle(e); return { text: e.textContent, onScreen: r.top >= 0 && r.bottom <= innerHeight, ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 || s.boxShadow !== 'none' }; });
+    walked.push(at.text);
+    expect(at, at.text ?? '').toMatchObject({ onScreen: true, ring: true });
+    await page.keyboard.press('Tab');
+  }
+  expect(walked).toEqual(names);
+  await page.getByRole('region', { name: 'HDFC Bank' }).getByRole('link', { name: /See every measure/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/HDFCBANK#changed$/);
 });

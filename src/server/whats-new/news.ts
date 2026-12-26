@@ -2,13 +2,13 @@ import { amount } from '../../components/charts/amount.ts';
 import type { InstrumentRef, MetricPoint, MetricSeries, RedFlag } from '../../contracts/company.ts';
 import { METRICS } from '../../contracts/metrics.ts';
 import { describeChange, direction, yearlyChanges, type Change } from '../../features/company/sections.ts';
-import { formatDate, formatPeriod } from '../../lib/format.ts';
+import { formatDate, formatPeriod, shownUnit } from '../../lib/format.ts';
 import { cautionsAmong } from '../finance/comparable.ts';
 import type { State } from './state.ts';
 
 /** What changed for the companies a person follows. Written by code from what we hold: no model, no price, no advice, and nothing is put in order of alarm. Pure. */
 export interface Source { name: string; url: string | null }
-export interface Move { key: string; label: string; plain: string; /** "₹1,200 crore, up 9.1% from ₹1,100 crore" */ text: string }
+export interface Move { key: string; label: string; plain: string; /** "₹1,200 crore, up 9.1% from ₹1,100 crore" */ text: string; /** Set when the measures of one year stand on different pages or in different reports. */ source?: Source | null }
 export interface NewsItem {
   kind: 'year' | 'filed' | 'unread' | 'check' | 'reason' | 'said';
   title: string; text: string | null;
@@ -51,6 +51,9 @@ export const stateOf = (k: Known): State => ({
 /** By whose rules a figure was made. Two years made by different rules are not a change of the company. */
 const rulesOf = (p: MetricPoint) => (p.stated ? 'stated' : /US GAAP|IFRS/.exec(p.provenance?.source ?? '')?.[0] ?? '');
 const MOST_MOVES = 4;
+/** What to look at first in a lender. When one of these moved it is told, and before the rest. */
+const LENDER_FIRST = ['gross_npa', 'net_npa', 'nim'];
+const place = (c: Change) => { const i = LENDER_FIRST.indexOf(c.series.definition.key); return i < 0 ? LENDER_FIRST.length : i; };
 /** How far apart two figures are, for any unit. A loss and a profit are further apart than any two of one sign. */
 const distance = ({ before, after }: Change) => (before > 0 && after > 0 ? Math.abs(Math.log(after / before)) : before === after ? 0 : Infinity);
 
@@ -66,16 +69,17 @@ function yearNews(k: Known, fresh: (key: string) => boolean): NewsItem | null {
   const at = (c: Change) => [c.beforeEnd, c.afterEnd].map((end) => c.series.history.find((p) => p.periodEnd === end && p.value !== null)!);
   const alike = changes.filter((c) => { const [a, b] = at(c); return rulesOf(a!) === rulesOf(b!) && !cautionsAmong([a!, b!]).length; });
   const cautions = [...new Set(changes.flatMap((c) => cautionsAmong(at(c))))], otherRules = changes.length - alike.length > 0 && !cautions.length;
-  const moved = alike.filter((c) => direction(c) !== 'flat').map((c, i) => ({ c, i, d: distance(c) })).sort((a, b) => b.d - a.d).slice(0, MOST_MOVES).sort((a, b) => a.i - b.i).map((x) => x.c);
-  const show = (c: Change, v: number) => amount(v, c.series.definition.unit === 'percent' && c.series.definition.group === 'lender' ? 'finePercent' : c.series.definition.unit, c.currency === 'USD' ? 'USD' : 'INR');
+  const moved = alike.filter((c) => direction(c) !== 'flat').map((c, i) => ({ c, i, d: distance(c) })).sort((a, b) => place(a.c) - place(b.c) || b.d - a.d).slice(0, MOST_MOVES).sort((a, b) => place(a.c) - place(b.c) || a.i - b.i).map((x) => x.c);
+  const show = (c: Change, v: number) => amount(v, shownUnit(c.series.definition.key, c.series.definition.unit), c.currency === 'USD' ? 'USD' : 'INR');
   const text = [
     !moved.length && alike.length ? 'The measures we compare barely moved.' : null, ...cautions,
     otherRules ? 'Some figures of the two years were made by different accounting rules, so they are not compared.' : null,
   ].filter(Boolean).join(' ');
+  const from = moved.map((c) => sourceOf(at(c)[1]!)), oneSource = new Set(from.map((s) => JSON.stringify(s))).size < 2;
   return {
     kind: 'year', title: `Figures for the year to ${formatPeriod(first.afterEnd)}`, when: `Year to ${formatPeriod(first.afterEnd)}, against the year to ${formatPeriod(first.beforeEnd)}`,
-    text: text || null, source: sourceOf(at(moved[0] ?? first)[1]!), href: `${companyPage(k)}#changed`,
-    moves: moved.map((c) => ({ key: c.series.definition.key, label: c.series.definition.label, plain: c.series.definition.plain, text: `${show(c, c.after)}, ${describeChange(c)}${/^from/.test(describeChange(c)) ? '. It was' : ' from'} ${show(c, c.before)}` })),
+    text: text || null, source: oneSource ? from[0] ?? sourceOf(at(first)[1]!) : null, href: `${companyPage(k)}#changed`,
+    moves: moved.map((c, i) => ({ ...(oneSource ? {} : { source: from[i] }), key: c.series.definition.key, label: c.series.definition.label, plain: c.series.definition.plain, text: `${show(c, c.after)}, ${describeChange(c)}${/^from/.test(describeChange(c)) ? '. It was' : ' from'} ${show(c, c.before)}` })),
   };
 }
 const sourceOf = (p: MetricPoint): Source | null => (p.provenance ? { name: p.provenance.source, url: p.provenance.sourceUrl } : null);

@@ -1,5 +1,6 @@
 import type { CompanyView, MetricSeries } from '../../contracts/company.ts';
 import type { MetricGroup } from '../../contracts/metrics.ts';
+import { shownUnit } from '../../lib/format.ts';
 
 export const GROUPS: readonly { group: MetricGroup; title: string; intro: string }[] = [
   { group: 'growth', title: 'Growth', intro: 'Is the business getting bigger, and is profit keeping up with sales?' },
@@ -41,19 +42,21 @@ export function yearlyChanges(metrics: readonly MetricSeries[]): Change[] {
   });
 }
 
-/** Which way it moved, never whether that is good. A move too small to matter is not called either. */
+/** Which way it moved, never whether that is good. A move too small to matter is not called either. For a share shown to the second decimal, such as bad loans, a twentieth of a point counts. */
 export function direction(c: Change): 'rose' | 'fell' | 'flat' {
-  const size = Math.abs(c.after - c.before);
-  const small = c.series.definition.unit === 'percent' ? size < 0.5 : c.before !== 0 && size / Math.abs(c.before) < 0.01;
+  const size = Math.abs(c.after - c.before), { key, unit } = c.series.definition;
+  // Rounded, because 4.35 less 4.3 is a hair under 0.05 to a computer.
+  const small = unit === 'percent' ? Number(size.toFixed(4)) < (shownUnit(key, unit) === 'finePercent' ? 0.05 : 0.5) : c.before !== 0 && size / Math.abs(c.before) < 0.01;
   return small ? 'flat' : c.after > c.before ? 'rose' : 'fell';
 }
 
 /** How a figure moved, in its own unit: points for percentages, percent for money. Words, so it never depends on colour. */
 export function describeChange({ series, before, after }: Pick<Change, 'series' | 'before' | 'after'>): string {
   const diff = after - before;
-  const { unit } = series.definition;
+  const { key, unit } = series.definition;
   const way = diff > 0 ? 'up' : 'down';
   const size = Math.abs(diff);
+  if (shownUnit(key, unit) === 'finePercent') return size < 0.005 ? 'no change' : `${way} ${size.toFixed(2)} points`;
   if (unit === 'percent') return size < 0.05 ? 'no change' : `${way} ${size.toFixed(1)} points`;
   if (unit === 'days') return Math.round(size) === 0 ? 'no change' : `${way} ${Math.round(size)} ${Math.round(size) === 1 ? 'day' : 'days'}`;
   if (unit === 'currency') {

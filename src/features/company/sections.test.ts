@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FilingSummary, MetricPoint, MetricSeries } from '../../contracts/index.ts';
 import { METRIC_BY_KEY } from '../../contracts/metrics.ts';
-import { comparableReports, describeChange, groupsFor, yearlyChanges } from './sections.ts';
+import { comparableReports, describeChange, direction, groupsFor, yearlyChanges } from './sections.ts';
 
 const series = (key: string, values: [string, number | null][], periodType: 'ANNUAL' | 'QUARTER' = 'ANNUAL', currency: string | null = null): MetricSeries => {
   const history = values.map(([periodEnd, value]): MetricPoint => ({ key, periodType, periodEnd, value, currency, status: value === null ? 'INSUFFICIENT_DATA' : 'OK', reason: value === null ? 'Missing: capex.' : null, formulaVersion: 'v', provenance: null }));
@@ -43,4 +43,13 @@ test('two readable reports for different years are needed to compare text', () =
   assert.equal(comparableReports([f('a', '2026-03-31'), f('b', '2026-03-31'), f('u', '2025-03-31', { isUpload: true })]), null);
   const pair = comparableReports([f('old', '2025-03-31'), f('new', '2026-03-31')]);
   assert.deepEqual([pair?.older.id, pair?.newer.id], ['old', 'new']);
+});
+
+test('bad loans, margins and the like are judged and told to the second decimal, other percentages as before', () => {
+  const of = (key: string, before: number, after: number) => { const c = { series: series(key, []), before, after, currency: null, beforeEnd: '', afterEnd: '' }; return [direction(c), describeChange(c)]; };
+  assert.deepEqual(of('gross_npa', 1.33, 1.15), ['fell', 'down 0.18 points']);
+  assert.deepEqual(of('nim', 4.3, 4.35), ['rose', 'up 0.05 points']);
+  assert.deepEqual(of('net_npa', 0.4, 0.44), ['flat', 'up 0.04 points']);
+  assert.deepEqual(of('net_npa', 0.4, 0.4), ['flat', 'no change']);
+  assert.deepEqual(of('casa', 34.8, 34.4), ['flat', 'down 0.4 points']);
 });
