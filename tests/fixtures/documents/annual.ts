@@ -20,7 +20,7 @@ export const ANNUAL: string[][] = report(2026, {
   board: ['Mr. Ravi Menon resigned as Chief Financial Officer of the Company with effect from January 12, 2026.', 'The Auditor’s Report does not contain any qualifications, reservations or adverse remarks.', 'All related party transactions were in the ordinary course of business and at arm’s length.', 'There were 2 instances of fraud by employees during the year, and the amount involved was ₹3 crore.'],
   group: ['We draw attention to Note 12, which refers to the qualified opinion issued by the auditor of Sample Valves, a subsidiary.', 'Our opinion is not modified in respect of this matter.'],
   fraud: '(xi) The matters of fraud are described in the report of the Board, and clause 3 of the Order was considered by the auditor in the audit.',
-  notes: ['Claims against the Company not acknowledged as debts amounted to ₹42 crore as at March 31, 2026.', 'Income tax demands of ₹18 crore are under appeal before the tribunal.', 'The figures of the previous year have been restated because Sample Valves was merged into the group.'],
+  notes: ['(₹ in millions, except share data, unless otherwise stated)', 'Claims against the Company not acknowledged as debts amounted to ₹ 4,200 as at March 31, 2026.', 'Income tax demands of ₹18 crore are under appeal before the tribunal.', 'The figures of the previous year have been restated because Sample Valves was merged into the group.'],
 });
 /** The year before: none of that. */
 export const ANNUAL_BEFORE: string[][] = report(2025, {

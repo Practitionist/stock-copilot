@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { WarningId } from '../../../contracts/warnings.ts';
 import { ANNUAL, ANNUAL_BEFORE } from '../../../../tests/fixtures/documents/annual.ts';
 import { readDocument } from '../read/read.ts';
+import { itemsOf } from './index.ts';
 import { auditorPages, findWarnings, type Part } from './find.ts';
 
 const read = (text: string[][]) => readDocument(text.map((lines, i) => ({ page: i + 1, lines })), '2026-12-25');
@@ -44,6 +45,50 @@ describe('what an auditor says', () => {
     ['The accounts of the year before were audited by the predecessor auditor, who gave an unmodified opinion.', 'auditor-change', 'FOUND'],
     ['There has been no resignation of the statutory auditors during the year.', 'auditor-change', 'NONE'],
   ]));
+});
+
+describe('seen in real reports, told in made-up words', () => {
+  it('is told apart too', () => all([
+    ['Dues have generally been regularly deposited though there has been a delay in respect of remittance of Provident Fund.', 'dues', 'FOUND'],
+    ['The Company has provided loans and stood guarantee during the year and details of which are given below:', 'loans', 'FOUND'],
+    ['The Company has not granted any loans either repayable on demand or without specifying any terms of repayment.', 'loans', 'NOT_FOUND'],
+    ['(12) of section 143 of the Companies Act has been filed in Form ADT-4 with the Central Government during the year.', 'fraud', 'NOT_FOUND'],
+    ['There were some incidents of fraud requiring reporting by the Auditors under Section 143(12) of the Act.', 'fraud', 'FOUND', 'company'],
+    ['Reviewing internal control systems and any significant deficiencies or material weakness in the internal controls;', 'controls', 'NOT_FOUND', 'company'],
+    ['All related party transactions were at arm’s length basis and in the ordinary course of business except the transaction in Annexure B.', 'related', 'FOUND', 'company'],
+    ['Ms. Asha Rao resigned as an Executive Director with effect from the end of May 23, 2025.', 'resigned', 'FOUND', 'company'],
+    ['RBI levied a penalty of ₹ 91,00,000/- on the Bank for not adopting a uniform benchmark within a category.', 'penalties', 'FOUND', 'company'],
+    ['A monetary penalty of Rs. 2,000/- was imposed by SEBI on the Company for a late report.', 'penalties', 'FOUND', 'company'],
+    ['There were no penalties or strictures imposed by SEBI or the Stock Exchanges, except the following:', 'penalties', 'FOUND', 'company'],
+    ['No penalties or strictures have been imposed on the Company.', 'penalties', 'NONE', 'company'],
+    ['During the year there were Nil instances of penalty levied by the RBI on the Bank.', 'penalties', 'NOT_FOUND', 'company'],
+    ['Details of penalties and strictures imposed on the Company by Stock Exchanges or SEBI during the last three years', 'penalties', 'NOT_FOUND', 'company'],
+    ['Breach of the rules may lead to penalties imposed by regulators such as the RBI.', 'penalties', 'NOT_FOUND', 'company'],
+    ['Quantum of penalty imposed 29.81 48.69', 'penalties', 'FOUND', 'company'], ['Quantum of penalty imposed 0.00 48.69', 'penalties', 'NOT_FOUND', 'company'],
+  ]));
+  const one = (text: string, id: WarningId) => findWarnings([{ page: 7, text }]).items.find((i) => i.id === id)!.found[0];
+  it('says the unit of an amount that has none beside it, and never touches the quote', () => {
+    const claim = 'Income tax claims against the Company amounting to ₹ 5,200 are not acknowledged as debt as at March 31, 2026.';
+    assert.deepEqual([one(`(₹ in millions, except share data, unless otherwise stated)\n${claim}`, 'contingent').unit, one(claim, 'contingent').unit, one(claim.replace('5,200', '5,200 crore'), 'contingent').unit], ['₹ million', null, undefined]);
+    assert.equal(one(`(₹ in millions, except share data, unless otherwise stated)\n${claim}`, 'contingent').quote, claim);
+    assert.equal(one('RBI levied a penalty of ₹ 4,88,000/- (Rupees Four Lakh) on the Bank for a loan.', 'penalties').unit, undefined);
+    assert.equal(one('(Rs. in lakhs)\nClaims against the Company not acknowledged as debts 407.6 415.7', 'contingent').unit, '₹ lakh');
+  });
+  it('points to a table that the words only announce', () => {
+    const says = 'Details of dues which have not been deposited on account of disputes are given below:', audit = `${opening}\n${says}`;
+    assert.deepEqual([one(`${audit}\nExcise 12 13\nCustoms 14 15\nService tax 16 17`, 'tax').table, one(audit, 'tax').table], [7, 8]);
+    assert.equal(one('Claims against the Company not acknowledged as debts\n(a) GST 72.94 24.56\n(b) Sales tax 91.07 92.05\n(c) Others 3.1 4.2', 'contingent').table, 7);
+    assert.equal(one('Claims against the Company not acknowledged as debts\nare told in words.', 'contingent'), undefined);
+  });
+  it('shows the same words once, and points from the second place', () => {
+    const items = itemsOf(findWarnings(company('Income tax claims against the Company amounting to ₹ 52 crore are not acknowledged as debt as at March 31, 2026.')), null), of = (id: WarningId) => items.find((i) => i.id === id)!;
+    assert.deepEqual([of('contingent').quotes.length, of('tax').state, of('tax').quotes.length, of('tax').see, of('contingent').see], [1, 'FOUND', 0, ['contingent'], []]);
+  });
+  it('keeps the auditor of a group company apart, whose clean words are not those of the company', () => {
+    const page = (n: number, who: string, words: string) => ({ page: n, text: `To the Members of ${who} Limited\n${opening}\n${words}` });
+    const { items } = findWarnings([page(1, 'Example Pumps', 'We looked at the books.'), page(2, 'Sample Valves', 'The Company has not defaulted in the repayment of loans to any lender.\nWe draw attention to Note 3, which describes a flood.')]), of = (id: WarningId) => items.find((i) => i.id === id)!;
+    assert.deepEqual([of('defaults').none, of('emphasis').found.map((q) => q.place)], [[], ['SUBSIDIARY']]);
+  });
 });
 
 describe('what the company says', () => {

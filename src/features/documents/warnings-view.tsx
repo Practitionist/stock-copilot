@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { LinkButton } from '@/components/ui/button';
 import { textLink } from '@/components/ui/styles';
-import { WARNING_PLACES, WARNING_TEXT, type WarningItem, type WarningQuote, type WarningsView } from '@/contracts';
+import { unitNote, WARNING_PLACES, WARNING_TEXT, type WarningItem, type WarningQuote, type WarningsView } from '@/contracts';
 import { FlagCard } from '@/features/company/red-flags';
 import { formatPeriod } from '@/lib/format';
 import { pageHref } from './opening-view';
@@ -13,10 +13,11 @@ function Page({ of, page, children }: { of: Report; page: number; children?: str
 }
 /** The words of the report, whose they are, and the page. Dots show where a long sentence was cut. */
 function Words({ q, of }: { q: WarningQuote; of: Report }) {
+  const unit = unitNote(q);
   return (
     <figure className="mt-3">
       <blockquote className="border-l-2 border-rule-strong pl-3 break-words">{/^[\p{Ll},;)]/u.test(q.quote) ? '… ' : ''}{q.quote}{/[.!?:;)”"\d]$/.test(q.quote) ? '' : ' …'}</blockquote>
-      <figcaption className="mt-1 pl-3 text-[13px] text-ink-faint">{WARNING_PLACES[q.place]}, <Page of={of} page={q.page} /></figcaption>
+      <figcaption className="mt-1 pl-3 text-[13px] text-ink-faint">{WARNING_PLACES[q.place]}, <Page of={of} page={q.page} />{q.table && q.table !== q.page ? <>. The table is on <Page of={of} page={q.table} /></> : q.table ? '. The table is on that page' : ''}.{unit ? <strong className="block font-semibold text-ink-soft">{unit.replace(/^./, (c) => c.toUpperCase())}.</strong> : null}</figcaption>
     </figure>
   );
 }
@@ -39,10 +40,11 @@ export function WarningsPage({ view }: { view: WarningsView }) {
         <h2 id="found" className="text-xl">{found.length ? `Look at these twice (${found.length})` : 'We found nothing to look at twice'}</h2>
         <ul className="mt-2 divide-y divide-rule border-b border-rule">
           {found.map((i) => (
-            <li key={i.id} className="py-5">
+            <li key={i.id} id={`item-${i.id}`} className="scroll-mt-20 py-5">
               <h3 className="text-lg">{WARNING_TEXT[i.id].title}</h3>
               <p className="mt-1 text-sm text-ink-soft">{WARNING_TEXT[i.id].why}</p>
               {i.quotes.map((q, n) => <Words key={n} q={q} of={d} />)}
+              {i.see.length ? <p className="mt-3">{i.quotes.length ? 'See also' : 'The words are shown'} under {i.see.map((id, n) => <span key={id}>{n ? ' and ' : ''}<a href={`#item-${id}`} className={textLink}>{WARNING_TEXT[id].title}</a></span>)}{i.quotes.length ? '' : ' above'}.</p> : null}
               {i.more ? <p className="mt-2 text-[13px] text-ink-faint">And in {i.more} more {i.more === 1 ? 'place' : 'places'}.</p> : null}
               {i.also ? <div className="mt-4"><p className="text-sm">The report also says:</p><Words q={i.also} of={d} /></div> : null}
               <Before item={i} previous={previous} />

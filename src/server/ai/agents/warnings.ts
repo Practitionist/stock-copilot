@@ -1,4 +1,4 @@
-import { WARNING_PLACES, WARNING_TEXT, type AskedDocument, type Citation, type WarningQuote, type WarningsView } from '@/contracts';
+import { unitNote, WARNING_PLACES, WARNING_TEXT, type AskedDocument, type Citation, type WarningQuote, type WarningsView } from '@/contracts';
 import { getWarnings } from '@/server/filings';
 import { list } from '@/lib/board/rules';
 import { GROUNDING_VALIDATOR_VERSION } from '../validation/grounding';
@@ -15,14 +15,14 @@ export async function warningsOf(userId: string, documents: readonly AskedDocume
   if (!report) return null;
   const view = await getWarnings(userId, report.id), citations: Citation[] = [];
   const block = (q: WarningQuote) => {
-    const id = `p${citations.length + 1}`;
-    citations.push({ type: 'passage', id, filingId: view.document.id, filingTitle: view.document.title, page: q.page, section: WARNING_PLACES[q.place], quote: q.quote, provenance: { source: 'upload', sourceUrl: view.document.sourceUrl, asOf: view.document.periodEnd ?? 'unknown', licence: 'USER' } });
-    return { text: `${WARNING_PLACES[q.place]}: "${q.quote}"`, citationIds: [id] };
+    const id = `p${citations.length + 1}`, unit = unitNote(q), said = `${WARNING_PLACES[q.place]}${unit ? ` (${unit})` : ''}`;
+    citations.push({ type: 'passage', id, filingId: view.document.id, filingTitle: view.document.title, page: q.page, section: said, quote: q.quote, provenance: { source: 'upload', sourceUrl: view.document.sourceUrl, asOf: view.document.periodEnd ?? 'unknown', licence: 'USER' } });
+    return { text: `${said}: "${q.quote}"`, citationIds: [id] };
   };
   const of = (state: WarningsView['items'][number]['state']) => view.items.filter((i) => i.state === state), names = (state: Parameters<typeof of>[0]) => list(of(state).map((i) => WARNING_TEXT[i.id].title.replace(/^./, (c) => c.toLowerCase())));
   const found = of('FOUND'), none = of('NONE');
   const sections = [
-    ...found.map((i) => ({ title: WARNING_TEXT[i.id].title, blocks: [...i.quotes.slice(0, 2).map(block), { text: WARNING_TEXT[i.id].why, citationIds: [] }] })),
+    ...found.map((i) => ({ title: WARNING_TEXT[i.id].title, blocks: [...i.quotes.slice(0, 2).map(block), ...i.quotes.slice(0, 2).flatMap((q) => (q.table ? [{ text: `The table is on page ${q.table}.`, citationIds: [] }] : [])), ...(i.see.length ? [{ text: `See ${i.quotes.length ? 'also ' : ''}“${list(i.see.map((s) => WARNING_TEXT[s].title))}” above.`, citationIds: [] }] : []), { text: WARNING_TEXT[i.id].why, citationIds: [] }] })),
     ...(none.length ? [{ title: 'The report says there is none', blocks: none.flatMap((i) => i.quotes.slice(0, 1).map(block)) }] : []),
   ];
   return {

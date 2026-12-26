@@ -1,20 +1,24 @@
 import { z } from 'zod';
 
 /** What an annual report itself says about things people look at twice. Found by fixed rules. No verdict, no score. */
-export const WARNING_IDS = ['opinion', 'emphasis', 'going-concern', 'key-matters', 'auditor-change', 'controls', 'dues', 'loans', 'fraud', 'defaults', 'related', 'pledge', 'contingent', 'tax', 'restated', 'exceptional', 'resigned'] as const;
+export const WARNING_IDS = ['opinion', 'emphasis', 'going-concern', 'key-matters', 'auditor-change', 'controls', 'dues', 'loans', 'fraud', 'defaults', 'related', 'pledge', 'contingent', 'tax', 'restated', 'exceptional', 'resigned', 'penalties'] as const;
 export type WarningId = (typeof WARNING_IDS)[number];
 /**
  * FOUND: the report says it. NONE: the report says there is none. NOT_FOUND: we did not find anything either way, so it may
  * still be there. USUAL: every report of this kind has it.
  */
 export type WarningState = 'FOUND' | 'NONE' | 'NOT_FOUND' | 'USUAL';
-/** Whose words: the auditor on the company alone, the auditor on the whole group, or the company itself. */
-export const WARNING_PLACES = { STANDALONE: 'Auditor, company alone', CONSOLIDATED: 'Auditor, whole group', COMPANY: 'The company' } as const;
+/** Whose words: the auditor on the company alone, the auditor on the whole group, the auditor of a group company whose accounts are printed too, or the company itself. */
+export const WARNING_PLACES = { STANDALONE: 'Auditor, company alone', CONSOLIDATED: 'Auditor, whole group', SUBSIDIARY: 'Auditor of a group company', COMPANY: 'The company' } as const;
 export type WarningPlace = keyof typeof WARNING_PLACES;
 
-export const WARNINGS_VERSION = 1;
-const quote = z.object({ page: z.number(), place: z.enum(['STANDALONE', 'CONSOLIDATED', 'COMPANY']), /** Exactly as it stands in the report. */ quote: z.string() });
+export const WARNINGS_VERSION = 2;
+const quote = z.object({ page: z.number(), place: z.enum(['STANDALONE', 'CONSOLIDATED', 'SUBSIDIARY', 'COMPANY']), /** Exactly as it stands in the report. */ quote: z.string(),
+  /** Set when an amount in it has no unit beside it: the unit its page or table gives, such as "₹ million", or null when we could not find one. */ unit: z.string().nullable().optional(),
+  /** The page of the table that the words only announce. */ table: z.number().optional() });
 export type WarningQuote = z.infer<typeof quote>;
+/** "₹ 103,344" on a page in millions is read as a lakh of rupees. The figure stays as printed, and this says how to read it. */
+export const unitNote = (q: WarningQuote): string | null => (q.unit === undefined ? null : q.unit ? `amounts in ${q.unit}, as the page says` : 'check the unit on the page');
 /** Kept with the document, and deleted with it. */
 export const warningsSchema = z.object({ v: z.literal(WARNINGS_VERSION), items: z.array(z.object({ id: z.enum(WARNING_IDS), found: z.array(quote), none: z.array(quote) })), /** We found an auditor's report in it. */ audited: z.boolean() });
 export type WarningsIn = z.infer<typeof warningsSchema>;
@@ -40,9 +44,10 @@ export const WARNING_TEXT: Record<WarningId, { title: string; why: string }> = {
   tax: { title: 'Tax disputes', why: 'Tax cases can run for years. If the company loses, the amount has to be paid.' },
   restated: { title: 'Past figures changed', why: 'Older figures were changed after they were first published. A merger is a common reason. Comparisons with the old figures no longer hold.' },
   exceptional: { title: 'One-off items', why: 'A one-off gain or loss can make a year look better or worse than the normal business was.' },
+  penalties: { title: 'Fines by regulators', why: 'The RBI, SEBI and stock exchanges fine companies that break their rules. Most fines are small beside the profit, so people read the reason. A company can have to list three years of them.' },
   resigned: { title: 'Directors or finance chief who resigned', why: 'People leave for many reasons. An early exit, or a reason given in the letter, is worth reading.' },
 };
-export interface WarningItem { id: WarningId; state: WarningState; /** What it rests on. Empty when we found nothing. */ quotes: WarningQuote[]; /** Further places that are not shown. */ more: number; /** Where it was found: what the report says to the contrary, such as that its own opinion is clean. */ also: WarningQuote | null; /** The same check of the report of the year before. Null without one. */ before: { state: WarningState; quote: WarningQuote | null } | null }
+export interface WarningItem { id: WarningId; state: WarningState; /** What it rests on. Empty when we found nothing. */ quotes: WarningQuote[]; /** Further places that are not shown. */ more: number; /** The same words already stand under these. They are shown once. */ see: WarningId[]; /** Where it was found: what the report says to the contrary, such as that its own opinion is clean. */ also: WarningQuote | null; /** The same check of the report of the year before. Null without one. */ before: { state: WarningState; quote: WarningQuote | null } | null }
 export interface WarningsView {
   document: { id: string; title: string; sourceUrl: string | null; periodEnd: string | null }; previous: WarningsView['document'] | null; audited: boolean; items: WarningItem[];
   /** Our accounting checks on the figures of this same report. NOT_READ: its figures have not been read yet. */

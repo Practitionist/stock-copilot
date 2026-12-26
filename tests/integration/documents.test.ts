@@ -253,6 +253,7 @@ describe('asking about it', () => {
     const { answer, seen } = await ask(asha, 'Any warnings in this report?', [now.id], [{ text: 'must not be called' }]);
     assert.deepEqual([answer.charged, seen.length, answer.outcome], [false, 0, 'FACTS_ONLY']);
     assert.ok(answer.citations.length > 5 && answer.citations.every((c) => c.type === 'passage' && c.page !== null));
+    assert.ok(answer.citations.some((c) => c.type === 'passage' && c.section === 'The company (amounts in ₹ million, as the page says)' && c.quote.includes('₹ 4,200')));
     assert.match(answer.answer.gaps.join(' '), /We found nothing about these, either way: .*pledged.*They may still be in the report/);
 
     await filingService.deleteUpload(asha.id, before.id);

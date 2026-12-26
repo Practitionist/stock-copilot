@@ -1,5 +1,5 @@
 import 'server-only';
-import { warningsSchema, type WarningItem, type WarningsIn, type WarningsView, type WarningState } from '@/contracts';
+import { warningsSchema, type WarningId, type WarningItem, type WarningQuote, type WarningsIn, type WarningsView, type WarningState } from '@/contracts';
 import type { Filing } from '@/generated/prisma/client';
 import { db } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
@@ -29,10 +29,14 @@ function spread<Q extends { place: string }>(all: readonly Q[], most: number): Q
 }
 /** Pure: what is shown of this year, beside the same check of the year before. */
 export function itemsOf(now: WarningsIn, before: WarningsIn | null): WarningItem[] {
+  const shown: { id: WarningId; q: WarningQuote }[] = [], same = (a: WarningQuote, b: WarningQuote) => a.page === b.page && (a.quote.includes(b.quote) || b.quote.includes(a.quote));
   return now.items.map((i) => {
-    const state = stateOf(i), was = before?.items.find((b) => b.id === i.id), side = state === 'NONE' ? i.none : i.found;
+    const state = stateOf(i), was = before?.items.find((b) => b.id === i.id), all = state === 'NONE' ? i.none : i.found;
+    const earlier = (q: WarningQuote) => (state === 'FOUND' ? shown.find((s) => same(s.q, q))?.id : undefined), side = all.filter((q) => !earlier(q)), quotes = spread(side, SHOWN);
+    const see = [...new Set(all.flatMap((q) => earlier(q) ?? []))];
+    if (state === 'FOUND') shown.push(...quotes.map((q) => ({ id: i.id, q })));
     const wasState = was && stateOf(was);
-    return { id: i.id, state, quotes: spread(side, SHOWN), more: Math.max(0, side.length - SHOWN), also: state === 'FOUND' ? i.none.find((q) => q.place !== 'COMPANY') ?? i.none[0] ?? null : null, before: was && wasState ? { state: wasState, quote: (wasState === 'NONE' ? was.none : was.found)[0] ?? null } : null };
+    return { id: i.id, state, quotes, see, more: Math.max(0, side.length - SHOWN), also: state === 'FOUND' ? i.none.find((q) => q.place !== 'COMPANY') ?? i.none[0] ?? null : null, before: was && wasState ? { state: wasState, quote: (wasState === 'NONE' ? was.none : was.found)[0] ?? null } : null };
   });
 }
 
