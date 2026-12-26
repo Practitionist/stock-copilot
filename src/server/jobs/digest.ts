@@ -30,9 +30,9 @@ export async function sendDigests(now = new Date()): Promise<Counts> {
   const byUser = new Map<string, { filings: number; companies: number; attention: number }>();
   for (const f of filings) byUser.set(f.userId, { filings: f.filings, companies: f.companies, attention: 0 });
   for (const c of checks) byUser.set(c.userId, { filings: 0, companies: 0, ...byUser.get(c.userId), attention: c.attention });
-  const optedOut = new Set((await db.userPreference.findMany({ where: { userId: { in: [...byUser.keys()] }, digest: false }, select: { userId: true } })).map((p) => p.userId));
+  const chose = new Set((await db.userPreference.findMany({ where: { userId: { in: [...byUser.keys()] }, digest: true }, select: { userId: true } })).map((p) => p.userId));
 
-  const data = [...byUser].filter(([userId]) => !optedOut.has(userId)).map(([userId, d]): NotificationInput => ({
+  const data = [...byUser].filter(([userId]) => chose.has(userId)).map(([userId, d]): NotificationInput => ({
     userId, type: 'DIGEST', title: 'Your week', href: '/inbox', severity: 'INFO', dedupeKey: `digest:${weekKey(now)}`,
     body: [
       ...(d.filings > 0 ? [`${count(d.filings, 'new filing', 'new filings')} from ${count(d.companies, 'company', 'companies')} you follow.`] : []),

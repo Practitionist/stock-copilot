@@ -31,7 +31,7 @@ export function AccountMenu({ user, side }: { user: SessionUser; side?: 'bottom'
   ];
   return (
     <DropdownMenu
-      items={items} side={side} triggerLabel={`Account menu for ${user.name || user.email}`}
+      items={items} side={side} landmark="Account" triggerLabel={`Account menu for ${user.name || user.email}`}
       triggerClassName="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-rule-strong font-semibold uppercase hover:bg-sunken sm:size-9"
       trigger={(user.name || user.email).trim().charAt(0)}
     />

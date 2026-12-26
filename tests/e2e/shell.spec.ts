@@ -1,6 +1,7 @@
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test';
 import pg from 'pg';
-import { ownAddress, signUp } from './privacy.support';
+import { accessible, ownAddress, signUp, still } from './privacy.support';
+import { withServer } from './server.support';
 
 /** Every refusal by the content policy, from the browser's own event and from its console. */
 async function watchPolicy(page: Page): Promise<string[]> {
@@ -139,4 +140,73 @@ test('someone who opened hundreds of screens in an hour is told how long to wait
     await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(/wrong/);
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   }
+});
+
+test('at 200% zoom the main menu is on screen at once, early for the keyboard, and names what is under More', async ({ page }) => {
+  test.slow();
+  await signUp(page);
+  await page.setViewportSize({ width: 640, height: 400 });
+  for (const path of ['/portfolio', '/ask']) {
+    await page.goto(path, { waitUntil: 'networkidle' });
+    const menu = page.getByRole('navigation', { name: 'Main' });
+    await expect(menu.getByRole('link', { name: 'Portfolio' })).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole('button', { name: 'More' })).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole('button', { name: 'More' })).toHaveAccessibleDescription(/theses.*watchlists.*settings/i);
+    await expect(menu.getByRole('button', { name: 'More' })).not.toHaveAccessibleDescription(/portfolio/i);
+  }
+  // Skip link, then the menu.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement!.closest('nav')?.getAttribute('aria-label'))).toBe('Main');
+  // On a narrower screen there is no room for Portfolio in the bar, so More says it holds it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'More' })).toHaveAccessibleDescription(/portfolio/i);
+  // A wide, low window has the side bar, whole.
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'More' })).toBeInViewport({ ratio: 1 });
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the highlighted item of the account menu stands out, ${scheme}`, async ({ browser, baseURL }) => {
+    test.slow();
+    const context = await browser.newContext({ colorScheme: scheme, baseURL });
+    const page = await context.newPage();
+    await signUp(page);
+    await page.goto('/companies', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Account menu/ }).focus();
+    await page.keyboard.press('Enter');
+    const item = page.getByRole('menuitem', { name: 'Settings' });
+    await expect(item).toHaveAttribute('data-highlighted', '');
+    await still(page);
+    // The ring against what is around it, measured from the pixels the browser would paint.
+    const contrast = await item.evaluate((e) => {
+      const paint = (colour: string) => { const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!; c.fillStyle = colour; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const light = (rgb: number[]) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const ring = /((?:oklch|oklab|lab|lch|rgba?|color)\([^)]*\))[^,]*inset/.exec(getComputedStyle(e).boxShadow)?.[1];
+      if (!ring) return 0;
+      const [a, b] = [light(paint(ring)), light(paint(getComputedStyle(e.closest('[role=menu]')!).backgroundColor))].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    expect(contrast, await item.evaluate((e) => getComputedStyle(e).boxShadow)).toBeGreaterThanOrEqual(3);
+    // Nothing of the open menu, or of the page behind it, is outside a named place.
+    await accessible(page);
+    await context.close();
+  });
+}
+
+test('forgot password and grievance are honest without a contact address, and show it once it is set', async ({ page }) => {
+  await page.goto('/forgot-password');
+  await expect(page.getByText(/password cannot be reset yet on this test version/i)).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: 'grievance page' })).toHaveCount(0);
+  await page.goto('/legal/grievance');
+  await expect(page.getByText(/no contact address.*published yet/i)).toBeVisible();
+  await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0);
+  await withServer({ GRIEVANCE_CONTACT_EMAIL: 'help@example.com', GRIEVANCE_OFFICER_NAME: 'Test Officer' }, async (url) => {
+    for (const path of ['/forgot-password', '/legal/grievance']) {
+      await page.goto(`${url}${path}`);
+      await expect(page.getByRole('main')).toContainText('Test Officer');
+      await expect(page.getByRole('main').getByRole('link', { name: 'help@example.com' })).toHaveAttribute('href', 'mailto:help@example.com');
+    }
+  });
 });

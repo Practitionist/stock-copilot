@@ -91,7 +91,7 @@ async function Lists({ userId }: { userId: string }) {
   return (
     <>
       {lists.map((list) => (
-        <Section key={list.id} title={list.name}>
+        <Section key={list.id} id={`list-${list.id}`} title={list.name}>
           <div className="flex flex-wrap items-center justify-between gap-2"><AddCompany listId={list.id} listName={list.name} /><ListSettings listId={list.id} listName={list.name} /></div>
           {list.items.length === 0 ? <p className="text-ink-soft">No companies yet. Search above to add one.</p> : (
             <>

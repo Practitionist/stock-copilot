@@ -3,7 +3,7 @@ model UserPreference {
   market       String   @default("IN") // default market shown first
   explainLevel String   @default("PLAIN") @map("explain_level") // PLAIN | DETAILED
   baseCurrency String   @default("INR") @map("base_currency")
-  digest       Boolean  @default(true)
+  digest       Boolean  @default(false)
   theme        String   @default("system")
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)

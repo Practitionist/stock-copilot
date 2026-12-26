@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { focusNext } from '@/components/ui/focus-next';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SkeletonText } from '@/components/ui/skeleton';
@@ -29,6 +30,14 @@ export function Sessions() {
     setData({ rows: list.data ?? [], current: current.data?.session.token ?? null });
   }, []);
   const { run } = action;
+  const list = useRef<HTMLUListElement>(null);
+  /** Which button was pressed: it stays focusable while it works, and the list takes the keyboard once it is gone. */
+  const [ending, setEnding] = useState<string | null>(null);
+  const end = (which: string, revoke: () => Promise<unknown>) => {
+    if (action.pending) return;
+    setEnding(which);
+    void run(async () => { await revoke(); await load(); focusNext(() => list.current); });
+  };
   useEffect(() => {
     const refresh = () => void run(load);
     refresh();
@@ -41,7 +50,7 @@ export function Sessions() {
   const others = data.rows.filter((r) => r.token !== data.current);
   return (
     <>
-      <ul>
+      <ul ref={list} tabIndex={-1} aria-label="Your sessions">
         {data.rows.map((row) => (
           <li key={row.token} className="flex flex-wrap items-center justify-between gap-2 border-b border-rule py-3">
             <span>
@@ -49,13 +58,13 @@ export function Sessions() {
               <span className="block text-sm text-ink-soft">Signed in {formatDateTime(row.createdAt)}</span>
             </span>
             {row.token === data.current ? <Badge tone="pen">This device</Badge> : (
-              <Button variant="secondary" size="sm" disabled={action.pending} onClick={() => void run(async () => { await authClient.revokeSession({ token: row.token }); await load(); })}>Sign out</Button>
+              <Button variant="secondary" size="sm" pending={action.pending && ending === row.token} onClick={() => end(row.token, () => authClient.revokeSession({ token: row.token }))}>Sign out</Button>
             )}
           </li>
         ))}
       </ul>
       <ErrorText>{action.error}</ErrorText>
-      {others.length > 0 ? <div><Button variant="secondary" pending={action.pending} onClick={() => void run(async () => { await authClient.revokeOtherSessions(); await load(); })}>Sign out everywhere else</Button></div> : null}
+      {others.length > 0 ? <div><Button variant="secondary" pending={action.pending && ending === 'all'} onClick={() => end('all', () => authClient.revokeOtherSessions())}>Sign out everywhere else</Button></div> : null}
     </>
   );
 }

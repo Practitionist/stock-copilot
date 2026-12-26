@@ -1,4 +1,5 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
 import { ChevronDown, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { colorVar, type ChartColor } from '@/components/charts/types';
@@ -43,7 +44,7 @@ function AddCompany({ onAdd }: { onAdd: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) box.current?.querySelector('input')?.focus(); }, [open]);
-  if (!open) return <button ref={button} type="button" onClick={() => setOpen(true)} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border border-dashed border-rule-strong px-2.5 text-sm hover:bg-sunken sm:min-h-8"><Plus aria-hidden className="size-4" />Add company</button>;
+  if (!open) return <button ref={button} data-add-company type="button" onClick={() => setOpen(true)} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border border-dashed border-rule-strong px-2.5 text-sm hover:bg-sunken sm:min-h-8"><Plus aria-hidden className="size-4" />Add company</button>;
   const close = () => { setOpen(false); requestAnimationFrame(() => button.current?.focus()); };
   return (
     <div ref={box} className="flex w-full items-center sm:w-64" onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
@@ -71,7 +72,7 @@ export function BoardHeader({ board, busy, onChange, onStep, actions, corner }: 
   return (
     <header className="border-b border-rule bg-paper px-4 py-2 sm:px-6">
       <div className="flex min-h-11 items-center gap-1 sm:min-h-9">
-        <Title key={board.title} title={board.title} onRename={(title) => onChange([{ op: 'setTitle', title }])} />
+        <Title title={board.title} onRename={(title) => onChange([{ op: 'setTitle', title }])} />
         {busy ? <span role="status" className="mr-1 text-[13px] text-ink-faint">Saving</span> : null}
         <button type="button" onClick={() => onStep('undo')} disabled={!board.canUndo} aria-label="Undo the last change" title="Undo" className={cn(iconButton, 'disabled:opacity-40')}><Undo2 aria-hidden className="size-4.5" /></button>
         <button type="button" onClick={() => onStep('redo')} disabled={!board.canRedo} aria-label="Redo" title="Redo" className={cn(iconButton, 'disabled:opacity-40')}><Redo2 aria-hidden className="size-4.5" /></button>
@@ -85,7 +86,7 @@ export function BoardHeader({ board, busy, onChange, onStep, actions, corner }: 
           {board.companies.map((c) => (
             <li key={c.id} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border border-rule pl-2.5 text-sm sm:min-h-8">
               {coloured ? <span aria-hidden className="size-2.5 rounded-[3px]" style={{ background: colorVar(((ids.indexOf(c.id) % 7) + 1) as ChartColor) }} /> : null}{c.short}
-              <button type="button" onClick={() => onChange([{ op: 'setCompanies', companyIds: ids.filter((id) => id !== c.id) }])} aria-label={`Take ${c.short} off the board`} className="inline-flex size-11 items-center justify-center rounded-md text-ink-faint hover:bg-sunken hover:text-ink sm:size-8"><X aria-hidden className="size-3.5" /></button>
+              <button type="button" onClick={(e) => { const header = e.currentTarget.closest('header'); focusNext(() => header?.querySelector('[data-add-company]')); onChange([{ op: 'setCompanies', companyIds: ids.filter((id) => id !== c.id) }]); }} aria-label={`Take ${c.short} off the board`} className="inline-flex size-11 items-center justify-center rounded-md text-ink-faint hover:bg-sunken hover:text-ink sm:size-8"><X aria-hidden className="size-3.5" /></button>
             </li>
           ))}
         </ul>

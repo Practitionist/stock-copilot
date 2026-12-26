@@ -1,4 +1,6 @@
 'use client';
+import { focusNext } from '@/components/ui/focus-next';
+import { useRowFocus } from '@/components/ui/use-row-focus';
 import { FileText } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -63,6 +65,8 @@ export function UploadForm({ company: initial, config, from, onAdded }: { compan
       setFile(null);
       setTitle('');
       if (input.current) input.current.value = '';
+      // The button has nothing left to send, so the keyboard moves to what it just made.
+      focusNext(() => document.querySelector(`a[href="/documents/${CSS.escape(id)}"]`));
       router.refresh();
     } catch (err) {
       if (!abort.current.signal.aborted) setError(errorText(err));
@@ -75,8 +79,8 @@ export function UploadForm({ company: initial, config, from, onAdded }: { compan
         <Input ref={input} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => choose(e.target.files?.[0] ?? null)} className="file:mr-3 file:rounded-sm file:border-0 file:bg-pen-wash file:px-2 file:py-1 file:font-semibold file:text-pen" />
       </Field>
       {company
-        ? <p className="flex flex-wrap items-center gap-x-3"><span className="text-ink-soft">Company:</span><strong>{company.name}</strong><Button variant="quiet" size="sm" disabled={busy} onClick={() => setCompany(null)}>Change</Button></p>
-        : <CompanySearch hideLabel={false} label="Company it belongs to (optional)" placeholder="Company name or symbol" onSelect={setCompany} />}
+        ? <p className="flex flex-wrap items-center gap-x-3"><span className="text-ink-soft">Company:</span><strong>{company.name}</strong><Button variant="quiet" size="sm" disabled={busy} onClick={(e) => { const form = e.currentTarget.form; setCompany(null); focusNext(() => form?.querySelector('[role=combobox]')); }}>Change</Button></p>
+        : <CompanySearch hideLabel={false} label="Company it belongs to (optional)" placeholder="Company name or symbol" onSelect={(c) => { setCompany(c); focusNext(() => input.current); }} />}
       <Field label="Name" optional><Input maxLength={200} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} placeholder="Annual report 2026" /></Field>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" pending={busy} disabled={!file || unusable !== null}>Upload</Button>
@@ -143,12 +147,15 @@ export function DeleteDocument({ id, title, then }: Pick<DocumentRow, 'id' | 'ti
   const [pending, setPending] = useState(false);
   const router = useRouter();
   const toast = useToast();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const moveOn = useRowFocus();
   return (
     <Dialog
       open={open} onOpenChange={setOpen} title="Delete this document?" description="This cannot be undone. The text, the file or link and any figures you confirmed from it are removed for good. In saved answers, notes, theses and shared boards, everything that rests on it goes too: quotes, sentences in any words and results, also where another source is named beside it. Your own questions stay. A copy you made outside this site stays where it is."
-      trigger={<Button variant="quiet" size="sm" aria-label={`Delete ${title}`}>Delete</Button>}
+      trigger={<Button ref={trigger} data-removes-row variant="quiet" size="sm" aria-label={`Delete ${title}`}>Delete</Button>}
       footer={<><DialogClose render={<Button variant="secondary" />}>Keep it</DialogClose><Button variant="danger" pending={pending} onClick={async () => {
         setPending(true);
+        if (trigger.current) moveOn(trigger.current);
         try { await request(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }); setOpen(false); if (then) router.push(then); router.refresh(); } catch (e) { toast({ title: 'Not deleted', description: errorText(e), tone: 'error' }); } finally { setPending(false); }
       }}>Delete</Button></>}
     ><p className="break-words">{title}</p></Dialog>
