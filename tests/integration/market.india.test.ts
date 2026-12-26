@@ -184,11 +184,9 @@ describe('Indian companies from their annual reports, filed in the US or publish
   });
   it('are not ranked against rupee amounts in the screener', async () => {
     const { rows, missingData } = await marketService.runScreen(screenQuerySchema.parse({ country: 'IN', sort: { metricKey: 'revenue', direction: 'desc' } }));
-    // Six banks we hold only ratios of have no revenue either.
-    const infosys = rows.find((r) => r.instrument.id === 'NSE:INFY')!;
-    assert.deepEqual(rows.slice(0, 3).map((r) => r.instrument.id), ['NSE:HDFCBANK', 'NSE:WIPRO', 'NSE:DRREDDY']);
-    assert.deepEqual([infosys.values.revenue, missingData, rows.length], [null, 7, 10]);
-    assert.match(infosys.reasons?.revenue ?? '', /US dollars/);
+    assert.deepEqual(rows.map((r) => r.instrument.id), ['NSE:HDFCBANK', 'NSE:WIPRO', 'NSE:DRREDDY', 'NSE:INFY']);
+    assert.deepEqual([rows[3].values.revenue, missingData], [null, 1]);
+    assert.match(rows[3].reasons?.revenue ?? '', /US dollars/);
   });
   it('add nothing the second time', async () => {
     const again = await ingestMarketData('NSE:HDFCBANK');

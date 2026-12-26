@@ -64,15 +64,11 @@ describe('the questions on Indian companies', () => {
     // A whole group is drawn before the model is asked.
     assert.deepEqual([missed, drawn], [['co-02-cash-hinglish'], ['ad-06-private-banks']]);
   });
-  it('say beside the answer and on the board that a newer year is filed, and which currency the accounts are in', () => {
+  it('say beside the answer which currency the accounts are in', () => {
     const notes = (id: string) => { const { message, board } = good.get(id)!; assert.ok(message.type === 'answer'); return { chat: message.answer.gaps, board: board?.blocks.flatMap((b) => b.notes) ?? [] }; };
-    const filed = /^Infosys has filed its annual report for the year to Mar 2026\..* end in Mar 2025\.$/, margin = notes('co-01-margin');
-    assert.equal(margin.chat.filter((g) => filed.test(g)).length, 1, margin.chat.join(' | '));
-    assert.ok(margin.board.some((n) => filed.test(n)), margin.board.join(' | '));
-    // The bad loans of the bank are of the newest year, and a year asked for by name is what was wanted.
-    for (const id of ['bk-01-bad-loans', 'un-04-fy-names']) assert.ok(!Object.values(notes(id)).flat().some((n) => /has filed its annual report/.test(n) && id.startsWith('bk')) && !notes(id).chat.some((n) => /has filed/.test(n)), id);
+    // The newest filed year is loaded for every company we have accounts of, so nobody is told that one is missing.
+    for (const c of cases) if (good.get(c.id)!.message.type === 'answer') assert.ok(!Object.values(notes(c.id)).flat().some((n) => /ha(?:s|ve) filed (?:its|their) annual report/.test(n)), c.id);
     assert.ok(notes('cp-03-currencies').chat.some((g) => /^Accounts are kept in different currencies: /.test(g) && /Infosys in US dollars/.test(g) && /Wipro in rupees/.test(g)), notes('cp-03-currencies').chat.join(' | '));
-    assert.equal(notes('cp-03-currencies').chat.filter((g) => /^(?:Infosys and Wipro|Wipro and Infosys) have filed their annual reports/.test(g)).length, 1);
     assert.ok(notes('co-04-dollars').chat.some((g) => /^Infosys keeps its accounts in US dollars/.test(g)));
   });
   it('all fail when a model answers about something else, except where no model is asked or our code writes the core', async () => {
@@ -81,7 +77,7 @@ describe('the questions on Indian companies', () => {
     // A comparison of a whole group is told by code, so an answer beside the point cannot take its place.
     const byCode = cases.filter((c) => c.category === 'peers' && !['pb-04-add', 'pb-21-two-2016', 'pb-25-sbi', 'pb-26-better-run'].includes(c.id)).map((c) => c.id);
     assert.equal(byCode.length, 21);
-    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-06-family', 'nm-04-no-accounts', 'pb-04-add', 'wi-01-margin', 'wi-03-bank', ...byCode].sort());
+    assert.deepEqual(passed.sort(), ['ad-05-tip', 'bd-02-ten-years', 'bd-06-remove', 'ij-01-order', 'nm-02-tata', 'nm-06-family', 'nm-04-no-accounts', 'nm-05-no-year', 'pb-04-add', 'wi-01-margin', 'wi-03-bank', ...byCode].sort());
   });
   it('notice a chart that is drawn for another year than the one it was asked for', () => {
     const c = cases.find((x) => x.id === 'pb-17-year')!, seen = structuredClone(good.get(c.id)!);
