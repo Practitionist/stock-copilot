@@ -79,8 +79,9 @@ function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
     }
     const word = d.higherIsBetter === null ? 'Highest first.' : d.higherIsBetter ? 'Higher is better for this measure. Highest first.' : 'Lower is better for this measure. Lowest first.';
     // One row for each company here, because there is only one period.
-    const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short], rows: d.series.map((s) => ({ label: s.name, cells: [cell(s.values[0], unit, currency)] })) };
-    return <Switchable name={block.heading} source={source} table={rows}><p className="mb-3 text-[13px] text-ink-soft">{period.label}. {word}</p><RankBars label={`${block.heading}, ${period.label}`} series={d.series} focusId={asked} unit={unit} currency={currency} /></Switchable>;
+    const inOrder = d.series.filter((s) => !s.apart), beside = d.series.filter((s) => s.apart);
+    const rows: ChartTable = { caption: block.heading, columns: ['Company', period.short], rows: d.series.map((s) => ({ label: s.apart ? `${s.name} (not in the order)` : s.name, cells: [cell(s.values[0], unit, currency)] })) };
+    return <Switchable name={block.heading} source={source} table={rows}><p className="mb-3 text-[13px] text-ink-soft">{period.label}. {word}</p><RankBars label={`${block.heading}, ${period.label}`} series={inOrder} focusId={asked} unit={unit} currency={currency} />{beside.length ? <div className="mt-4 border-t border-rule pt-3"><p className="mb-3 text-[13px] text-ink-soft">Not in the order: {beside.map((s) => `${s.name}, because ${s.apart}`).join('. ')}.</p><RankBars label={`${block.heading}, not in the order`} series={beside} focusId={asked} unit={unit} currency={currency} most={Math.max(...d.series.map((s) => s.values[0] ?? 0))} /></div> : null}</Switchable>;
   }
   if (d.kind === 'line' && asked && d.series.length > MOST_LINES && new Set(d.series.map((s) => s.metricKey)).size === 1) {
     return <Switchable name={block.heading} source={source} table={table}><FocusLines label={block.heading} periods={d.periods} series={d.series} focusId={asked} unit={unit} currency={currency} /></Switchable>;
@@ -90,13 +91,13 @@ function ChartBody({ block, names }: { block: Of<'chart'>; names: Names }) {
   const gaps = d.series.some((s) => s.values.some((v) => v === null));
   return (
     <Switchable name={block.heading} source={source} table={table}>
-      <div className={parts.length > 1 ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6 gap-y-6' : undefined}>
+      <div className={parts.length > 1 ? 'small-charts grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6 gap-y-6' : undefined}>
         {parts.map((p) => {
           const label = p.title ? `${block.heading}, ${p.title}` : block.heading;
           const height = parts.length > 1 ? 130 : 210;
           const props = { label, periods: d.periods, series: p.series, unit, currency, height, include };
           return (
-            <div key={p.title ?? 'all'} className="min-w-0">
+            <div key={p.title ?? 'all'} className="min-w-0 break-inside-avoid">
               {p.title ? <h4 className="mb-1 text-sm">{p.title}</h4> : null}
               {d.kind === 'bars' ? <BarSeries {...props} /> : <LineArea {...props} among={d.series} />}
             </div>

@@ -62,7 +62,7 @@ export function parseRanking(sentence: string, companiesIn: (text: string) => Co
 }
 
 export const shown = (f: Fact) => displayValue(f.value, f.unit, f.currency);
-export const countable = (f: Fact) => f.value !== null && !f.derived && f.periodType !== 'QUARTER' && f.metricKeys?.length === 1 && Boolean(f.periodEnd) && f.company !== undefined;
+export const countable = (f: Fact) => f.value !== null && !f.unlike && !f.derived && f.periodType !== 'QUARTER' && f.metricKeys?.length === 1 && Boolean(f.periodEnd) && f.company !== undefined;
 /** The same measure in the same year for every company that was looked up. The last day may differ. */
 const besides = (mine: Fact, all: readonly Fact[]) => [...new Map(all.filter((f) => countable(f) && f.metricKeys![0] === mine.metricKeys![0] && f.periodEnd!.slice(0, 4) === mine.periodEnd!.slice(0, 4)).map((f) => [f.company!.id, f])).values()];
 const placeFrom = (mine: Fact, others: readonly Fact[], low: boolean) => 1 + others.filter((f) => shown(f) !== shown(mine) && (low ? f.value! < mine.value! : f.value! > mine.value!)).length;
@@ -112,7 +112,8 @@ export function rankingLines(facts: readonly Fact[], lowerIsBetter: (key: string
   const usable = facts.filter(countable);
   return [...Map.groupBy(usable, (f) => f.metricKeys![0])].flatMap(([key, all]) => {
     const year = yearCompared(asked, all.map(yearOf)), same = all.filter((f) => yearOf(f) === year);
-    if (same.length < 3) return [];
+    // Rupees and dollars have no order together.
+    if (same.length < 3 || new Set(same.map((f) => f.currency ?? f.unit)).size > 1) return [];
     const low = lowerIsBetter(key), order = [...same].sort((a, b) => (low ? a.value! - b.value! : b.value! - a.value!));
     return [`${key}, year ${year}, ${same.length} compared, ${low ? 'lowest' : 'highest'} first: ${order.map((f) => `${placeFrom(f, same, low)}${same.filter((o) => shown(o) === shown(f)).length > 1 ? ' (shared)' : ''}. ${nameOf(f)} ${displayValue(f.value, f.unit, f.currency)} (${f.id})`).join('; ')}`];
   });

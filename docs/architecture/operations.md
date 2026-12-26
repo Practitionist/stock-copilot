@@ -53,7 +53,7 @@ The ratios of the private banks come with the code (`figures.json`), and no job 
 npm run db:bank-reports
 ```
 
-It marks the private banks and works out their measures again. It touches no plan, price or user, asks no other site, and can be repeated. New installations and preview builds get the figures from the seed.
+It adds the private banks that are not in the company list yet, marks them, prints which banks were loaded, and works out their measures again. It touches no plan, price or user, asks no other site, and can be repeated. The site keeps a company's figures for ten minutes and refreshes them behind the first visit after that, so open one bank page once after loading. New installations and preview builds get the figures from the seed.
 
 ## Jobs
 

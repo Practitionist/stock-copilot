@@ -91,6 +91,7 @@ describe('blocks a person can add by hand', () => {
     assert.deepEqual(labels(ALPHA), ['Key figures', 'Sales and profit', 'Margins', 'Where the money went', 'The accounts', 'Share price', 'What if', 'Accounting checks']);
     assert.ok(labels(ALPHA, DOLLAR).includes('Side by side'));
     assert.ok(!labels(BANK).includes('Where the money went'));
+    for (const l of ['Bad loans', 'Asset quality', 'Lending margin']) assert.ok(labels(BANK).includes(l) && !labels(ALPHA).includes(l), l);
     assert.deepEqual(labels(), []);
   });
   it('leaves out what is already there', () => {

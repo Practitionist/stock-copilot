@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
 import { CopilotSession, type CopilotInput } from './session.ts';
 import { buildFactsOnly } from '../evidence/facts-only.ts';
-import { factsOnly, runCopilot, withoutRepeats } from './copilot.ts';
+import { factsOnly, ledWith, runCopilot, withoutRepeats } from './copilot.ts';
 import { EvidenceLedger } from '../evidence/ledger.ts';
 import { fakeDeps } from '../testing/fixtures.ts';
 import { mockRuntime } from '../testing/mock-model.ts';
@@ -150,5 +150,46 @@ describe('the year and the scope of the core', () => {
   it('keeps the tools for what is not among these figures', async () => {
     const { many } = await start(OWNER);
     for (const q of ['Compare net NPA and total borrowings of all private banks', 'Net NPA and net interest income of all private banks', 'NIM and dividends of private banks']) assert.equal(needsNoTools(q, many), false, q);
+  });
+});
+
+describe('figures measured another way', () => {
+  it('stand beside the order with their reason, and are in no place', async () => {
+    const q = 'Rank private banks on provision coverage', V: Record<string, number> = { ALPHA: 67, BETA: 75.8, GAMMA: 70, DELTA: 80.49, OMEGA: 73 }, unlike = 'it counts loans already written off, which the others do not';
+    const own = { market: { getMetrics: async (id: string, keys: string[]) => keys.map((key) => ({ key, periodType: 'ANNUAL', periodEnd: '2026-03-31', value: V[id.slice(4)], currency: null, status: 'OK', reason: null, formulaVersion: 'stated@1', provenance: null, stated: { label: '', basis: '', measuredBy: null, also: null, ...(id === 'NSE:DELTA' ? { unlike } : {}) } })) } } as unknown as AiDeps;
+    const many = await loadMany({ companies, focus: null }, q, own), session = new CopilotSession({ question: q, many, instruments: companies, depth: 'quick' } as never, own), text = gatherMany(session);
+    assert.match(text, /4 compared, highest first: 1\. Beta Bank 75\.8%/); assert.ok(!/PLACES[^]*Delta Bank 80\.49%[^]*READY/.test(text));
+    assert.equal(readyFor(session).headline!.text, 'Beta Bank had the highest provision coverage of the four banks in 2026, at 75.8%.');
+    assert.deepEqual(lackingNotes(session), ['Provision coverage: Delta Bank, at 80.49% in 2026, stands beside the order and not in it, because it counts loans already written off, which the others do not.']);
+    const front = new CopilotSession({ question: q, many: { ...many, focus: companies.find((c) => c.id === 'NSE:DELTA')! }, instruments: companies, depth: 'quick' } as never, own); gatherMany(front);
+    assert.match(readyFor(front).headline!.text, /^Delta Bank’s provision coverage was 80\.49% in the year/);
+  });
+});
+
+describe('what the second review found', () => {
+  it('says when the asked start is replaced by an older one', async () => {
+    const few = { market: { getMetrics: async (id: string, keys: string[]) => (await deps.market.getMetrics(id, keys)).filter((p) => !p.periodEnd.startsWith('2025') || id === 'NSE:ALPHA' || id === 'NSE:BETA') } } as unknown as AiDeps, q = 'Which bank improved its net NPA the most since 2025?';
+    const many = await loadMany({ companies, focus: null }, q, few), session = new CopilotSession({ question: q, many, instruments: companies, depth: 'quick' } as never, few); gatherMany(session);
+    assert.equal(many.change!.from, 2022); assert.match(lackingNotes(session)[0], /2025 .* counted from 2022/);
+  });
+  it('loads every measure that is asked for, and keeps the tools when it cannot', async () => {
+    const five = 'Compare gross NPA, net NPA, net interest margin, CASA and capital adequacy of private banks', { many, session } = await start(five);
+    assert.deepEqual(many.keys, ['gross_npa', 'net_npa', 'nim', 'casa', 'capital_adequacy']); assert.equal(readyFor(session).sections[0].blocks.length, 5); assert.equal(needsNoTools(five, many), true);
+    assert.equal(needsNoTools(five, { ...many, keys: many.keys.slice(0, 4) }), false);
+  });
+  it('without a model takes the asked year, also when nothing was fetched before, and never orders two currencies together', async () => {
+    const q = 'Net NPA of these banks in 2025', { d } = { d: fakeDeps({ market: { ...fakeDeps().market, getMetrics: deps.market.getMetrics } as AiDeps['market'] }) };
+    const { answer } = await buildFactsOnly({ question: q, userId: 'u', instruments: companies, reason: '', allowEmbedding: false }, d);
+    assert.match(answer.sections[0].title, /in 2025, lowest first/); assert.equal(answer.sections[0].blocks[0].text, 'Delta Bank Limited: 0.31%');
+    const money = { ...d, market: { ...d.market, getMetrics: async (id: string) => [{ key: 'net_income', periodType: 'ANNUAL', periodEnd: '2026-03-31', value: 1e9 * (companies.findIndex((c) => c.id === id) + 1), currency: id === 'NSE:BETA' || id === 'NSE:GAMMA' ? 'USD' : 'INR', status: 'OK', reason: null, formulaVersion: 't@1', provenance: null }] } } as unknown as AiDeps;
+    const mixed = await buildFactsOnly({ question: 'Net profit of these banks', userId: 'u', instruments: companies, reason: '', allowEmbedding: false }, money);
+    assert.deepEqual(mixed.answer.sections.map((s) => [s.title, s.blocks.length]), [['Net profit in 2026, in rupees, highest first', 3], ['Net profit in 2026, in US dollars, highest first', 2]]);
+    const many = await loadMany({ companies, focus: null }, 'Net profit of these banks', money), session = new CopilotSession({ question: 'Net profit of these banks', many, instruments: companies, depth: 'quick' } as never, money);
+    assert.match(gatherMany(session), /PLACES\nnone/);
+  });
+  it('drops a note only when the headline covers all of it', async () => {
+    const lost = { text: '', lack: 'We do not have net interest margin for Alpha Bank for 2016. Our figures run from 2021 to 2026.', citationIds: [], years: [2016], keys: ['nim'] }, gaps = ['Not in the sources we have: net interest margin for 2016.', 'Not in the sources we have: net interest margin by region for 2016 and 2022.', 'Not in the sources we have: net interest margin for 2016 and 2022.', 'Not in the sources we have: CASA ratio for 2016.'];
+    const r = ledWith({ headline: 'x', headlineCitationIds: [], sections: [], gaps, followUps: [] }, lost, { question: 'NIM in 2016', named: [] } as never, () => []);
+    assert.deepEqual(r.gaps, gaps.slice(1));
   });
 });

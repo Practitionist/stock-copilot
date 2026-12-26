@@ -8,8 +8,8 @@ import type { Series } from './types';
  * Companies in order for one measure and one period, one bar each on a shared scale from zero. The one the reader asked
  * about has the strong colour, a heavier name and a word for screen readers. Every figure is printed, so there is nothing to point at.
  */
-export function RankBars({ label, series, focusId, unit, currency = 'INR', say = (v) => amount(v, unit, currency) }: { label: string; series: readonly Series[]; focusId: string | null; unit: UnitKind; currency?: CurrencyCode; /** How a figure is printed, when it is not the unit alone. */ say?: (v: number) => string }) {
-  const known = real(series.map((s) => s.values[0])), low = Math.min(0, ...known), span = Math.max(0, ...known) - low || 1;
+export function RankBars({ label, series, focusId, unit, currency = 'INR', say = (v) => amount(v, unit, currency), most = 0 }: { label: string; series: readonly Series[]; focusId: string | null; unit: UnitKind; currency?: CurrencyCode; /** How a figure is printed, when it is not the unit alone. */ say?: (v: number) => string; /** The longest bar of a list this one stands beside, so that both have one scale. */ most?: number }) {
+  const known = real(series.map((s) => s.values[0])), low = Math.min(0, ...known), span = Math.max(0, most, ...known) - low || 1;
   const at = (v: number) => ((v - low) / span) * 100;
   return (
     <ol aria-label={label} className="viz grid grid-cols-[minmax(0,auto)_minmax(4rem,1fr)_auto] items-center gap-x-3 gap-y-3 text-sm">

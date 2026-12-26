@@ -14,7 +14,7 @@ const PASSAGE_CHARS = 1600;
 
 export const companyOf = (i: InstrumentRef): NonNullable<Fact['company']> => ({ id: i.id, name: safeLabel(i.name, 60), country: i.country });
 
-export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; basis?: readonly FigureRef[]; about?: Pick<Fact, 'metricKeys' | 'derived' | 'periodType' | 'company'>; /** Why it cannot be compared with earlier years. */ caution?: string | null; stated?: StatedNote; /** The yearly figures it is, or was worked out from. */ uses?: readonly LedgerUse[] }
+export interface FactInput { dedupe: string; label: string; value: number | null; unit: FactUnit; currency?: Currency; formulaVersion: string | null; provenance: Provenance; reason?: string | null; periodEnd?: string; basis?: readonly FigureRef[]; about?: Pick<Fact, 'unlike' | 'metricKeys' | 'derived' | 'periodType' | 'company'>; /** Why it cannot be compared with earlier years. */ caution?: string | null; stated?: StatedNote; /** The yearly figures it is, or was worked out from. */ uses?: readonly LedgerUse[] }
 /** A yearly figure behind a fact, with whose it is. */
 type LedgerUse = Used & { measure: string; company: string }
 interface StoredFact extends Fact { formulaVersion: string | null; provenance: Provenance; reason: string | null; periodEnd: string | null; basis: readonly FigureRef[]; caution: string | null; uses: readonly LedgerUse[]; /** Set when the company printed the figure itself. */ stated: StatedNote | null }
@@ -65,7 +65,7 @@ export class EvidenceLedger implements EvidenceIndex {
     return fact;
   }
 
-  addMetric(instrument: InstrumentRef, point: MetricPoint): StoredFact | null {
+  addMetric(instrument: InstrumentRef, point: MetricPoint, unlike?: string): StoredFact | null {
     const definition = METRIC_BY_KEY.get(point.key);
     if (!definition) return null;
     this.addCompany(instrument);
@@ -76,7 +76,7 @@ export class EvidenceLedger implements EvidenceIndex {
       dedupe: `${instrument.id}:${point.key}:${point.periodType}:${point.periodEnd}`,
       label: `${safeLabel(instrument.name, 60)}: ${definition.label}, ${periodLabel(point.periodType, point.periodEnd)}`,
       value: point.status === 'OK' && currency !== null ? point.value : null, unit: UNIT[definition.unit], currency: currency ?? undefined,
-      about: { metricKeys: [point.key], periodType: point.periodType, company: companyOf(instrument) },
+      about: { unlike: unlike ?? point.stated?.unlike ?? null, metricKeys: [point.key], periodType: point.periodType, company: companyOf(instrument) },
       ...(point.value === null ? {} : { basis: [{ instrumentId: instrument.id, metricKey: point.key, periodType: point.periodType, periodEnd: point.periodEnd.slice(0, 10), value: point.value }] }),
       periodEnd: point.periodEnd, formulaVersion: point.formulaVersion, caution: point.caution ?? null, uses: used && currency !== null ? [{ ...used, measure: `${instrument.id}|${point.key}|${point.periodType}`, company: company.name }] : [], stated: point.stated, reason: point.reason ?? (currency === null ? 'The currency of this amount is not known' : point.status === 'OK' ? null : 'Not reported'),
       provenance: point.provenance ?? { source: 'computed', sourceUrl: null, asOf: point.periodEnd, licence: 'PUBLIC' },

@@ -28,7 +28,7 @@ describe('a question about how a group moved', () => {
 
 describe('the year a comparison is about', () => {
   it('is the one that was asked for, and never another in silence', () => {
-    for (const [q, year] of [['Rank private banks by net NPA in 2022', 2022], ['Lowest gross NPA of private banks in FY24?', 2024], ['Net NPA of all private banks since 2022', null], ['Net NPA of private banks from 2023 onwards', null], ['Rank private banks by net NPA', null], ['Compare NIM from 2022 to 2024', 2024]] as const) assert.equal(askedYear(q), year, q);
+    for (const [q, year] of [['Rank private banks by net NPA in 2022', 2022], ['Lowest gross NPA of private banks in FY24?', 2024], ['Net NPA of all private banks since 2022', null], ['Net NPA of private banks from 2023 onwards', null], ['Rank private banks by net NPA', null], ['Compare NIM from 2022 to 2024', 2024], ['After reading the reports, rank private banks by net NPA in 2022', 2022], ['Since I retired I wonder: net NPA of private banks in 2022?', 2022], ['Net NPA of the banks after 2022', null], ['Net NPA since FY22', null]] as const) assert.equal(askedYear(q), year, q);
     assert.deepEqual([yearCompared(2022, HELD), yearCompared(null, HELD), yearCompared(2019, HELD)], [2022, 2026, 2022]);
     // One bank without the newest year does not take the others back a year. Two early ones do not take them forward.
     const lacks = HELD.slice(0, -1); assert.equal(yearCompared(null, lacks), 2026); assert.equal(yearCompared(null, [...HELD, 2027, 2027]), 2026);

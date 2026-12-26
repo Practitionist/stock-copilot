@@ -24,6 +24,7 @@ export interface Fact {
   inputs?: string[]; // ids of facts this one was computed from
   // What the value is about. Used to check that prose attaches it to the right thing; absent = not checked.
   metricKeys?: string[]; // one for a reported metric; for a calculation, the metrics it was computed from
+  unlike?: string | null; // measured another way than the others: it stands beside an order and has no place in it
   derived?: boolean; // the result of a calculation, so it may be a change rather than a level
   periodEnd?: string | null;
   periodType?: 'ANNUAL' | 'QUARTER';

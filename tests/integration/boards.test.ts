@@ -101,6 +101,13 @@ describe('filling a board', () => {
     const from = await create(p);
     for (const block of [{ metricKeys: ['revenue'], since: 2023 }, { since: 2025, until: 2024 }, { kind: 'line', since: 2023 }]) assert.equal((await change(p, from, rank(block))).status, 400, JSON.stringify(block));
   });
+  it('says why there is no order in a year with empty figures, and gives no single year to figures of two', async () => {
+    for (const id of ['NSE:DOL', 'NSE:RUP']) await makeMetric(id, 'gross_margin', null, { periodEnd: '2024-03-31', isLatest: false });
+    await makeMetric('NSE:DOL', 'roce', 11, { periodEnd: '2026-03-31' }); await makeMetric('NSE:RUP', 'roce', 9, { periodEnd: '2025-03-31' });
+    const b = asBoard(await change(p, await create(p), add({ type: 'chart', kind: 'rank', metricKeys: ['gross_margin'], until: 2024 }), add({ type: 'compare', over: 'latest', metricKeys: ['roce', 'operating_margin', 'revenue', 'net_margin'] })));
+    assert.equal(b.blocks[0].data, null); assert.match(b.blocks[0].reason ?? '', /2024/);
+    assert.doesNotMatch(b.blocks[1].heading, /2026/);
+  });
   it('keeps the place of a year without a report, with the reason', async () => {
     const c = data(asBoard(await change(p, await create(p), line(['operating_margin']))), 'chart');
     assert.deepEqual(c.periods.map((x) => x.short), ['2023', '2024', '2025', '2026']);

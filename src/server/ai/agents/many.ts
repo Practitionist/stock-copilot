@@ -2,8 +2,9 @@ import { shortName } from '../../../features/company/name.ts';
 import type { InstrumentRef, MetricPoint } from '../../../contracts/index.ts';
 import type { Answer } from '../../../contracts/copilot.ts';
 import { sharedYear, yearCompared, type ChangeYears } from '../../finance/change.ts';
-import { measured, type Shown } from '../../boards/stated.ts';
+import { measured, mergedBetween, unlikeOthers, type Shown } from '../../boards/stated.ts';
 import { METRIC_BY_KEY } from '../../../contracts/metrics.ts';
+import { list } from '../../../lib/board/rules.ts';
 import { BOARD_LIMITS } from '../../../contracts/board.ts';
 import { askedChange, askedYear, canChange, changeYears, wantsFall, type AskedChange } from '../evidence/change.ts';
 import { displayValue } from '../evidence/format.ts';
@@ -26,20 +27,21 @@ export interface ManyChange extends ChangeYears { keys: string[]; way: AskedChan
 /** A question about many companies with every yearly figure it needs, fetched once for the board and for the answer. */
 export interface Many { companies: InstrumentRef[]; /** The one the question is about. */ focus: InstrumentRef | null; keys: string[]; points: ReadonlyMap<string, readonly MetricPoint[]>; change: ManyChange | null; /** The year that was asked for, and the one it is about by measure: that year, or the nearest we have. */ year: number | null; level: ReadonlyMap<string, number> }
 
+const MOST_MEASURES = 8;
 /** The measures a question about many companies is about. Amounts only say who is big, so they are left out unless asked for by name. */
 export function measuresForMany(question: string, entityType: Parameters<typeof overviewMetrics>[0], onBoard: readonly string[] = []): string[] {
   const { asked } = topicMetrics(question, entityType);
-  return (asked.length ? inAskedOrder(question, asked) : onBoard.length ? [...onBoard] : overviewMetrics(entityType).filter((k) => METRIC_BY_KEY.get(k)?.unit !== 'currency')).slice(0, 4);
+  return (asked.length ? inAskedOrder(question, asked) : onBoard.length ? [...onBoard] : overviewMetrics(entityType).filter((k) => METRIC_BY_KEY.get(k)?.unit !== 'currency').slice(0, 4)).slice(0, MOST_MEASURES);
 }
 
 const yearOf = (p: { periodEnd: string }) => Number(p.periodEnd.slice(0, 4));
 export async function loadMany(asked: Pick<Many, 'companies' | 'focus'> & { onBoard?: readonly string[] }, question: string, deps: Pick<AiDeps, 'market'>): Promise<Many> {
-  const { companies, focus, onBoard } = asked, keys = [...new Set(companies.flatMap((c) => measuresForMany(question, c.entityType, onBoard)))].slice(0, 5);
+  const { companies, focus, onBoard } = asked, keys = [...new Set(companies.flatMap((c) => measuresForMany(question, c.entityType, onBoard)))].slice(0, MOST_MEASURES);
   const points = new Map(await Promise.all(companies.map(async (c) => [c.id, (await deps.market.getMetrics(c.id, keys, { periodType: 'ANNUAL', limit: BOARD_LIMITS.maxYears })).filter((p) => p.periodType === 'ANNUAL')] as const)));
   const spec = askedChange(question), moving = keys.filter(canChange), held = (k: string) => companies.flatMap((c) => (points.get(c.id) ?? []).filter((p) => p.key === k && p.status === 'OK' && p.value !== null).map(yearOf));
   const years = spec && moving.length ? changeYears(spec, held(moving[0])) : null;
   const year = years ? years.to : askedYear(question), level = new Map(years || year === null ? [] : keys.flatMap((k) => { const y = yearCompared(year, held(k)); return y === null ? [] : [[k, y] as const]; }));
-  return { companies, focus, keys, points, year, level, change: spec && years ? { ...years, keys: moving, way: spec.way, newest: years.to === sharedYear(held(moving[0])), instead: { from: spec.from !== null && spec.from < years.from ? spec.from : null, to: spec.to !== null && spec.to !== years.to ? spec.to : null } } : null };
+  return { companies, focus, keys, points, year, level, change: spec && years ? { ...years, keys: moving, way: spec.way, newest: years.to === sharedYear(held(moving[0])), instead: { from: spec.from !== null && spec.from !== years.from && spec.from !== years.to ? spec.from : null, to: spec.to !== null && spec.to !== years.to ? spec.to : null } } : null };
 }
 
 const nameIn = (companies: readonly InstrumentRef[]) => (id: string) => { const c = companies.find((x) => x.id === id); return c ? shortName(c) : id; };
@@ -53,7 +55,7 @@ function historyLines(facts: ReturnType<EvidenceLedger['addFact']>[], nameOf: (i
 /** Puts every figure in the ledger and every measure in order, so the model has nothing to look up and no place or change to work out. */
 export function gatherMany({ input, ledger }: CopilotSession): string {
   const { companies, focus, keys, points, change } = input.many!, nameOf = nameIn(companies);
-  const facts = companies.flatMap((c) => keys.flatMap((k) => newestFirst(points.get(c.id)!.filter((p) => p.key === k)).flatMap((p) => ledger.addMetric(c, p) ?? [])));
+  const facts = companies.flatMap((c) => keys.flatMap((k) => newestFirst(points.get(c.id)!.filter((p) => p.key === k)).flatMap((p) => ledger.addMetric(c, p, unlikeOthers(p, companies.map((o) => points.get(o.id)!.find((x) => x.key === k && yearOf(x) === yearOf(p)))) ?? undefined) ?? [])));
   const absent = keys.flatMap((k) => { const none = companies.filter((c) => !facts.some((f) => f.company!.id === c.id && f.metricKeys![0] === k)).map((c) => shortName(c)); return none.length ? [`${k}: we hold no figure for ${none.join(', ')}.`] : []; });
   const changes = change ? change.keys.flatMap((k) => { const all = changesFor(k, change, facts); for (const c of all) ledger.changes.add(pairOf(c.from, c.to)); return changeLines(all, nameOf, change.newest, companies.filter((c) => !all.some((x) => x.company.id === c.id)).map((c) => shortName(c))); }) : [];
   const ready = readyFor({ input, ledger }), line = (t: Told) => `"${t.text}" (${t.citationIds.join(', ')})`;
@@ -68,7 +70,7 @@ export function gatherMany({ input, ledger }: CopilotSession): string {
 
 /** Only the words of a report can say why something happened. Everything else about these measures is in the facts already. */
 const NEEDS_WORDS = /\b(?:why|reasons?|causes?d?|because|explain\w*|management|said|says?|commentary|mention\w*|kyu?[no]n?|wajah)\b/i, NOT_WHY = /\bwhy\s+(?:\w+(?:['’]t)?)\s+(?:we|i|you|it|this|they|there|the\s+\w+)\b[^.?!]*?\b(?:see|show\w*|find|get|display\w*|visible|compar\w*)\b/i;
-export const needsNoTools = (question: string, { companies }: Many): boolean => companies.some((c) => topicMetrics(question, c.entityType).asked.length > 0) && !companies.some((c) => asksWhatLenderOwes(question, c.entityType)) && !findTerms(question).some((t) => ![...t.keys].some((k) => METRIC_BY_KEY.has(k))) && !NEEDS_WORDS.test(question.replace(NOT_WHY, ' '));
+export const needsNoTools = (question: string, { companies, keys }: Many): boolean => companies.every((c) => topicMetrics(question, c.entityType).asked.every((k) => keys.includes(k))) && companies.some((c) => topicMetrics(question, c.entityType).asked.length > 0) && !companies.some((c) => asksWhatLenderOwes(question, c.entityType)) && !findTerms(question).some((t) => ![...t.keys].some((k) => METRIC_BY_KEY.has(k))) && !NEEDS_WORDS.test(question.replace(NOT_WHY, ' '));
 
 const WHO = /\b(?:which|who|whose|most|kaun\w*|kis\w*|konsa|sabse)\b/i;
 /** What was asked, "which moved the most", said by code when the answer does not lead with it. */
@@ -93,10 +95,10 @@ export function readyFor({ input, ledger }: Pick<CopilotSession, 'input' | 'ledg
     if (blocks.length) return { headline: changeHeadline({ input, ledger } as CopilotSession), sections: [{ title: 'What changed', blocks }] };
   }
   const place = (f: Fact): Told[] => { const text = placeInWords(f, facts, nameOf(f.company!.id), labelOf(f.metricKeys![0])); return text ? [{ text, citationIds: [f.id] }] : []; };
-  const latest = (k: string) => { const have = facts.filter((f) => f.metricKeys?.[0] === k && !f.derived && f.value !== null && f.periodEnd), year = yearCompared(input.many!.year, have.map((f) => yearOf({ periodEnd: f.periodEnd! }))); return have.filter((f) => yearOf({ periodEnd: f.periodEnd! }) === year).sort((x, y) => x.value! - y.value!); };
+  const latest = (k: string) => { const have = facts.filter((f) => f.metricKeys?.[0] === k && !f.unlike && !f.derived && f.value !== null && f.periodEnd), year = yearCompared(input.many!.year, have.map((f) => yearOf({ periodEnd: f.periodEnd! }))); return have.filter((f) => yearOf({ periodEnd: f.periodEnd! }) === year).sort((x, y) => x.value! - y.value!); };
   const shows = keys.flatMap((k) => { const all = latest(k); if (all.length < 3) return []; const ends = [all[0], all.at(-1)!], mine = all.find((f) => f.company!.id === focus?.id); return joined([...ends, ...(mine && !ends.includes(mine) ? [mine] : [])].flatMap(place)) ?? sayFacts(ends, { measures: 2, years: 1, brief: true }) ?? []; });
   const own = focus ? keys.flatMap((k) => sayFacts(newestFacts(facts, focus.id, k).filter((f) => !level.has(k) || yearOf({ periodEnd: f.periodEnd! }) <= level.get(k)!).slice(0, 2), { measures: 1, years: 2, brief: true }) ?? []) : [];
-  const front = keys.slice(0, 3).flatMap((k) => { const all = latest(k), f = focus ? all.find((x) => x.company!.id === focus.id) : METRIC_BY_KEY.get(k)?.higherIsBetter === false ? all[0] : all.at(-1); return !f || all.length < 3 ? [] : place(f).length ? place(f) : sayFacts([f], { measures: 1, years: 1, brief: true }) ?? []; });
+  const front = keys.slice(0, 3).flatMap((k) => { const all = latest(k), f = focus ? all.find((x) => x.company!.id === focus.id) ?? newestFacts(facts, focus.id, k).find((x) => x.value !== null) : METRIC_BY_KEY.get(k)?.higherIsBetter === false ? all[0] : all.at(-1); return !f || all.length < 3 ? [] : place(f).length ? place(f) : sayFacts([f], { measures: 1, years: 1, brief: true }) ?? []; });
   return { ...(level.size ? { year: [...level.values()][0] } : {}), headline: joined(front), sections: [...(shows.length ? [{ title: 'What the numbers show', blocks: shows }] : []), ...(own.length ? [{ title: 'What changed', blocks: own }] : [])] };
 }
 const newestFacts = (facts: readonly Fact[], id: string, key: string) => facts.filter((f) => f.company?.id === id && f.metricKeys?.[0] === key && !f.derived && f.periodEnd).sort((a, b) => b.periodEnd!.localeCompare(a.periodEnd!));
@@ -123,21 +125,26 @@ export function lackingNotes({ input, ledger }: { input: { question: string; man
   const { change, companies, keys } = many, facts = [...ledger.facts.values()].filter((f) => f.metricKeys?.length === 1 && !f.derived && f.value !== null && f.periodEnd && f.periodType === 'ANNUAL');
   const has = (id: string, k: string, y: number) => facts.some((f) => f.company?.id === id && f.metricKeys![0] === k && yearOf({ periodEnd: f.periodEnd! }) === y);
   const latest = (k: string) => yearCompared(many.year, facts.filter((f) => f.metricKeys![0] === k).map((f) => yearOf({ periodEnd: f.periodEnd! })));
-  return [
+  return [...new Set([
     ...(!change ? keys.flatMap((k) => { const y = latest(k), later = companies.filter((c) => facts.some((f) => f.company?.id === c.id && f.metricKeys![0] === k && yearOf({ periodEnd: f.periodEnd! }) > (y ?? 0))); return many.year === null && y !== null && later.length ? [`${METRIC_BY_KEY.get(k)!.label}: only ${later.map((c) => shortName(c)).join(' and ')} ${later.length === 1 ? 'has' : 'have'} a newer figure so far, so the order is that of ${y}.`] : []; }) : []),
     ...(change?.instead.from ? [`We do not hold figures for ${change.instead.from} for enough of these companies, so the change is counted from ${change.from}.`] : []),
     ...(change?.instead.to ? [`We do not hold figures for ${change.instead.to} for enough of these companies, so the change is counted up to ${change.to}.`] : []),
     ...(!change && many.year !== null ? keys.flatMap((k) => { const y = latest(k); return y === null || y === many.year ? [] : [`${METRIC_BY_KEY.get(k)!.label}: we do not hold figures for ${many.year} for enough of these companies, so the order is that of ${y}.`]; }) : []),
     ...keys.flatMap((k) => {
+      const merged = change?.keys.includes(k) ? changesFor(k, change, facts).flatMap((c) => mergedBetween(c.company.id, nameIn(companies)(c.company.id), c.from.periodEnd!.slice(0, 10), c.to.periodEnd!.slice(0, 10))) : [];
+      const other = Map.groupBy(facts.filter((f) => f.metricKeys![0] === k && f.unlike && yearOf({ periodEnd: f.periodEnd! }) === (change?.keys.includes(k) ? change.to : latest(k))), (f) => f.unlike!);
+      const beside = [...other].map(([why, fs]) => `${METRIC_BY_KEY.get(k)!.label}: ${list(fs.map((f) => `${nameIn(companies)(f.company!.id)}, at ${displayValue(f.value, f.unit, f.currency)} in ${f.periodEnd!.slice(0, 4)}`))}, ${fs.length === 1 ? 'stands' : 'stand'} beside the order and not in it, because ${why}.`);
       const years = change?.keys.includes(k) ? [change.from, change.to] : [latest(k)].filter((y) => y !== null);
       const out = companies.flatMap((c) => { const none = years.filter((y) => !has(c.id, k, y)); return none.length ? [`${shortName(c)} (${none.join(' and ')})`] : []; });
       if (!facts.some((f) => f.metricKeys![0] === k)) return companies.some((c) => topicMetrics(question, c.entityType).asked.includes(k)) ? [`${METRIC_BY_KEY.get(k)!.label}: we do not have a figure of any of these companies.`] : [];
       if (change && !companies.some((c) => years.every((y) => has(c.id, k, y)))) return [`${METRIC_BY_KEY.get(k)!.label}: we do not have both ${years.join(' and ')} for any of these companies, so there is no order of changes.`];
-      return out.length && out.length < companies.length ? [`${METRIC_BY_KEY.get(k)!.label}: we do not have the figure of ${out.join(', ')}, so ${out.length === 1 ? 'it is' : 'they are'} left out of the order.`] : [];
+      return out.length && out.length < companies.length ? [`${METRIC_BY_KEY.get(k)!.label}: we do not have the figure of ${out.join(', ')}, so ${out.length === 1 ? 'it is' : 'they are'} left out of the order.`, ...beside, ...merged] : [...beside, ...merged];
     }),
-  ];
+  ])];
 }
 
+/** The reason a cited figure is not like the others, for a question about a few companies. */
+export const unlikeNotes = (cited: readonly string[], ledger: EvidenceLedger): string[] => [...new Set([...new Set(cited)].flatMap((id) => { const f = ledger.facts.get(id); return f?.unlike && f.company && f.metricKeys ? [`${shortName(f.company)}, ${labelOf(f.metricKeys[0])}: ${f.unlike}.`] : []; }))];
 /** How the net interest margin is measured differs between banks and between reports, so it is said beside every answer that uses one. */
 export function marginNotes(cited: readonly string[], ledger: EvidenceLedger): string[] {
   const used = [...new Set(cited)].flatMap((id) => ledger.facts.get(id) ?? []).filter((f) => f.stated && f.metricKeys?.[0] === 'nim' && f.company);

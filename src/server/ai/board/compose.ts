@@ -14,8 +14,10 @@ export type Held = ReadonlyMap<string, ReadonlySet<string>>;
 const NUMBER: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20 };
 const COUNT = `(\\d{1,2}|${Object.keys(NUMBER).join('|')})`;
 export const SPAN = new RegExp(`(?:the\\s+)?(?:last\\s+|past\\s+|previous\\s+)?${COUNT}\\s*-?\\s*(years?|yrs?|quarters?|qtrs?)(?:\\s+of\\s+(?:history|data|figures))?`, 'i');
+const A_LIFE = /\b(?:(?:twenty|thirty|forty|fifty|sixty)[\s-](?:one|two|three|four|five|six|seven|eight|nine)\s+years?\b|(?:\d{1,2}|\w+)\s+years?(?=\s+(?:in\s+(?!a\s+(?:chart|table|graph))|of\s+(?:my|service|experience|work)|as\s+an?\b|with\s+(?:the\s+)?bank)))/gi;
 export function spanIn(text: string): BoardSpan | null {
-  const m = SPAN.exec(text);
+  // "Thirty-two years in banking" is how long somebody worked, and no span of figures.
+  const m = SPAN.exec(text.replace(A_LIFE, ' '));
   return m ? { count: NUMBER[m[1].toLowerCase()] ?? Number(m[1]), periodType: /^q/i.test(m[2]) ? 'QUARTER' : 'ANNUAL' } : null;
 }
 const inRange = (s: BoardSpan | null) => (s && s.count >= BOARD_LIMITS.minPeriods && s.count <= BOARD_LIMITS.maxYears ? s : null);
@@ -45,13 +47,15 @@ const LENDER_TABLE = ['gross_npa', 'net_npa', 'nim', 'provision_coverage', 'capi
 export type Level = ReadonlyMap<string, number>;
 /** Measures whose change was asked for, and the years it is counted between. Both ends are fixed, so that the chart ends where the answer does. */
 export interface Moved { keys: readonly string[]; from: number; to: number }
+/** The years are asked for, so each measure also gets its lines. */
+const YEARLY = /\byear[\s-]+(?:by|on|over|wise)[\s-]*(?:year)?\b|\b(?:every|each)\s+year\b|\btrends?\b|\bover\s+(?:the\s+)?(?:last\s+|past\s+)?(?:\w+\s+)?(?:years|time)\b|\bpath\b|\bhar\s+saal\b/i;
 const changeBlocks = ({ keys, from, to }: Moved, focus: string | null): BlockContent[] => keys.slice(0, 3).map((k) => ({ type: 'chart', kind: 'rank', metricKeys: [k], since: from, until: to, ...(focus ? { focus } : {}) }));
 /** Each measure as companies in order beside its years, then one table with everything. `focus` is the company the question names. */
-export function manyBlocks(keys: readonly string[], table: readonly string[], focus: string | null, change: Moved | null = null, level: Level = new Map()): BlockContent[] {
+export function manyBlocks(keys: readonly string[], table: readonly string[], focus: string | null, change: Moved | null = null, level: Level = new Map(), yearly = false): BlockContent[] {
   const about = focus ? { focus } : {};
   return [
     ...(change ? changeBlocks(change, focus) : []),
-    ...keys.slice(0, 4).flatMap((k): BlockContent[] => [{ type: 'chart', kind: 'rank', metricKeys: [k], ...(level.has(k) ? { until: level.get(k)! } : {}), ...about }, ...(focus ? [{ type: 'chart' as const, kind: 'line' as const, metricKeys: [k], ...about }] : [])]),
+    ...keys.slice(0, 4).flatMap((k): BlockContent[] => [{ type: 'chart', kind: 'rank', metricKeys: [k], ...(level.has(k) ? { until: level.get(k)! } : {}), ...about }, ...(focus || yearly ? [{ type: 'chart' as const, kind: 'line' as const, metricKeys: [k], ...about }] : [])]),
     ...(table.length ? [{ type: 'compare' as const, over: 'latest' as const, metricKeys: [...table].slice(0, BOARD_LIMITS.compareMetrics) }] : []),
   ];
 }
@@ -127,7 +131,7 @@ export function composeBoard(input: { question: string; /** Named in the questio
       const all = about.every((c) => c.entityType === 'BANK' || c.entityType === 'NBFC') ? LENDER_TABLE : SIDE_BY_SIDE, wanted = forCharts(inAskedOrder(question, asked)).filter(suits), main = wanted.length ? wanted : all.filter(fits).slice(0, 3);
       // What was asked for and nobody has stays in the table, which says why.
       const lost = asked.filter((k) => suits(k) && !holds(k));
-      blocks.push(...manyBlocks(main, [...new Set([...main, ...lost, ...all.filter(fits)])], input.focus ?? null, input.change, input.level));
+      blocks.push(...manyBlocks(main, [...new Set([...main, ...lost, ...all.filter(fits)])], input.focus ?? null, input.change, input.level, YEARLY.test(question)));
     } else if (general && lenders.length === about.length) blocks.push(...named);
     else if (about.length === 1) {
       const [c] = about;
@@ -149,14 +153,16 @@ export function composeBoard(input: { question: string; /** Named in the questio
     return keepValid(start, [{ op: 'setCompanies', companyIds: ids }, { op: 'setTitle', title }, ...(span ? [{ op: 'setSpan' as const, span }] : []), ...[...(nothing ? [] : blocks), ...quotes].map(add)], known);
   }
 
-  const onCharts = new Set(board.blocks.flatMap((b) => (b.type === 'chart' && b.since === undefined ? b.metricKeys : [])));
+  const onCharts = new Set(board.blocks.flatMap((b) => (b.type === 'chart' && b.since === undefined && b.until === undefined ? b.metricKeys : [])));
   const fresh = forCharts(asked.length ? asked : keys.slice(0, 2)).filter((k) => !onCharts.has(k));
   // On a board of many a new measure looks like the ones that are there: in order, and over the years with the same company in front.
   const front = board.blocks.flatMap((b) => (b.type === 'chart' && b.focus ? [b.focus] : []))[0] ?? null;
   const same = (a: BlockContent) => board.blocks.some((b) => b.type === 'chart' && a.type === 'chart' && b.since === a.since && b.until === a.until && b.kind === a.kind && b.metricKeys.join() === a.metricKeys.join() && companiesOf(b, start).length === ids.length);
   const levels = [...(input.level ?? [])].map(([k, until]): BlockContent => ({ type: 'chart', kind: 'rank', metricKeys: [k], until, ...(input.focus ?? front ? { focus: (input.focus ?? front)! } : {}) })).filter((b) => !same(b));
   if (input.change && about.length === all.length) blocks.push(...changeBlocks(input.change, input.focus ?? front).filter((b) => !same(b)));
-  if (all.length >= MANY && about.length === all.length) blocks.push(...levels.filter((b) => 'metricKeys' in b && onCharts.has(b.metricKeys[0])));
+  // Only an old year is in order there. Asked again without a year, the order of today is wanted too.
+  const orders = board.blocks.flatMap((b) => (b.type === 'chart' && b.kind === 'rank' && b.since === undefined ? [b] : [])), stale = input.change ? [] : asked.filter((k) => onCharts.has(k) && !input.level?.has(k) && orders.some((b) => b.metricKeys[0] === k) && !orders.some((b) => b.metricKeys[0] === k && b.until === undefined));
+  if (all.length >= MANY && about.length === all.length) blocks.push(...levels.filter((b) => 'metricKeys' in b && onCharts.has(b.metricKeys[0])), ...manyBlocks(stale, [], null).map((b) => (input.focus ?? front ? { ...b, focus: (input.focus ?? front)! } as BlockContent : b)));
   blocks.push(...named, ...(risk ? [{ type: 'redFlags' as const }] : []), ...(all.length >= MANY && about.length === all.length ? manyBlocks(fresh.filter((k) => asked.includes(k) || unitOf(k) !== 'currency').slice(0, 2), [], input.focus ?? front, null, input.level) : chartsFor(fresh, about, next).slice(0, 2)));
   const old = board.blocks.find((b) => b.type === 'quotes');
   return keepValid(start, [

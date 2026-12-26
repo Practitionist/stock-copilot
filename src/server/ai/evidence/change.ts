@@ -21,11 +21,12 @@ export function askedChange(question: string): AskedChange | null {
   const rest = findTerms(question).reduceRight((s, t) => `${s.slice(0, t.start)}_${s.slice(t.end)}`, question);
   const way = TESTS.find(([, p]) => p.test(rest))?.[0];
   if (!way) return null;
-  const named = [...new Set(yearsIn(question))].sort(), n = YEARS_AGO.exec(question);
+  const named = [...new Set(yearsIn(question))].sort(), n = YEARS_AGO.exec(question.replace(/\b(?:twenty|thirty|forty|fifty)[\s-]\w+\s+years?\b|\b\w+\s+years?(?=\s+(?:in\s+(?:bank|the\s+(?:bank|industry|trade))|of\s+(?:my|service|experience|work)))/gi, ' '));
   return { way, from: named[0] ?? null, to: named.length > 1 ? named.at(-1)! : null, years: named.length ? null : n ? COUNT[n[1].toLowerCase()] ?? Number(n[1]) : LAST_YEAR.test(question) ? 1 : null };
 }
 
-const ONWARDS = /\b(?:since|after)\b|\bonwards?\b|\bse\s+(?:ab|aaj)\b/i;
+/** Said of the year itself: "since 2022", "2022 onwards". "After reading the reports" is not. */
+const ONWARDS = /\b(?:since|after)\s+(?:(?:the\s+)?(?:year|end\s+of|march|fy)\s*'?)*(?:20)?\d\d\b|\b(?:20)?\d\d\s*(?:onwards?|se\s+(?:ab|aaj))\b/i;
 /** The year a question about standing names: "in 2022", or the later end of two. "Since 2022" goes on to today, so it names none. */
 export function askedYear(question: string): number | null {
   const named = yearsIn(question);
