@@ -30,7 +30,7 @@ const standsAlone = (s: string) => /^["“]?\p{Lu}/u.test(s) && !/^["“]?(?:Thi
 
 export function openingOf(type: DocumentType, parts: readonly Part[]): Opening {
   // A year's report speaks of dozens of parts of a business, and rules cannot tell the profit of one from that of the whole. So it gets questions only.
-  if (type === 'ANNUAL_REPORT') return { v: 2, points: [], questions: questionsFor(type, parts) };
+  if (type === 'ANNUAL_REPORT') return { v: 3, points: [], questions: questionsFor(type, parts) };
   const talk = type === 'TRANSCRIPT', slides = type === 'PRESENTATION';
   const all = parts.flatMap((part, order) => {
     const who = speakerOf(part.section);
@@ -49,7 +49,7 @@ export function openingOf(type: DocumentType, parts: readonly Part[]): Opening {
     const best = all.filter((c) => find.test(c.text) && !points.some((p) => p.quote === c.text)).map((c) => ({ c, s: score(c) })).filter((x) => x.s > -3).sort((a, b) => b.s - a.s)[0]?.c;
     if (best) points.push({ about, quote: best.text, page: best.page, who: best.who });
   }
-  return { v: 2, points: points.sort((a, b) => ORDER.indexOf(a.about) - ORDER.indexOf(b.about)), questions: questionsFor(type, parts) };
+  return { v: 3, points: points.sort((a, b) => ORDER.indexOf(a.about) - ORDER.indexOf(b.about)), questions: questionsFor(type, parts) };
 }
 /** As a reader wants them: what happened, then what they expect. */
 const ORDER = ['Sales', 'Margins', 'Profit', 'Bad loans', 'Orders and demand', 'Debt and cash', 'What they expect'];
@@ -62,7 +62,7 @@ function questionsFor(type: DocumentType, parts: readonly Part[]): string[] {
     ...(has(/\bnon-performing|\bNPAs?\b/i) ? [`What ${they} about bad loans?`] : []),
     ...(has(TOPICS[0].find) ? [`What ${they} about the time ahead?`] : []),
     ...(type === 'TRANSCRIPT' && has(/./, 'analyst') ? ['What did analysts ask about?'] : []),
-    ...(type === 'ANNUAL_REPORT' ? ['What are the main risks it names?', 'What does it say about the auditor?'] : []),
+    ...(type === 'ANNUAL_REPORT' ? ['Any warnings in this report?', 'What are the main risks it names?', 'What does it say about the auditor?'] : []),
     ...(has(/\b(?:demand|order\s+book|bookings)\b/i) ? [`What ${they} about demand and orders?`] : []),
     ...(has(/\b(?:revenues?|sales|net\s+interest\s+income)\b/i) ? [`How did sales change, and why?`] : []),
     ...(has(/\b(?:net\s+debt|borrowings?)\b/i) ? [`What ${they} about debt?`] : []),

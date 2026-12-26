@@ -133,6 +133,7 @@ No row says Covered yet.
 | **FR-DOC-05** The user can paste the link of a PDF | `src/server/filings/link` | Exists | `src/server/filings/link/open.test.ts`, `tests/integration/documents.test.ts` | Exists |
 | **FR-DOC-06** A question can go to one or several documents | `src/server/ai/agents/documents.ts` | Exists | `evals/cases/document.json`, `tests/e2e/documents.spec.ts` | Exists |
 | **FR-DOC-07** What was said is set against what was reported | `src/server/filings/said` | Exists | `src/server/filings/said/said.test.ts`, `tests/integration/documents.test.ts` | Exists |
+| **FR-DOC-08** What to look at twice in an annual report | `src/server/filings/warnings` | Exists | `src/server/filings/warnings/warnings.test.ts`, `tests/integration/documents.test.ts` | Exists |
 | **FR-DOC-05** Text inside a document is treated as data, not instructions | `src/server/ai/evidence/untrusted.ts` | Exists | `src/server/ai/evidence/evidence.test.ts`<br>`evals/` | Exists<br>Exists |
 
 ## Sign-in and accounts

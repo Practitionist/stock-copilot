@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test as base, type Page } from '@playwright/test';
 import { CALL, EARLIER_CALL, SLIDES, YEAR_CALL } from '../fixtures/documents/made-up';
+import { ANNUAL, ANNUAL_BEFORE } from '../fixtures/documents/annual';
 import { linesPdf } from '../fixtures/documents/pdf';
 import { drawPdf } from '../fixtures/reports/pdf';
 import { FakeStorage } from '../fixtures/storage/server';
@@ -10,7 +11,7 @@ import { withServer } from './server.support';
 
 /* A made-up investor site, and our server reading from it. Answers come from rules here: no AI key is set. */
 const FILES: Record<string, Uint8Array | string> = {
-  'ir.example.com/q2-call.pdf': linesPdf(CALL), 'ir.example.com/q1-call.pdf': linesPdf(EARLIER_CALL), 'ir.example.com/q4-call.pdf': linesPdf(YEAR_CALL), 'ir.example.com/notes.pdf': linesPdf([['Notes on pumps', 'Revenue in FY2025 was 512 crore rupees.', ...Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a private note about how pumps are made and sold.`)]]), 'ir.example.com/slides.pdf': linesPdf(SLIDES, true), 'ir.example.com/investors': '<!doctype html><title>Investors</title>',
+  'ir.example.com/q2-call.pdf': linesPdf(CALL), 'ir.example.com/q1-call.pdf': linesPdf(EARLIER_CALL), 'ir.example.com/q4-call.pdf': linesPdf(YEAR_CALL), 'ir.example.com/notes.pdf': linesPdf([['Notes on pumps', 'Revenue in FY2025 was 512 crore rupees.', ...Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a private note about how pumps are made and sold.`)]]), 'ir.example.com/y26.pdf': linesPdf(ANNUAL), 'ir.example.com/y25.pdf': linesPdf(ANNUAL_BEFORE), 'ir.example.com/slides.pdf': linesPdf(SLIDES, true), 'ir.example.com/investors': '<!doctype html><title>Investors</title>',
   'ir.example.com/scan.pdf': drawPdf([{ draws: [{ x: 40, y: 60, text: 'Page 1' }] }]), 'closed.example.com/robots.txt': 'User-agent: *\nDisallow: /', 'closed.example.com/a.pdf': linesPdf(CALL),
 };
 interface Site { server: Server; url: string; /** Milliseconds before an answer. */ wait: number }
@@ -155,6 +156,22 @@ test('two pasted links are enough: what was said is set against what followed', 
   await expect(chat.getByText('Source deleted').first()).toBeVisible();
   await expect(chat.getByText(/below the range|14\.4%/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('deleted.png') });
+});
+
+test('a report shows what to look at twice, in its own words with pages, and what is new', async ({ page }) => {
+  await start(page, '/documents');
+  for (const year of ['y25', 'y26']) { await page.goto('/documents', { waitUntil: 'networkidle' }); await link(page).fill(`https://ir.example.com/${year}.pdf`); await link(page).press('Enter'); await expect(page.getByRole('heading', { name: 'What is in it' })).toBeVisible(); }
+  await page.getByRole('link', { name: 'See what its own pages say' }).click();
+  await expect(page.getByRole('heading', { name: 'What to look at twice', level: 1 })).toBeVisible();
+  const found = page.getByRole('region', { name: /^Look at these twice/ }), fraud = found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Fraud that was reported' }) });
+  await expect(fraud).toContainText('There were 2 instances of fraud by employees');
+  await expect(fraud).toContainText('New. The report for the year to Mar 2025 said there was none');
+  await expect(fraud.getByRole('link', { name: /^page \d+ of / }).first()).toHaveAttribute('href', /y26\.pdf#page=\d+$/);
+  await expect(page.getByRole('region', { name: /^The report says there is none/ })).toContainText('has not defaulted');
+  await expect(page.getByRole('region', { name: /^We did not find anything/ })).toContainText('That does not mean there is none');
+  await expect(page.getByRole('region', { name: 'Our checks on its figures' })).toContainText('Get its figures');
+  await accessible(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('says so when it cannot tell whose document it is', async ({ page }) => {

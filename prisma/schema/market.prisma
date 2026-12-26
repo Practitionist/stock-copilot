@@ -207,6 +207,7 @@ model Filing {
   storageKey   String?           @map("storage_key") // null for a document read from a link: its text is kept, not the file
   companyName  String?           @map("company_name") // as the document or its owner gives it, also when it is not in our list
   said         Json? // SaidIn in src/contracts/said.ts: what it promises and what it reports, with pages
+  warnings     Json? // WarningsIn in src/contracts/warnings.ts, for an annual report: what people look at twice, with pages
   opening      Json? // Opening in src/contracts/document.ts: a few exact sentences with pages, and questions
   contentHash  String?           @map("content_hash")
   byteSize     Int?              @map("byte_size")

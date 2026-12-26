@@ -7,7 +7,7 @@ import { makeInstrument, makeMetric } from '../fixtures/market/factories.ts';
 import { testReports, type TestReport } from '../fixtures/reports/layouts.ts';
 import { drawPdf } from '../fixtures/reports/pdf.ts';
 import { pageOf, print, prose } from '../fixtures/reports/print.ts';
-import type { InstrumentRef, MessageContent, MetricPoint, ReportFiguresView, ResolvedBoard, ShareView } from '@/contracts';
+import type { InstrumentRef, MessageContent, MetricPoint, ReadReport, ReportFiguresView, ResolvedBoard, ShareView } from '@/contracts';
 import * as boards from '@/app/api/boards/route';
 import * as boardRoute from '@/app/api/boards/[id]/route';
 import { STATED } from '@/server/market/providers/bank-reports/figures';
@@ -30,7 +30,7 @@ import { copyShared, openShared } from '@/server/boards/share';
 import { loadBoard } from '@/server/boards/store';
 import { db } from '@/server/db';
 import { getCustomer } from '@/server/admin/customers';
-import { listUploads } from '@/server/filings';
+import { getWarnings, listUploads } from '@/server/filings';
 import { marketService } from '@/server/market';
 import { companyFacts, keptMarket } from '@/server/market/kept';
 import { getHistory, getLatestAnnual, recomputeMetrics } from '@/server/market/metrics';
@@ -39,7 +39,7 @@ import { withCautions } from '@/server/finance/comparable';
 import { plainMarket, type SharedMarket } from '@/server/market/kept';
 import { viewerMarket } from '@/server/reports/viewer-market';
 import { ownFigures } from '@/server/reports/private-figures';
-import { startReading } from '@/server/reports';
+import { flagsInReport, startReading } from '@/server/reports';
 import { readStatements } from '@/server/reports/reading';
 
 const REPORTS = testReports();
@@ -309,6 +309,19 @@ describe('the copilot', () => {
     assert.doesNotMatch(m.primary.seen.join(), SECRET);
   });
 
+  it('the warning check of a report runs our accounting checks on its own figures, for its owner only', async () => {
+    const [mine, own] = [await investor(), await newCompany()], doc = await confirmed(mine, PHARMA, own);
+    await db.filing.update({ where: { id: doc }, data: { type: 'ANNUAL_REPORT' } });
+    const { figures } = await getWarnings(mine.id, doc), read = await db.reportRead.findUniqueOrThrow({ where: { filingId: doc } });
+    assert.deepEqual([figures.state, figures.basis !== null], ['READY', true]);
+    assert.deepEqual(figures.flags, (await flagsInReport(mine.id, doc))!.flags);
+    // Interest is a hundred times what it was: the same rule as on a company's page raises its flag.
+    const raw = read.read as unknown as ReadReport, mapped = raw.mapping[figures.basis!].find((m) => m.item === 'interestExpense')!, row = raw.tables.flatMap((t) => t.rows).find((r) => r.id === mapped.sources[0].rowId)!;
+    await db.reportRead.update({ where: { filingId: doc }, data: { edits: { units: {}, rows: [], leftOut: [], cells: { [`${row.id}:0`]: String(Math.abs(row.cells[1]!.value!) * 100) } } } });
+    assert.ok((await getWarnings(mine.id, doc)).figures.flags.some((f) => f.id.startsWith('interest-cover')));
+    await assert.rejects(getWarnings(other.id, doc), /could not find/);
+    assert.equal(await flagsInReport(other.id, doc), null);
+  });
   it('deleting the document takes its figures out of boards, answers and notes, and leaves the board', async () => {
     const [mine, own] = [await investor(), await newCompany()];
     const doc = await confirmed(mine, PHARMA, own);

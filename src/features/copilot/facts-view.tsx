@@ -6,10 +6,11 @@ import { DataGapNote } from '@/components/data/notes';
 import { Table, TBody, Td, Th, THead, Tr } from '@/components/ui/table';
 import type { Answer, Citation } from '@/contracts';
 import { Explained } from '@/components/data/explained';
-import { METRICS } from '@/contracts';
+import { METRICS, WARNING_PLACES } from '@/contracts';
 import { explainFirst } from '@/lib/glossary';
 import { arrangeFacts } from './facts-table';
 
+const PLACES: ReadonlySet<string> = new Set(Object.values(WARNING_PLACES));
 const PLAIN: ReadonlyMap<string, string> = new Map(METRICS.map((m) => [m.label, m.key === 'operating_margin' ? 'What is left from each sale after running costs. EBIT is profit before interest and tax' : m.plain]));
 
 /** Figures and passages found by rules. Laid out as data, because no one wrote it as prose. */
@@ -41,7 +42,7 @@ export function FactsView({ answer, citations, numbers, plainWords }: { answer: 
           ) : null}
           {s.passages.map(({ citation, quote }, i) => (
             <figure key={citation.id}>
-              <figcaption className="text-sm font-semibold">{/* In a call it matters most whose words these are. The title above names the document. */}{speakerOf(citation.section) ? citation.section : <Explained parts={explained[before(si) + i]} />}{citation.page === null ? '' : `, page ${citation.page}`} {mark(citation)}</figcaption>
+              <figcaption className="text-sm font-semibold">{/* In a call and in an auditor's report it matters most whose words these are. */}{speakerOf(citation.section) || PLACES.has(citation.section ?? '') ? citation.section : <Explained parts={explained[before(si) + i]} />}{citation.page === null ? '' : `, page ${citation.page}`} {mark(citation)}</figcaption>
               <blockquote className="mt-1 border-l-2 border-rule-strong pl-3 break-words text-ink-soft"><QuoteText quote={quote} /></blockquote>
             </figure>
           ))}

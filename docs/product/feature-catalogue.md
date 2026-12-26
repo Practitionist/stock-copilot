@@ -41,7 +41,7 @@ Import a CSV, check the matches, then save. See weights, concentration and holdi
 Thesis changes, new filings, results due and a weekly digest. In the app only for now. Requirements: FR-INB.
 
 ### My documents (`/documents`)
-Upload a PDF or paste its link, and ask about it: results, a call transcript, a presentation or an annual report, of any company. It shows a few of its own sentences first. Answers give the page, and in a call who said it. Up to five can be asked about together. With two of one company, a table sets what was said against what was reported later, with both pages, and says why when the two cannot be compared. Only its owner can see it. Requirements: FR-DOC.
+Upload a PDF or paste its link, and ask about it: results, a call transcript, a presentation or an annual report, of any company. It shows a few of its own sentences first. Answers give the page, and in a call who said it. Up to five can be asked about together. With two of one company, a table sets what was said against what was reported later, with both pages, and says why when the two cannot be compared. An annual report also has a page with what people look at twice, such as the auditor's opinion, fraud and tax disputes, in its own words with pages. Only its owner can see it. Requirements: FR-DOC.
 
 ### Plans, privacy and admin
 Allowances, billing in Razorpay test mode, a privacy centre, a lens editor and job health. Requirements: FR-BIL, FR-PRV, FR-ADM.
