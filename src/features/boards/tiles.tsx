@@ -14,8 +14,9 @@ type Tile = NonNullable<TilesBlock['data']>['tiles'][number];
 
 /** Direction only. Whether a move is good is for the reader to judge, so it has no colour. */
 function moved(change: NonNullable<ReturnType<typeof metricTile>['change']>): string {
-  if (Math.abs(change.value) < 0.05) return 'No change in a year';
-  const size = change.in === 'percent' ? formatPercent(Math.abs(change.value)) : `${Math.abs(change.value).toFixed(1)} points`;
+  const digits = change.digits ?? 1;
+  if (Math.abs(change.value) < 0.5 / 10 ** digits) return 'No change in a year';
+  const size = change.in === 'percent' ? formatPercent(Math.abs(change.value)) : `${Math.abs(change.value).toFixed(digits)} points`;
   return `${change.value > 0 ? '▲ Up' : '▼ Down'} ${size} in a year`;
 }
 

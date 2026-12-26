@@ -26,12 +26,15 @@ export function measured(same: readonly Shown[]): string[] {
 export function statedNotes(entries: readonly Pick<Entry, 'company' | 'series'>[], ends?: ReadonlySet<string>): string[] {
   const shown = entries.map((e): Shown => ({ name: e.company.short, label: e.series.definition.label, key: e.series.definition.key, points: ends ? e.series.history.filter((p) => p.value !== null && ends.has(p.periodEnd.slice(0, 10))) : e.series.latest?.value != null ? [e.series.latest] : [] })).filter((s) => s.points.length);
   const basis = (s: Shown) => s.points.find((p) => p.stated)?.stated?.basis ?? null;
+  // Beside figures from the accounts of the whole group, a rule for the ratios must not read as one for all of them.
+  const stated = new Set(shown.filter(basis).map((s) => s.key)), partly = shown.some((s) => !stated.has(s.key));
+  const about = (text: string) => (partly ? `${list([...new Set(shown.filter((s) => basis(s) === text).map((s) => s.label))])}: ${lower(text)}` : text);
   return [...new Set([...Map.groupBy(shown, (s) => s.key).values()].flatMap((same) => {
     const own = same.filter(basis), others = same.filter((s) => !basis(s));
     if (!own.length) return [];
     const bases = Map.groupBy(own, (s) => basis(s)!);
     // Two rulebooks beside each other for one measure are said by name, because the figures look alike.
     const mixed = bases.size > 1 || others.length > 0;
-    return [...[...bases].map(([text, who]) => (mixed ? `${names(who)}: ${text[0].toLowerCase()}${text.slice(1)}` : text)), ...(others.length ? [`${names(others)}: worked out by us from its accounts, so it is not fully like the others.`] : []), ...measured(own)];
+    return [...[...bases].map(([text, who]) => (mixed ? `${names(who)}: ${text[0].toLowerCase()}${text.slice(1)}` : about(text))), ...(others.length ? [`${names(others)}: worked out by us from its accounts, so it is not fully like the others.`] : []), ...measured(own)];
   }))];
 }
