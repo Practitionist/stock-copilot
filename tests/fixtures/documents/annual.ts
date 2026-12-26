@@ -24,6 +24,6 @@ export const ANNUAL: string[][] = report(2026, {
 });
 /** The year before: none of that. */
 export const ANNUAL_BEFORE: string[][] = report(2025, {
-  board: ['None of the Directors of the Company resigned during the year.', 'The Auditor’s Report does not contain any qualifications, reservations or adverse remarks.', 'All related party transactions were in the ordinary course of business and at arm’s length.'],
-  group: [], fraud: '(xi) No fraud by the Company and no material fraud on the Company has been noticed or reported during the year, as the auditor was told.', notes: ['Claims against the Company not acknowledged as debts amounted to ₹39 crore as at March 31, 2025.'],
+  board: ['None of the Directors and Key Managerial Personnel of the Company resigned during the year.', 'The Auditor’s Report does not contain any qualifications, reservations or adverse remarks.', 'All related party transactions were in the ordinary course of business and at arm’s length.'],
+  group: ['There are no qualifications or adverse remarks in the CARO reports of the companies of the group.'], fraud: '(xi) No fraud by the Company and no material fraud on the Company has been noticed or reported during the year, as the auditor was told.', notes: ['Claims against the Company not acknowledged as debts amounted to ₹39 crore as at March 31, 2025.'],
 });

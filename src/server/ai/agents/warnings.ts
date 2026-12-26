@@ -20,15 +20,16 @@ export async function warningsOf(userId: string, documents: readonly AskedDocume
     return { text: `${said}: "${q.quote}"`, citationIds: [id] };
   };
   const of = (state: WarningsView['items'][number]['state']) => view.items.filter((i) => i.state === state), names = (state: Parameters<typeof of>[0]) => list(of(state).map((i) => WARNING_TEXT[i.id].title.replace(/^./, (c) => c.toLowerCase())));
-  const found = of('FOUND'), none = of('NONE');
+  const found = of('FOUND'), look = of('LOOK'), none = of('NONE');
   const sections = [
     ...found.map((i) => ({ title: WARNING_TEXT[i.id].title, blocks: [...i.quotes.slice(0, 2).map(block), ...i.quotes.slice(0, 2).flatMap((q) => (q.table ? [{ text: `The table is on page ${q.table}.`, citationIds: [] }] : [])), ...(i.see.length ? [{ text: `See ${i.quotes.length ? 'also ' : ''}“${list(i.see.map((s) => WARNING_TEXT[s].title))}” above.`, citationIds: [] }] : []), { text: WARNING_TEXT[i.id].why, citationIds: [] }] })),
-    ...(none.length ? [{ title: 'The report says there is none', blocks: none.flatMap((i) => i.quotes.slice(0, 1).map(block)) }] : []),
+    ...(look.length ? [{ title: 'Look here: words near a subject, or a no for part of it', blocks: look.flatMap((i) => i.quotes.slice(0, 1).map(block)) }] : []),
+    ...(none.length ? [{ title: 'The report denies it, in these words', blocks: none.flatMap((i) => i.quotes.slice(0, 1).map(block)) }] : []),
   ];
   return {
     answer: {
       headline: found.length ? `${found.length} ${found.length === 1 ? 'thing' : 'things'} to look at twice in ${view.document.title}.` : `We found nothing of what we look for in ${view.document.title}.`, headlineCitationIds: [], sections,
-      gaps: [first(view.document.title), ...(of('NOT_FOUND').length ? [`We found nothing about these, either way: ${names('NOT_FOUND')}. They may still be in the report.`] : []), ...(view.audited ? [] : ['We could not find an auditor’s report in this document.'])], followUps: [],
+      gaps: [first(view.document.title), ...(of('NOT_FOUND').length ? [`We are not sure of anything about these: ${names('NOT_FOUND')}. They may still be in the report.`] : []), ...(view.audited ? [] : ['We could not find an auditor’s report in this document.'])], followUps: [],
     },
     citations, outcome: 'FACTS_ONLY', chargeable: false, cancelled: false, modelId: null, prompts: [], usage: { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 },
     validation: { outcome: 'FACTS_ONLY', validatorVersion: GROUNDING_VALIDATOR_VERSION, firstPass: true, repaired: false, removedBlocks: 0, issues: [], reason: 'report_warnings' },

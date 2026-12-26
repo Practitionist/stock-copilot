@@ -3,15 +3,16 @@ import { describe, it } from 'node:test';
 import type { WarningId } from '../../../contracts/warnings.ts';
 import { ANNUAL, ANNUAL_BEFORE } from '../../../../tests/fixtures/documents/annual.ts';
 import { readDocument } from '../read/read.ts';
-import { itemsOf } from './index.ts';
+import { itemsOf, stateOf } from './index.ts';
 import { auditorPages, findWarnings, type Part } from './find.ts';
 
 const read = (text: string[][]) => readDocument(text.map((lines, i) => ({ page: i + 1, lines })), '2026-12-25');
 /** One sentence in the auditor's report of the company alone, or outside it. */
 const opening = 'We have audited the accompanying Standalone Financial Statements of Example Pumps Limited. The auditor and the audit follow the Order, and our opinion is below.';
 const auditor = (...sentences: string[]): Part[] => [{ page: 1, text: [opening, ...sentences].join('\n') }], company = (...sentences: string[]): Part[] => [{ page: 1, text: sentences.join('\n') }];
-const state = (parts: Part[], id: WarningId) => { const i = findWarnings(parts).items.find((x) => x.id === id)!; return i.found.length ? 'FOUND' : i.none.length ? 'NONE' : 'NOT_FOUND'; };
-const all = (list: [string, WarningId, 'FOUND' | 'NONE' | 'NOT_FOUND', ('auditor' | 'company')?][]) => { for (const [text, id, want, by = 'auditor'] of list) assert.equal(state((by === 'auditor' ? auditor : company)(text), id), want, `${id}: ${text}`); };
+const state = (parts: Part[], id: WarningId) => stateOf(findWarnings(parts).items.find((x) => x.id === id)!);
+/** All that differ, not only the first. */
+const all = (list: [string, WarningId, 'FOUND' | 'LOOK' | 'NONE' | 'NOT_FOUND', ('auditor' | 'company')?][]) => assert.deepEqual(list.map(([text, id, , by = 'auditor']) => [id, state((by === 'auditor' ? auditor : company)(text), id), text]), list.map(([text, id, want]) => [id, want, text]));
 
 describe('standard text of an auditor', () => {
   it('is no warning', () => {
@@ -29,22 +30,61 @@ describe('what an auditor says', () => {
   it('is told apart: it happened, or there was none', () => all([
     ['In our opinion, except for the effects of the matter described in the Basis for Qualified Opinion section, the statements give a true and fair view.', 'opinion', 'FOUND'],
     ['We do not express an opinion on the accompanying financial statements of the Company.', 'opinion', 'FOUND'],
-    ['In our opinion the Standalone Financial Statements give a true and fair view in conformity with the principles.', 'opinion', 'NONE'],
+    ['In our opinion the Standalone Financial Statements give a true and fair view in conformity with the principles.', 'opinion', 'NOT_FOUND'],
     ['We draw attention to Note 41, which describes a fire. Our opinion is not modified in respect of this matter.', 'emphasis', 'FOUND'],
     ['These events indicate that a material uncertainty exists that may cast significant doubt on the Company’s ability to continue as a going concern.', 'going-concern', 'FOUND'],
-    ['Nothing has come to our attention, which causes us to believe that any material uncertainty exists as on the date of the audit report.', 'going-concern', 'NONE'],
+    ['Nothing has come to our attention, which causes us to believe that any material uncertainty exists as on the date of the audit report that Company is not capable of meeting its liabilities when they fall due.', 'going-concern', 'NONE'],
     ['The following material weaknesses have been identified in the internal financial controls of the Company as at the year end.', 'controls', 'FOUND'],
-    ['The Company has adequate internal financial controls and such controls were operating effectively as at March 31, 2026.', 'controls', 'NONE'],
+    ['In our opinion, the Company has, in all material respects, adequate internal financial controls and such controls were operating effectively as at March 31, 2026.', 'controls', 'NONE'],
     ['Undisputed statutory dues have generally been regularly deposited, though there have been slight delays in a few cases of professional tax.', 'dues', 'FOUND'],
-    ['There were no undisputed amounts payable in respect of income tax in arrears for more than six months.', 'dues', 'NONE'],
+    ['Undisputed statutory dues, including income tax and provident fund, have been regularly deposited by it with the authorities in all cases.', 'dues', 'NONE'],
     ['The Company has granted loans to subsidiaries which are repayable on demand, and the amount is given in the table.', 'loans', 'FOUND'],
-    ['The Company has not granted any loans, secured or unsecured, to companies or other parties.', 'loans', 'NONE'],
+    ['The Company has not granted any loans, secured or unsecured, to companies, firms or other parties.', 'loans', 'NONE'],
     ['A fraud on the Company by an employee has been noticed during the year, and the amount was recovered.', 'fraud', 'FOUND'],
     ['To the best of our knowledge, no fraud by the Company and no material fraud on the Company has been noticed or reported.', 'fraud', 'NONE'],
     ['The Company has defaulted in the repayment of dues to a bank during the year.', 'defaults', 'FOUND'], ['The Company has not defaulted in the repayment of loans to any lender.', 'defaults', 'NONE'],
     ['The accounts of the year before were audited by the predecessor auditor, who gave an unmodified opinion.', 'auditor-change', 'FOUND'],
     ['There has been no resignation of the statutory auditors during the year.', 'auditor-change', 'NONE'],
   ]));
+});
+
+/** To say "none" where there is something is the one mistake this check must not make. */
+describe('a denial', () => {
+  it('counts only when it is whole, without conditions, and by the one who can say it', () => all([
+    ['The Company has not defaulted in the repayment of loans to any lender.', 'defaults', 'NONE'],
+    ['The Company has not defaulted in the repayment of loans to any lender, except for a delay of ten days.', 'defaults', 'NOT_FOUND'],
+    ['The Company has not defaulted in the repayment of loans to any lender, as disclosed in Note 12.', 'defaults', 'NOT_FOUND'],
+    ['The Company has not defaulted in the repayment of loans to any lender.', 'defaults', 'NOT_FOUND', 'company'],
+    ['(and the Company has not defaulted in the repayment of loans to any lender', 'defaults', 'NOT_FOUND'],
+    ['Undisputed statutory dues, including income tax, have generally been regularly deposited by it with the authorities.', 'dues', 'NOT_FOUND'],
+    ['There were no undisputed amounts payable in respect of income tax in arrears for more than six months.', 'dues', 'NOT_FOUND'],
+    ['No frauds were reported by the secretarial auditor of the Company during the year.', 'fraud', 'NOT_FOUND', 'company'],
+  ]));
+  it('is taken back by the sentence behind it', () => {
+    const says = 'The Company has not granted any loans, secured or unsecured, to companies, firms or other parties.';
+    assert.equal(state(auditor(says), 'loans'), 'NONE');
+    assert.equal(state(auditor(says, 'However, the terms of older loans were changed in the year.'), 'loans'), 'NOT_FOUND');
+  });
+  it('does not count while anything in the report points the other way, and then the page to look at is named', () => {
+    const says = 'The Company has not defaulted in the repayment of loans to any lender.', parts = [...auditor(says), { page: 40, text: 'Sample Valves agreed on a one-time settlement with its lenders in the month of June.' }];
+    const item = itemsOf(findWarnings(parts), null).find((i) => i.id === 'defaults')!;
+    assert.deepEqual([item.state, item.quotes.map((q) => q.page), item.also?.quote, item.narrow], ['LOOK', [40], says, false]);
+  });
+  it('for a part of the subject is something to look at', () => {
+    all([['No penalties were imposed on the Company by SEBI or the stock exchanges on any matter related to capital markets.', 'penalties', 'LOOK', 'company'], ['No penalties have been imposed on the Company during the year.', 'penalties', 'NONE', 'company']]);
+    // The page says what it is about one sentence earlier.
+    assert.equal(state(company('Details of non-compliance on any matter related to capital markets are to be given.', 'No penalties have been imposed on the Company during the year.'), 'penalties'), 'LOOK');
+  });
+  it('of another year does not count', () => {
+    const dated = Array.from({ length: 4 }, () => 'The accounts are for the year ended March 31, 2026.');
+    assert.equal(state(company(...dated, 'In FY 2023-24 no penalties were imposed on the Company in any matter.'), 'penalties'), 'NOT_FOUND');
+  });
+  it('by the board does not cover what the auditors of group companies remarked', () => {
+    const board = { page: 1, text: 'The Statutory Auditors’ Report does not contain any qualification, reservation, adverse remark or disclaimer.' };
+    const group = (words: string): Part => ({ page: 9, text: `We have audited the accompanying Consolidated Financial Statements of Example Pumps Limited. The auditor and the audit follow the Order.\n${words}` });
+    const of = (words: string) => state([board, group(words)], 'opinion');
+    assert.deepEqual([of('There are no qualifications or adverse remarks in the CARO reports of the companies of the group.'), of('The CARO report of a subsidiary includes the following unfavourable answers of its auditor.'), of('Nothing else is said here about the group.')], ['NONE', 'LOOK', 'NOT_FOUND']);
+  });
 });
 
 describe('seen in real reports, told in made-up words', () => {
@@ -94,15 +134,16 @@ describe('seen in real reports, told in made-up words', () => {
 describe('what the company says', () => {
   it('is told apart in the same way, and templates count for nothing', () => all([
     ['Mr. Ravi Menon resigned as Chief Financial Officer of the Company with effect from January 12, 2026.', 'resigned', 'FOUND', 'company'],
-    ['None of the Directors of the Company resigned during the year.', 'resigned', 'NONE', 'company'],
+    ['None of the Directors of the Company resigned during the year.', 'resigned', 'NOT_FOUND', 'company'],
+    ['None of the Directors and Key Managerial Personnel of the Company resigned during the year.', 'resigned', 'NONE', 'company'],
     // Seen in a real report: the finance chief had resigned, and this stood elsewhere in it.
     ['None of the Independent Directors of the Company has resigned before the end of the term.', 'resigned', 'NOT_FOUND', 'company'],
     ['Mr. Ravi Menon resigned as Chief Financial Officer effective December 15, 2025, accordingly, the remuneration considered is for part of the year.', 'resigned', 'FOUND', 'company'],
     ['Other than the suspected fraud in one customer’s account, which was reported to the Government, there were no instances of fraud reported by the Statutory Auditors.', 'fraud', 'FOUND', 'company'],
     ['There were five instances amounting to ₹11 crore of frauds committed by employees and reported by the Statutory Auditors.', 'fraud', 'FOUND', 'company'],
-    ['Neither the statutory auditors nor the secretarial auditor of the Bank have identified any instances of frauds committed by its employees.', 'fraud', 'NONE', 'company'],
+    ['Neither the statutory auditors nor the secretarial auditor of the Bank have identified any instances of frauds committed by its employees.', 'fraud', 'NOT_FOUND', 'company'],
     ['The Secretarial Auditors have not reported any instances of frauds committed by its officers.', 'fraud', 'NOT_FOUND', 'company'],
-    ['During the year no instances of fraud by its officers were reported by the Statutory Auditors and Secretarial Auditors.', 'fraud', 'NONE', 'company'],
+    ['During the year no instances of fraud by its officers were reported by the Statutory Auditors and Secretarial Auditors.', 'fraud', 'NOT_FOUND', 'company'],
     ['Claims against the Company not acknowledged as debts 407.6 415.7', 'contingent', 'FOUND', 'company'],
     ['The Managing Director is entitled to resign by giving six months’ notice after March 31, 2026.', 'resigned', 'NOT_FOUND', 'company'],
     ['Mr. Ravi Menon ceased to be a Director in 2026 on completion of his term. A letter of resignation was not needed.', 'resigned', 'NOT_FOUND', 'company'],
@@ -122,9 +163,9 @@ describe('what the company says', () => {
     for (const id of ['contingent', 'tax']) assert.match(findWarnings(company(said)).items.find((i) => i.id === id)!.found[0].quote, /103,344/, id);
   });
   it('is one sentence once, whole, when two parts of a page overlap', () => {
-    const whole = 'During the year there were no instances of fraud reported by the Statutory Auditors of the Company.';
-    const { none } = findWarnings([{ page: 4, text: whole.slice(22) }, { page: 4, text: whole }]).items.find((i) => i.id === 'fraud')!;
-    assert.deepEqual(none.map((q) => q.quote), [whole]);
+    const whole = 'During the year there were 3 instances of fraud reported by the Statutory Auditors of the Company.';
+    const { found } = findWarnings([{ page: 4, text: whole.slice(22) }, { page: 4, text: whole }]).items.find((i) => i.id === 'fraud')!;
+    assert.deepEqual(found.map((q) => q.quote), [whole]);
     assert.equal(state(company('Mr. Ravi Menon, a Director, stepped down as Chairman of the Audit Committee of the Board on October 1, 2025.'), 'resigned'), 'NOT_FOUND');
   });
   it('is the same person once, however many pages repeat it', () => {

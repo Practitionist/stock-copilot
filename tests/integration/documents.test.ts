@@ -243,7 +243,7 @@ describe('asking about it', () => {
     assert.deepEqual([(await db.filing.findUniqueOrThrow({ where: { id: now.id } })).warnings !== null, now.opening.questions[0]], [true, 'Any warnings in this report?']);
     const fraud = await of(now.id, 'fraud');
     assert.deepEqual([fraud.state, fraud.quotes[0].quote.includes('2 instances of fraud'), fraud.before?.state], ['FOUND', true, 'NONE']);
-    assert.deepEqual([(await of(now.id, 'opinion')).also?.place, (await of(now.id, 'contingent')).before?.state, (await of(now.id, 'pledge')).state], ['STANDALONE', 'FOUND', 'NOT_FOUND']);
+    assert.deepEqual([(await of(now.id, 'opinion')).also?.place, (await of(now.id, 'contingent')).before?.state, (await of(now.id, 'pledge')).state], ['COMPANY', 'FOUND', 'NOT_FOUND']);
     assert.deepEqual((await getWarnings(asha.id, now.id)).figures, { state: 'NOT_READ', basis: null, flags: [] });
     await assert.rejects(getWarnings(ravi.id, now.id), /could not find/);
     // One that was added before this existed gets it when it is asked for.
@@ -254,7 +254,7 @@ describe('asking about it', () => {
     assert.deepEqual([answer.charged, seen.length, answer.outcome], [false, 0, 'FACTS_ONLY']);
     assert.ok(answer.citations.length > 5 && answer.citations.every((c) => c.type === 'passage' && c.page !== null));
     assert.ok(answer.citations.some((c) => c.type === 'passage' && c.section === 'The company (amounts in ₹ million, as the page says)' && c.quote.includes('₹ 4,200')));
-    assert.match(answer.answer.gaps.join(' '), /We found nothing about these, either way: .*pledged.*They may still be in the report/);
+    assert.match(answer.answer.gaps.join(' '), /We are not sure of anything about these: .*pledged.*They may still be in the report/);
 
     await filingService.deleteUpload(asha.id, before.id);
     assert.equal((await getWarnings(asha.id, now.id)).previous, null);

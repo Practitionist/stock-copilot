@@ -82,7 +82,7 @@ function accountsTo(text: string): string | null {
 /** The auditor writes "To the Members of Example Pumps Limited". That is the company, whoever else a long report names. */
 function addressedTo(pages: readonly PageLines[]): string | null {
   const found = new Map<string, { name: string; n: number }>();
-  for (const { lines } of pages) for (const m of lines.join(' ').matchAll(/\bto\s+the\s+members\s+of\s+((?:(?:\p{Lu}[\p{L}\d&.'’-]*|&|of|and)\s+){1,7})(limited|ltd)\b/giu)) {
+  for (const { lines } of pages) for (const m of lines.join(' ').matchAll(/\bto\s+the\s+members\s+of\s+(?!the\b)((?:(?:\p{Lu}[\p{L}\d&.'’-]*|&|of|and)\s+){1,7})(limited|ltd)\b/giu)) {
     const name = `${readable(m[1].trim())} Limited`, key = name.toLowerCase(), was = found.get(key);
     if (/^\p{Lu}/u.test(name)) found.set(key, { name: was && m[1] === m[1].toUpperCase() ? was.name : name, n: (was?.n ?? 0) + 1 });
   }
@@ -118,7 +118,7 @@ function typeOf(pages: readonly PageLines[], opening: string): DocumentType {
   const wide = pages.filter((p) => p.wide).length > pages.length / 2;
   if (speeches(pages)) return 'TRANSCRIPT';
   const has = (p: RegExp) => pages.some((x) => x.lines.some((l) => p.test(l)));
-  if (pages.length > 60 && (/annual\s+(?:integrated\s+)?report/i.test(opening) || has(/independent\s+auditor['’]?s['’]?\s+report/i))) return 'ANNUAL_REPORT';
+  if (pages.length > 40 && (/annual\s+(?:integrated\s+)?report/i.test(opening) || has(/independent\s+auditor['’]?s['’]?\s+report/i))) return 'ANNUAL_REPORT';
   if (wide || /\b(?:investor|earnings|results|corporate)\s+presentation\b/i.test(pages[0]?.lines.join(' ') ?? '')) return 'PRESENTATION';
   return /\b(?:quarter|months|year|half[- ]year)\s+ended\b/i.test(opening) && /\bresults?\b|\bprofit\b/i.test(opening) ? 'QUARTERLY_REPORT' : 'OTHER';
 }

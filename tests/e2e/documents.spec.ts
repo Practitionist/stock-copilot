@@ -165,12 +165,12 @@ test('a report shows what to look at twice, in its own words with pages, and wha
   await expect(page.getByRole('heading', { name: 'What to look at twice', level: 1 })).toBeVisible();
   const found = page.getByRole('region', { name: /^Look at these twice/ }), fraud = found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Fraud that was reported' }) });
   await expect(fraud).toContainText('There were 2 instances of fraud by employees');
-  await expect(fraud).toContainText('New. The report for the year to Mar 2025 said there was none');
+  await expect(fraud).toContainText('New. The report for the year to Mar 2025 denied it');
   await expect(fraud.getByRole('link', { name: /^page \d+ of / }).first()).toHaveAttribute('href', /y26\.pdf#page=\d+$/);
   await expect(found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Claims not in the accounts' }) })).toContainText('Amounts in ₹ million, as the page says.');
   await expect(found.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Tax disputes' }) })).toContainText('The table is on');
-  await expect(page.getByRole('region', { name: /^The report says there is none/ })).toContainText('has not defaulted');
-  await expect(page.getByRole('region', { name: /^We did not find anything/ })).toContainText('That does not mean there is none');
+  await expect(page.getByRole('region', { name: /^The report denies it, in these words/ })).toContainText('has not defaulted');
+  await expect(page.getByRole('region', { name: /^We are not sure of anything/ })).toContainText('That does not mean there is none');
   await expect(page.getByRole('region', { name: 'Our checks on its figures' })).toContainText('Get its figures');
   await accessible(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

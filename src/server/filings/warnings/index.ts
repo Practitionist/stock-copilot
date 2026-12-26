@@ -21,7 +21,10 @@ async function warningsIn(row: Row): Promise<WarningsIn> {
 }
 
 const SHOWN = 3;
-const stateOf = ({ id, found, none }: WarningsIn['items'][number]): WarningState => (id === 'key-matters' ? (found.length ? 'USUAL' : 'NOT_FOUND') : found.length ? 'FOUND' : none.length ? 'NONE' : 'NOT_FOUND');
+/** "None" only when the report denies the whole of it and nothing points the other way. */
+export const stateOf = ({ id, found, none, signs, narrow }: WarningsIn['items'][number]): WarningState => (id === 'key-matters' ? (found.length ? 'USUAL' : 'NOT_FOUND')
+  : found.length ? 'FOUND' : narrow.length || (none.length && signs.length) ? 'LOOK' : none.length ? 'NONE' : 'NOT_FOUND');
+const wordsOf = (i: WarningsIn['items'][number], state: WarningState) => (state === 'NONE' ? i.none : state === 'LOOK' ? [...i.signs, ...i.narrow] : i.found);
 /** From each place first, so that the group's auditor is not hidden behind three lines of the company's own. */
 function spread<Q extends { place: string }>(all: readonly Q[], most: number): Q[] {
   const first = [...new Map(all.toReversed().map((q) => [q.place, q])).values()];
@@ -31,12 +34,12 @@ function spread<Q extends { place: string }>(all: readonly Q[], most: number): Q
 export function itemsOf(now: WarningsIn, before: WarningsIn | null): WarningItem[] {
   const shown: { id: WarningId; q: WarningQuote }[] = [], same = (a: WarningQuote, b: WarningQuote) => a.page === b.page && (a.quote.includes(b.quote) || b.quote.includes(a.quote));
   return now.items.map((i) => {
-    const state = stateOf(i), was = before?.items.find((b) => b.id === i.id), all = state === 'NONE' ? i.none : i.found;
+    const state = stateOf(i), was = before?.items.find((b) => b.id === i.id), all = wordsOf(i, state);
     const earlier = (q: WarningQuote) => (state === 'FOUND' ? shown.find((s) => same(s.q, q))?.id : undefined), side = all.filter((q) => !earlier(q)), quotes = spread(side, SHOWN);
     const see = [...new Set(all.flatMap((q) => earlier(q) ?? []))];
     if (state === 'FOUND') shown.push(...quotes.map((q) => ({ id: i.id, q })));
     const wasState = was && stateOf(was);
-    return { id: i.id, state, quotes, see, more: Math.max(0, side.length - SHOWN), also: state === 'FOUND' ? i.none.find((q) => q.place !== 'COMPANY') ?? i.none[0] ?? null : null, before: was && wasState ? { state: wasState, quote: (wasState === 'NONE' ? was.none : was.found)[0] ?? null } : null };
+    return { id: i.id, state, narrow: state === 'LOOK' && !i.signs.length, quotes, see, more: Math.max(0, side.length - SHOWN), also: state === 'FOUND' || state === 'LOOK' ? i.none[0] ?? (state === 'LOOK' && i.signs.length ? i.narrow[0] : null) ?? null : null, before: was && wasState ? { state: wasState, quote: wordsOf(was, wasState)[0] ?? null } : null };
   });
 }
 

@@ -24,14 +24,14 @@ function Words({ q, of }: { q: WarningQuote; of: Report }) {
 function Before({ item: { state, before }, previous }: { item: WarningItem; previous: Report | null }) {
   if (!before || !previous || state === 'USUAL') return null;
   const at = before.quote ? <> (<Page of={previous} page={before.quote.page} />)</> : null, report = yearOf(previous);
-  const text = state === 'FOUND' ? { FOUND: <>Also in {report}{at}.</>, NONE: <>New. {report.charAt(0).toUpperCase() + report.slice(1)} said there was none{at}.</>, NOT_FOUND: <>We did not find it in {report}.</>, USUAL: null }[before.state]
+  const text = state === 'FOUND' ? { FOUND: <>Also in {report}{at}.</>, NONE: <>New. {report.charAt(0).toUpperCase() + report.slice(1)} denied it{at}.</>, LOOK: <>In {report} we found only words near it{at}.</>, NOT_FOUND: <>We did not find it in {report}.</>, USUAL: null }[before.state]
     : before.state === 'FOUND' ? <>It was in {report}{at}.</> : null;
   return text ? <p className="mt-3 text-sm font-semibold">{text}</p> : null;
 }
 
-/** What an annual report itself says about things people look at twice. Three states that are never mixed: found, said to be none, and not found by us. */
+/** What an annual report itself says about things people look at twice. Four states that are never mixed: found, words near it, denied by the report, and not found by us. */
 export function WarningsPage({ view }: { view: WarningsView }) {
-  const { document: d, previous, items, figures } = view, of = (s: WarningItem['state']) => items.filter((i) => i.state === s), [found, none, unknown, usual] = [of('FOUND'), of('NONE'), of('NOT_FOUND'), of('USUAL')];
+  const { document: d, previous, items, figures } = view, of = (s: WarningItem['state']) => items.filter((i) => i.state === s), [found, look, none, unknown, usual] = [of('FOUND'), of('LOOK'), of('NONE'), of('NOT_FOUND'), of('USUAL')];
   return (
     <div className="max-w-3xl space-y-12">
       <p className="text-ink-soft">Fixed rules read the report and copy its own words. No AI takes part. This is a reading list and not a verdict: most of these have ordinary reasons, and we give no score.{previous ? ` Beside it: ${yearOf(previous)}.` : ''}</p>
@@ -52,18 +52,36 @@ export function WarningsPage({ view }: { view: WarningsView }) {
           ))}
         </ul>
       </section>
+      {look.length ? (
+        <section aria-labelledby="look">
+          <h2 id="look" className="text-xl">Look here ({look.length})</h2>
+          <p className="mt-1 text-sm text-ink-soft">We found words near these subjects and do not know what they mean. It can be nothing. The page tells you more.</p>
+          <ul className="mt-2 divide-y divide-rule border-b border-rule">
+            {look.map((i) => (
+              <li key={i.id} id={`item-${i.id}`} className="scroll-mt-20 py-5">
+                <h3 className="text-lg">{WARNING_TEXT[i.id].title}</h3>
+                {i.narrow ? <p className="mt-1 text-sm text-ink-soft">The report says no here, but only for a part of the subject.</p> : null}
+                {i.quotes.map((q, n) => <Words key={n} q={q} of={d} />)}
+                {i.more ? <p className="mt-2 text-[13px] text-ink-faint">And in {i.more} more {i.more === 1 ? 'place' : 'places'}.</p> : null}
+                {i.also ? <div className="mt-4"><p className="text-sm">The report also says:</p><Words q={i.also} of={d} /></div> : null}
+                <Before item={i} previous={previous} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {none.length ? (
         <section aria-labelledby="none">
-          <h2 id="none" className="text-xl">The report says there is none ({none.length})</h2>
+          <h2 id="none" className="text-xl">The report denies it, in these words ({none.length})</h2>
           <ul className="mt-2 divide-y divide-rule border-b border-rule">
-            {none.map((i) => <li key={i.id} className="py-4"><h3 className="font-semibold">{WARNING_TEXT[i.id].title}</h3><Words q={i.quotes[0]} of={d} /><Before item={i} previous={previous} /></li>)}
+            {none.map((i) => <li key={i.id} className="py-4"><Words q={i.quotes[0]} of={d} /><p className="mt-2 text-sm text-ink-soft">About: {WARNING_TEXT[i.id].title.replace(/^./, (c) => c.toLowerCase())}</p><Before item={i} previous={previous} /></li>)}
           </ul>
         </section>
       ) : null}
       {unknown.length ? (
         <section aria-labelledby="unknown">
-          <h2 id="unknown" className="text-xl">We did not find anything about these ({unknown.length})</h2>
-          <p className="mt-1 text-sm text-ink-soft">That does not mean there is none. It may still be in the report, in words our rules do not know, in a table or in a picture. Auditors of banks do not have to report on some of them.</p>
+          <h2 id="unknown" className="text-xl">We are not sure of anything about these ({unknown.length})</h2>
+          <p className="mt-1 text-sm text-ink-soft">That does not mean there is none. We found no clear words for or against. It may still be in the report, in words our rules do not know, in a table or in a picture. Auditors of banks do not have to report on some of them.</p>
           <ul className="mt-3 list-disc space-y-1 pl-5">{unknown.map((i) => <li key={i.id}>{WARNING_TEXT[i.id].title}<Before item={i} previous={previous} /></li>)}</ul>
         </section>
       ) : null}
