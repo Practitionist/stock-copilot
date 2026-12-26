@@ -65,7 +65,7 @@ It adds the private banks that are not in the company list yet, marks them, prin
 | `embedPending` | Hourly | Adds vectors to new passages. Does nothing without an AI key |
 | `sweepStuckRuns` | Every 15 minutes | Fails and refunds AI runs older than 6 minutes. Closes dead jobs. Resets stuck documents |
 | `monthlyGrants` | Nightly | Billing maintenance: expiries, ended plans, ledger check. Allowances themselves are issued on first use |
-| `digest` | Weekly | One in-app summary per user who wants it |
+| `digest` | Weekly | One in-app note that something is new, for each user who switched it on. It leads to `/portfolio/whats-new`, which works without this job |
 | `refreshInstruments` | Weekly | Loads our company list, plus the private one if `INSTRUMENT_LIST_SOURCE` is set |
 | `rankIndia` | Weekly. Does nothing without licensed prices | Ranks our own top 500 |
 

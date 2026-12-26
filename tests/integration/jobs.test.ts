@@ -107,7 +107,7 @@ describe('after new data', () => {
     assert.equal((await db.thesis.findUniqueOrThrow({ where: { id: thesis.id } })).status, 'BROKEN');
     assert.equal(await db.notification.count({ where: { userId: p.id, type: 'THESIS_CHANGED' } }), 1);
   });
-  it('sends one digest a week, only to people with news who chose it', async () => {
+  it('sends one note a week that something is new, only to people with news who chose it, and never the same news twice', async () => {
     const [reader, quiet, optedOut, never] = [await signUp(), await signUp(), await signUp(), await signUp()];
     const [i, silent] = [await makeInstrument(), await makeInstrument()];
     await makeFiling(i.id, [], { filedAt: new Date('2026-12-22') });
@@ -117,7 +117,14 @@ describe('after new data', () => {
     const now = new Date('2026-12-24T06:00:00Z');
     await sendDigests(now); await sendDigests(now);
     const notes = await db.notification.findMany({ where: { type: 'DIGEST', userId: { in: [reader.id, quiet.id, optedOut.id, never.id] } } });
-    assert.deepEqual(notes.map((n) => [n.userId, n.body]), [[reader.id, '1 new filing from 1 company you follow.']]);
+    assert.deepEqual(notes.map((n) => [n.userId, n.body, n.href]), [[reader.id, 'See how the newest year of 1 company you follow compares with the one before.', '/portfolio/whats-new']]);
+    // Being told is not having looked, and next week there is nothing to add.
+    assert.equal(await db.companyLook.count({ where: { userId: reader.id } }), 0);
+    await sendDigests(new Date('2026-12-31T06:00:00Z'));
+    assert.equal(await db.notification.count({ where: { type: 'DIGEST', userId: reader.id } }), 1);
+    await makeFiling(i.id, [], { filedAt: new Date('2027-01-05'), title: 'Second' });
+    await sendDigests(new Date('2027-01-07T06:00:00Z'));
+    assert.equal(await db.notification.count({ where: { type: 'DIGEST', userId: reader.id } }), 2);
   });
   it('leaves the digest off until it is chosen, and switches it off for those who never saved their preferences', async () => {
     const [fresh, never, saved] = [await signUp(), await signUp(), await signUp()];

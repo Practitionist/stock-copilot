@@ -6,15 +6,9 @@ import { DataGapNote } from '@/components/data/notes';
 import type { CompanyView, StatementLines } from '@/contracts';
 import { formatPeriod } from '@/lib/format';
 import { COLORS } from './figures';
-import { describeChange, yearlyChanges, type Change } from './sections';
+import { describeChange, direction, yearlyChanges, type Change } from './sections';
 import { bankLines } from './tiles';
 
-/** Which way it moved, never whether that is good. A move too small to matter is not called either. */
-function direction(c: Change): 'rose' | 'fell' | 'flat' {
-  const size = Math.abs(c.after - c.before);
-  const small = c.series.definition.unit === 'percent' ? size < 0.5 : c.before !== 0 && size / Math.abs(c.before) < 0.01;
-  return small ? 'flat' : c.after > c.before ? 'rose' : 'fell';
-}
 /** Two bars to one scale of their own: the length of the second against the first is the change. */
 function Pair({ c }: { c: Change }) {
   const top = Math.max(c.before, c.after);

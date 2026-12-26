@@ -7,6 +7,7 @@ import { defaultDeps, toInstrumentRef } from '@/server/ai/deps';
 import { currentPlan } from '@/server/billing/subscriptions';
 import { db, type Tx } from '@/server/db';
 import { AppError } from '@/server/lib/errors';
+import { forgetUnfollowed } from '@/server/whats-new/looks';
 import { nextClaimStatus, rollUp } from './check';
 import { checkByCode, checkThesis, readingBlocked, setClaimStatuses, toCheckRow, unread, type CheckOptions, type NewCheck } from './recheck';
 import { limitNote } from './limit-note';
@@ -195,6 +196,7 @@ async function tryUpdate(userId: string, id: string, update: ThesisUpdate, optio
 export async function deleteThesis(userId: string, id: string): Promise<void> {
   const { count } = await db.thesis.deleteMany({ where: { id, userId } });
   if (!count) throw missing();
+  await forgetUnfollowed(userId);
 }
 
 export async function recheckOne(userId: string, id: string, options: CheckOptions = {}): Promise<ThesisView> {

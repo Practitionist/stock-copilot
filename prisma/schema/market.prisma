@@ -61,6 +61,7 @@ model Instrument {
   theses       Thesis[]
   guidance     GuidanceItem[]
   watchItems   WatchlistItem[]
+  looks        CompanyLook[]
   holdings     Holding[]
   aiRuns       AiRun[]
   tests        TestQuestion[]
