@@ -140,7 +140,7 @@ describe('Indian companies from their annual reports, filed in the US or publish
     const [order, table, lines] = (await resolveBoard({ id: 'x', board: rank, version: 1, updatedAt: new Date() } as never, null)).blocks as [Extract<ResolvedBlock, { type: 'chart' }>, Extract<ResolvedBlock, { type: 'compare' }>, Extract<ResolvedBlock, { type: 'chart' }>];
     assert.deepEqual(order.data!.series.map((s) => [s.companyId.slice(4), Boolean(s.apart)]), [['RBLBANK', false], ['AXISBANK', false], ['HDFCBANK', false], ['KOTAKBANK', true]]);
     const cells = Object.fromEntries((table.data as Extract<typeof table.data, { over: 'latest' }>).rows.map((r) => [r.metricKey, Object.fromEntries(r.cells.map((c) => [c.companyId.slice(4), c.note ?? '']))]));
-    assert.equal(cells.provision_coverage.KOTAKBANK, 'measured another way'); assert.equal(cells.nim.HDFCBANK, ''); assert.equal(cells.credit_cost.HDFCBANK, 'worked out by us from its accounts');
+    assert.equal(cells.provision_coverage.KOTAKBANK, 'measured another way'); assert.equal(cells.nim.HDFCBANK, ''); assert.equal(cells.credit_cost.HDFCBANK, '', 'its accounts give no credit cost of the group');
     const hdfc = lines.data!.series.find((s) => s.companyId === 'NSE:HDFCBANK')!;
     assert.deepEqual(hdfc.sources!.slice(-2).map((s) => s?.source), ['Annual report 2025-26, HDFC Bank, page 400', 'Annual report 2025-26, HDFC Bank, page 400']); assert.match(hdfc.sources![0]!.source, /page \d+$/);
     const nim = (await marketService.getMetrics('NSE:RBLBANK', ['nim'], { limit: 1 }))[0]; assert.match(nim.stated!.alsoFrom!.sourceUrl, /#page=6$/);
@@ -184,9 +184,11 @@ describe('Indian companies from their annual reports, filed in the US or publish
   });
   it('are not ranked against rupee amounts in the screener', async () => {
     const { rows, missingData } = await marketService.runScreen(screenQuerySchema.parse({ country: 'IN', sort: { metricKey: 'revenue', direction: 'desc' } }));
-    assert.deepEqual(rows.map((r) => r.instrument.id), ['NSE:HDFCBANK', 'NSE:WIPRO', 'NSE:DRREDDY', 'NSE:INFY']);
-    assert.deepEqual([rows[3].values.revenue, missingData], [null, 1]);
-    assert.match(rows[3].reasons?.revenue ?? '', /US dollars/);
+    // Six banks we hold only ratios of have no revenue either.
+    const infosys = rows.find((r) => r.instrument.id === 'NSE:INFY')!;
+    assert.deepEqual(rows.slice(0, 3).map((r) => r.instrument.id), ['NSE:HDFCBANK', 'NSE:WIPRO', 'NSE:DRREDDY']);
+    assert.deepEqual([infosys.values.revenue, missingData, rows.length], [null, 7, 10]);
+    assert.match(infosys.reasons?.revenue ?? '', /US dollars/);
   });
   it('add nothing the second time', async () => {
     const again = await ingestMarketData('NSE:HDFCBANK');
