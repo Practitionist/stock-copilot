@@ -4,10 +4,12 @@ import { cell } from '@/components/charts/tables';
 import { colorVar } from '@/components/charts/types';
 import { DataGapNote } from '@/components/data/notes';
 import type { CompanyView, StatementLines } from '@/contracts';
-import { formatPeriod } from '@/lib/format';
+import { formatPeriod, shownUnit } from '@/lib/format';
 import { COLORS } from './figures';
 import { describeChange, direction, yearlyChanges, type Change } from './sections';
 import { bankLines } from './tiles';
+
+const unitOf = ({ series: { definition } }: Change) => shownUnit(definition.key, definition.unit);
 
 /** Two bars to one scale of their own: the length of the second against the first is the change. */
 function Pair({ c }: { c: Change }) {
@@ -25,7 +27,7 @@ export function BeforeAfter({ company, name, annual }: { company: CompanyView; n
   const rows = yearlyChanges(company.instrument.entityType === 'BANK' || company.instrument.entityType === 'NBFC' ? [...company.metrics, ...bankLines(annual)] : company.metrics);
   if (rows.length === 0) return <DataGapNote title="Not available" gaps="We need two yearly reports in a row to compare, and we do not hold them for this company." />;
   const { beforeEnd, afterEnd } = rows[0]!;
-  const show = (c: Change, v: number) => amount(v, c.series.definition.unit, c.currency === 'USD' ? 'USD' : 'INR');
+  const show = (c: Change, v: number) => amount(v, unitOf(c), c.currency === 'USD' ? 'USD' : 'INR');
   const [rose, fell, flat] = (['rose', 'fell', 'flat'] as const).map((w) => rows.filter((r) => direction(r) === w).length);
   const caption = `${name}, year to ${formatPeriod(afterEnd)} against year to ${formatPeriod(beforeEnd)}`;
   const currency = rows.find((r) => r.currency)?.currency === 'USD' ? 'USD' : 'INR';
@@ -34,7 +36,7 @@ export function BeforeAfter({ company, name, annual }: { company: CompanyView; n
     <ChartFrame title={`${rose} of ${rows.length} measures rose, ${fell} fell${flat ? `, ${flat} barely moved` : ''}`} subtitle={<span className="flex flex-wrap items-center gap-x-5 gap-y-1"><span className="inline-flex items-center gap-2"><span aria-hidden className="h-2.5 w-6 rounded-r-[2px] bg-viz-mute" />Year to {formatPeriod(beforeEnd)}</span><span className="inline-flex items-center gap-2"><span aria-hidden className="h-2.5 w-6 rounded-r-[2px] bg-viz-1" />Year to {formatPeriod(afterEnd)}</span></span>}
       source={{ name: newest?.source ?? null, url: newest?.sourceUrl, asOf: afterEnd }}
       note="Each pair of bars has its own scale, so compare within a pair, not between pairs."
-      table={{ caption, columns: ['Measure', formatPeriod(beforeEnd), formatPeriod(afterEnd), 'Change'], rows: rows.map((r) => ({ label: r.series.definition.label, cells: [cell(r.before, r.series.definition.unit, currency), cell(r.after, r.series.definition.unit, currency), { text: describeChange(r) }] })) }}>
+      table={{ caption, columns: ['Measure', formatPeriod(beforeEnd), formatPeriod(afterEnd), 'Change'], rows: rows.map((r) => ({ label: r.series.definition.label, cells: [cell(r.before, unitOf(r), currency), cell(r.after, unitOf(r), currency), { text: describeChange(r) }] })) }}>
       <ul className="grid gap-x-12 md:grid-cols-2">
         {rows.map((r) => (
             <li key={r.series.definition.key} className="border-t border-rule py-3">

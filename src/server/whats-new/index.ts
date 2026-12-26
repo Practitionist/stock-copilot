@@ -16,7 +16,7 @@ import { newsOf, type CompanyNews, type Known, type Reason, type SaidNews } from
 
 export { forgetUnfollowed, rememberShown } from './looks';
 export { seenSchema } from './state';
-export type { CompanyNews, NewsItem } from './news';
+export type { CompanyNews, NewsItem, Source } from './news';
 
 /** More than this no longer fits on one short page. */
 export const MOST_COMPANIES = 100;
