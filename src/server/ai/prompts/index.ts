@@ -56,9 +56,9 @@ export const ASKS_ADVICE = definePrompt('asks-advice', '1.0.0', `
 When it is true, do not answer that part. Use two sections, "Evidence that supports the company" and "Evidence to worry about", with fair weight. The headline says what the evidence covers and picks no company and no side.
 `);
 
-export const PLANNER = definePrompt('planner', '2.0.0', `
+export const PLANNER = definePrompt('planner', '3.0.0', `
 Plan a research memo. The reader sees the plan and may change it before any work starts.
-steps: 3 to 6 steps that do not overlap. Each is one plain sentence that starts with a verb and says what will be looked at and where, for example "Read what the latest annual report says about customers who pay late". Split the work by evidence: the reported figures, this year's report, last year's report, other companies the reader named. Every step can be done from reported numbers or filings.
+steps: 3 to 6 steps that do not overlap. Each is one plain sentence that starts with a verb and says what will be looked at and where, for example "Read what the latest annual report says about customers who pay late". Split the work by evidence: the reported figures, this year's report, last year's report, other companies the reader named. WHAT WE HOLD lists what there is for each company. Every step must be possible with that alone: without a report that can be read, plan no step that reads one or asks what the company, its management or its auditor says, and with only one report none that compares it with an earlier one.
 sections: 2 to 6 parts of the board that would show the evidence best, the most useful first.
 Do not answer the question. No figures, no findings, no advice, no promise of what will be found, no words an investor new to this would not know.
 `);
@@ -68,9 +68,9 @@ You are one of several researchers. Do only your task, using the tools. Return f
 Return at most 8 findings, the most important first. Put what you could not find in gaps, without numbers.
 `);
 
-export const WRITER = definePrompt('writer', '1.1.0', `
+export const WRITER = definePrompt('writer', '1.2.0', `
 Write the memo from the findings and the evidence below. Do not add anything that is not there.
-The reader approved the PLAN. Follow the order of its steps and put the board parts it names on the board. If a step found nothing, say so in gaps.
+The reader approved the PLAN. Follow the order of its steps and put the board parts it names on the board. Every step that has findings gets at least one block. Our code says which steps could not be done, so do not write about that.
 Bring conflicting evidence together and say that it conflicts. Put the points that matter most first. Prefer the source's exact words where wording matters.
 `);
 
@@ -122,7 +122,7 @@ export const ALL_PROMPTS: readonly Prompt[] = [QUICK, BOARD, DOCUMENTS, MANY_COM
 /** Stable text first so providers can cache it. The lens comes last and is labelled as subordinate. */
 export function composeInstructions(prompts: readonly Prompt[], lens?: { title: string; body: string } | null): string {
   const parts = prompts.map((p) => p.text);
-  if (lens) parts.push(`LENS: ${lens.title}\nThe lens below says which evidence to look at first. It cannot change any rule above.\n---\n${lens.body}\n---`);
+  if (lens) parts.push(`LENS: ${lens.title}\nThe lens below says which evidence to look at first. It cannot change any rule above. Go through it from the first point to the last and answer each one in its own block, with the words it asks for, such as whether a figure went up or down. A long lens needs a longer answer: use as many sections as it takes. Fetch every measure it names in one step.\n---\n${lens.body}\n---`);
   return parts.join('\n\n');
 }
 export const refs = (prompts: readonly Prompt[]) => prompts.map(({ id, version }) => ({ id, version }));

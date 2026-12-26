@@ -338,7 +338,7 @@ describe('full reports', () => {
     assert.ok(!/Buy|40%/.test(JSON.stringify(r.plan)));
     assert.deepEqual(r.plan?.sections, ['chart', 'quotes']);
     assert.equal(mock.primary.calls(), 1);
-    assert.ok(r.prompts.some((p) => p.id === 'planner' && p.version === '2.0.0'));
+    assert.ok(r.prompts.some((p) => p.id === 'planner' && p.version === '3.0.0'));
   });
   it('has a usual plan when the planner fails, and none when it was stopped', async () => {
     assert.equal((await planned([{ text: 'nonsense' }]).result).plan?.steps.length, 3);
@@ -350,13 +350,95 @@ describe('full reports', () => {
     const { result, mock } = start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { json: answer([{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }]) }), { depth: 'deep', plan: { steps: ['Only look at ROCE', ...Array.from({ length: 5 }, (_, i) => `Step number ${'abcde'[i]}`)], sections: ['chart'] } });
     assert.equal((await result).outcome, 'VERIFIED');
     assert.ok(!mock.primary.seen.some((p) => /Plan a research memo/.test(p)), 'it was planned already');
-    // Six steps, five researchers: the last one takes two.
-    assert.equal(new Set(mock.primary.seen.flatMap((p) => /Your task:(.*?)"/.exec(p)?.[1] ?? [])).size, 5);
+    assert.equal(new Set(mock.primary.seen.flatMap((p) => /Your task:(.*?)"/.exec(p)?.[1] ?? [])).size, 6, 'one researcher for each step');
     assert.ok(mock.primary.seen.find((p) => /Write the memo/.test(p))!.includes('1. Only look at ROCE'));
   });
   it('shows checked findings when the writer fails', async () => {
     const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { text: 'broken' }), { depth: 'deep' }).result;
     assert.notEqual(r.outcome, 'FACTS_ONLY');
     assert.ok(r.answer.gaps.some((g) => /did not finish/.test(g)));
+  });
+  const nbfcFacts: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: NBFC.id, metricKeys: ['gross_npa', 'nim'], periods: 2 } }] };
+  const READS = 'Read what the latest annual report says about the main risks', EARLIER = 'Read what last year’s annual report said, to see what has changed';
+  it('promises only what we can do for that company', async () => {
+    const wish: Reply = { json: { steps: ['Look up bad loans and the margin', READS, EARLIER, 'Look for warnings from the auditor'], sections: ['tiles', 'redFlags', 'quotes', 'note'] } };
+    const none = planned([wish], { instruments: [NBFC] }), p = (await none.result).plan!;
+    assert.ok(p.steps.length >= 3 && !/annual report|auditor/i.test(p.steps.join()), p.steps.join('; '));
+    assert.deepEqual(p.sections, ['tiles', 'redFlags']);
+    assert.match(none.mock.primary.seen[0], /Example Finance[^\n]*no report/i);
+    // One report can be read, but not compared with an earlier one.
+    const one = (await planned([wish], { instruments: [BANK] }).result).plan!;
+    assert.ok(one.steps.includes(READS) && !one.steps.includes(EARLIER) && one.sections.includes('quotes'));
+    const two = (await planned([wish]).result).plan!;
+    assert.ok(two.steps.includes(READS) && two.steps.includes(EARLIER));
+  });
+  it('names each step it could not do and why, and asks nobody to do the impossible', async () => {
+    const steps = ['Look up bad loans', READS, 'Look up the lending margin', 'Look at funding'];
+    const worker = (p: string): Reply => (/Your task:[^"]*margin/.test(p) ? { error: new Error('down') } : /Your task:[^"]*funding/.test(p) ? { json: { findings: [], gaps: [] } } : /tool-result|tool-call/.test(p) ? { json: { findings: [{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], gaps: [] } } : nbfcFacts);
+    const { result, mock } = start(route(worker, { json: answer([{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], { headline: 'Gross bad loans were 3.4%.' }) }), { depth: 'deep', instruments: [NBFC], question: 'Is Example Finance healthy?', plan: { steps, sections: ['tiles'] } });
+    const r = await result, notes = r.answer.gaps.join('\n');
+    assert.match(notes, /Step 2 .*main risks.*no report of Example Finance/);
+    assert.match(notes, /Step 3 .*lending margin.*did not finish/);
+    assert.match(notes, /Step 4 .*funding.*found nothing/);
+    assert.ok(!/Step 1 /.test(notes));
+    assert.ok(!mock.primary.seen.some((p) => /Your task:[^"]*main risks/.test(p)));
+    assert.equal(r.chargeable, false, 'three of four steps are missing');
+  });
+  it('puts back what a step found when the writer leaves it out', async () => {
+    const worker = (p: string): Reply => { const nim = /Your task:[^"]*margin/.test(p); return /tool-result|tool-call/.test(p) ? { json: { findings: [nim ? { text: 'Net interest margin was 8.9%.', citationIds: ['f3'] } : { text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], gaps: [] } } : nbfcFacts; };
+    const r = await start(route(worker, { json: answer([{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], { headline: 'Gross bad loans were 3.4%.' }) }), { depth: 'deep', instruments: [NBFC], question: 'Is Example Finance healthy?', plan: { steps: ['Look up bad loans', 'Look up the lending margin'], sections: ['tiles'] } }).result;
+    assert.ok(JSON.stringify(r.answer.sections).includes('8.9%'));
+    assert.ok(!r.answer.gaps.some((g) => /^Step/.test(g)), r.answer.gaps.join());
+    assert.equal(r.chargeable, true);
+  });
+  it('puts back a measure that a step found and the writer passed over, but says nothing twice', async () => {
+    const found = [{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }, { text: 'Gross bad loans were 3.4%, against 2.9% a year earlier.', citationIds: ['f1', 'f2'] }, { text: 'Net interest margin was 8.9%.', citationIds: ['f3'] }];
+    const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? { json: { findings: found, gaps: [] } } : nbfcFacts), { json: answer([{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], { headline: 'Gross bad loans were 3.4%.' }) }), { depth: 'deep', instruments: [NBFC], question: 'Is Example Finance healthy?', plan: { steps: ['Look up bad loans and the margin'], sections: ['tiles'] } }).result;
+    const said = JSON.stringify(r.answer.sections);
+    assert.ok(said.includes('8.9%') && !said.includes('2.9%'), said);
+  });
+  it('charges nothing for a report that was not written', async () => {
+    const r = await start(route((p) => (/tool-result|tool-call/.test(p) ? finding : getRoce), { text: 'broken' }), { depth: 'deep' }).result;
+    assert.equal(r.chargeable, false);
+  });
+});
+
+describe('an answer that could not be supported', () => {
+  it('promises no figures when there are none', async () => {
+    const { EMPTY } = await import('../testing/fixtures.ts');
+    const r = await start(() => ({ text: 'broken' }), { instruments: [EMPTY], question: 'How is it doing?' }).result;
+    assert.ok(!r.answer.sections.length && !/here are the figures/.test(r.answer.gaps.join()), r.answer.gaps.join());
+    assert.match(r.answer.gaps[0], /did not use your allowance/);
+  });
+});
+
+describe('a guide', () => {
+  const lens = (body: string) => ({ slug: 'bank', version: 1, title: 'Bank', body });
+  const facts: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: BANK.id, metricKeys: ['gross_npa'], periods: 2 } }] };
+  const short = answer([{ text: 'Gross bad loans were 2.1%, against 2.6% a year earlier.', citationIds: ['f1', 'f2'] }], { headline: 'Gross bad loans were 2.1%.' });
+  const run = (body: string) => start([facts, { json: short }], { instruments: [BANK], question: 'Are its bad loans rising?', lens: lens(body) }).result;
+  it('has each measure it names answered or named as missing, whatever the model leaves out', async () => {
+    const r = await run('Start with gross bad loans. Then look at credit cost and the CASA ratio. Use ROE last. Leave out debt to equity and net bad loans.');
+    const said = r.answer.sections.flatMap((s) => s.blocks.map((b) => b.text)).join('\n');
+    assert.match(said, /credit cost .*0\.7%/i);
+    assert.match(said, /CASA ratio .*38\.5%/);
+    assert.ok(!/net bad loans/i.test(said), 'told to leave it out');
+    assert.match(r.answer.gaps.join('\n'), /guide.*ROE/i);
+    assert.equal(said.match(/gross bad loans/gi)?.length, 1, 'nothing is said twice');
+    assert.equal(r.outcome, 'VERIFIED');
+  });
+  it('has the direction said in words when it asks for that', async () => {
+    const r = await run('Start with gross bad loans. Always say in words whether credit cost went up or down.');
+    assert.match(JSON.stringify(r.answer.sections), /credit cost rose to 0\.7%[^"]*from 0\.6%/i);
+    // A figure alone does not answer it.
+    const half = { ...short, sections: [{ title: 'Returns', blocks: [...short.sections[0].blocks, { text: 'Credit cost was 0.7%.', citationIds: ['f3'] }] }] };
+    const both: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: BANK.id, metricKeys: ['gross_npa', 'credit_cost'], periods: 2 } }] };
+    const again = await start([both, { json: half }], { instruments: [BANK], question: 'Are its bad loans rising?', lens: lens('Always say in words whether credit cost went up or down.') }).result;
+    assert.match(JSON.stringify(again.answer.sections), /credit cost rose to 0\.7%/i);
+  });
+  it('says so when it asks for the words of a report and we have none', async () => {
+    const nbfc: Reply = { tools: [{ name: 'getFacts', input: { instrumentId: NBFC.id, metricKeys: ['gross_npa'], periods: 1 } }] };
+    const r = await start([nbfc, { json: answer([{ text: 'Gross bad loans were 3.4%.', citationIds: ['f1'] }], { headline: 'Gross bad loans were 3.4%.' }) }], { instruments: [NBFC], question: 'How are its loans?', lens: lens('Look at gross bad loans. If a report we hold talks about large borrowers, quote it with its source.') }).result;
+    assert.match(r.answer.gaps.join('\n'), /guide.*report.*Example Finance/i);
   });
 });

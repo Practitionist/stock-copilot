@@ -6,6 +6,7 @@ import { retiredGuide, type AskInput, type AskState, type Problem } from './ask-
 import { request } from './http';
 import { AnswerMessageView } from './message';
 import { ProgressSteps } from './progress';
+import { questionOf } from './thread-order';
 
 /** Only full reports have a plan. */
 const PlanCard = dynamic(() => import('@/features/boards/plan/plan-card').then((m) => m.PlanCard));
@@ -54,8 +55,7 @@ export function Thread({ state: { items, running, failed }, waiting, plainWords,
             </li>
           );
         }
-        const before = items[i - 1]?.content;
-        const asked = before?.type === 'question' ? before : undefined;
+        const asked = questionOf(items, i);
         return (
           <li key={item.key}>
             {c.type === 'answer'

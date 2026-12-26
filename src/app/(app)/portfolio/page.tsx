@@ -37,7 +37,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const loading = load(user.id, p);
   return (
     <>
-      <PageHeader title="Portfolio" description="What you own, what it is worth at the last close, and whether you wrote down why. No advice on what to do with it."
+      <PageHeader title="Portfolio" description="What you own, what you paid for it, and whether you wrote down why. No advice on what to do with it."
         actions={<Suspense fallback={null}><AddAction loading={loading} /></Suspense>} />
       <Suspense fallback={<SkeletonText lines={7} label="Loading your portfolio" />}><Portfolio loading={loading} /></Suspense>
     </>

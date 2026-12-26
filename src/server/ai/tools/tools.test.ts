@@ -23,14 +23,15 @@ describe('tools', () => {
     assert.ok(!workerTools(setup().ctx).some((t) => t.name === 'draftThesis'));
   });
   it('gives what a bank owes, with deposits apart from debt, and only for lenders', async () => {
-    const base = fakeDeps(), lines = [{ periodType: 'ANNUAL', periodEnd: '2026-03-31', fiscalLabel: 'FY2026', currency: 'INR', derived: [], breaks: [], provenance: { source: 'test-fixture', sourceUrl: null, asOf: '2026-03-31', licence: 'TEST' }, values: { borrowings: 5e11, deposits: 2e12, shareholdersEquity: 4e11, totalAssets: 3.2e12 } }];
+    const base = fakeDeps(), lines = [{ periodType: 'ANNUAL', periodEnd: '2026-03-31', fiscalLabel: 'FY2026', currency: 'INR', derived: [], breaks: [], provenance: { source: 'test-fixture', sourceUrl: null, asOf: '2026-03-31', licence: 'TEST' }, values: { borrowings: 5e11, deposits: 2e12, grossAdvances: 1.8e12, shareholdersEquity: 4e11, totalAssets: 3.2e12 } }];
     const deps = fakeDeps({ market: { ...base.market, getStatementLines: async () => lines as never }, finance: { ...base.finance, calculate: () => ({ value: 12.5, unit: 'percent', label: 'Share', formulaVersion: 'percentage_share@1' }) } });
     const { ctx, run } = setup({}, deps);
     const text = await run('getFunding', { instrumentId: BANK.id });
     assert.match(text, /Borrowings, year to 31 March 2026 \| ₹50,000 crore/);
     assert.match(text, /Deposits, year to 31 March 2026 \| ₹2,00,000 crore/);
+    assert.match(text, /Total loans, year to 31 March 2026 \| ₹1,80,000 crore/);
     assert.match(text, /not debt/);
-    assert.deepEqual([...ctx.ledger.facts.values()].map((f) => f.metricKeys), [['x:debt'], ['x:deposits'], ['x:equity_to_assets']]);
+    assert.deepEqual([...ctx.ledger.facts.values()].map((f) => f.metricKeys), [['x:debt'], ['x:deposits'], ['x:equity_to_assets'], ['x:loans']]);
     assert.match(await run('getFunding', { instrumentId: EXAMPLE.id }), /only for banks/);
   });
   it('remembers that a funding figure was looked up and is not there, and checks the way the others moved', async () => {

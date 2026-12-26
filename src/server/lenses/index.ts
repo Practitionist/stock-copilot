@@ -20,7 +20,7 @@ export const activateSchema = z.object({ reason: z.string().trim().min(3).max(30
 export interface EvalReport { lintVersion: string; findings: LintFinding[]; live: LiveReport | null; liveNote: string | null; testedAt: string }
 export interface LensVersionView { id: string; version: number; body: string; note: string | null; status: LensVersion['status']; evalReport: EvalReport | null; createdBy: string; createdAt: string; active: boolean }
 export interface LensSummary { id: string; slug: string; title: string; description: string; activeVersion: number | null; latestVersion: number; latestStatus: LensVersion['status'] | null; updatedAt: string }
-export interface LensDetail extends LensSummary { versions: LensVersionView[]; history: { action: string; actorId: string | null; reason: string | null; at: string }[] }
+export interface LensDetail extends LensSummary { /** Test questions that use it. */ testQuestions: number; versions: LensVersionView[]; history: { action: string; actorId: string | null; reason: string | null; at: string }[] }
 
 const audit = (tx: Tx, actorId: string, action: string, lensId: string, meta: Prisma.InputJsonObject, reason?: string) =>
   tx.auditLog.create({ data: { actorId, action, target: `lens:${lensId}`, reason, meta, requestId: requestContext.getStore()?.requestId } });
@@ -42,11 +42,11 @@ export async function listLensesForAdmin(): Promise<LensSummary[]> {
 }
 
 export async function getLensForAdmin(id: string): Promise<LensDetail> {
-  const l = await db.lens.findUnique({ where: { id }, include: { versions: { orderBy: { version: 'desc' } } } });
+  const l = await db.lens.findUnique({ where: { id }, include: { versions: { orderBy: { version: 'desc' } }, _count: { select: { tests: true } } } });
   if (!l) throw missing();
   const history = await db.auditLog.findMany({ where: { target: `lens:${id}` }, orderBy: { createdAt: 'desc' }, take: 50 });
   return {
-    ...summary(l),
+    ...summary(l), testQuestions: l._count.tests,
     versions: l.versions.map((v) => ({ id: v.id, version: v.version, body: v.body, note: v.note, status: v.status, evalReport: v.evalReport as unknown as EvalReport | null, createdBy: v.createdBy, createdAt: v.createdAt.toISOString(), active: v.id === l.activeVersionId })),
     history: history.map((h) => ({ action: h.action, actorId: h.actorId, reason: h.reason, at: h.createdAt.toISOString() })),
   };
@@ -134,4 +134,18 @@ export async function deactivateLens(actorId: string, lensId: string, reason: st
     await audit(tx, actorId, 'lens.deactivated', lensId, {}, reason);
   });
   return getLensForAdmin(lensId);
+}
+
+/** For good, with every version. A live guide is taken offline first, so nothing that customers can choose ever vanishes. Its test questions stay, without a guide. */
+export async function deleteLens(actorId: string, lensId: string): Promise<{ deleted: true }> {
+  await db.$transaction(async (tx) => {
+    const [locked] = await tx.$queryRaw<{ active: string | null }[]>`SELECT active_version_id AS active FROM lenses WHERE id = ${lensId} FOR UPDATE`;
+    if (!locked) throw missing();
+    if (locked.active) throw new AppError('CONFLICT', 'This guide is live. Take it offline first.');
+    const { title, slug, versions, updatedAt } = await tx.lens.findUniqueOrThrow({ where: { id: lensId }, include: { versions: { select: { status: true } } } });
+    if (versions.some((v) => v.status === 'TESTING') && Date.now() - updatedAt.getTime() < 10 * 60_000) throw new AppError('CONFLICT', 'A version of this guide is being checked right now. Try again in a minute.');
+    await tx.lens.delete({ where: { id: lensId } });
+    await audit(tx, actorId, 'lens.deleted', lensId, { title, slug, versions: versions.length });
+  });
+  return { deleted: true };
 }

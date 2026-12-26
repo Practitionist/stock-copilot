@@ -60,6 +60,7 @@ test('a guide cannot go live until it passes its check', async ({ page }) => {
   await expect(live).toBeEnabled();
   await live.click();
   await expect(page.getByText('Version 2 is live. Customers can choose it.')).toBeVisible();
+  await expect(page.getByText('This guide is live, so it cannot be deleted.')).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Change log' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Change log' })).toBeVisible();
@@ -95,7 +96,7 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await expect(question).toHaveValue(new RegExp(`^${sample.ask}`));
   await expect(page.getByLabel('A good answer must cover')).toHaveValue(/^A good answer: \D+$/);
   const figures = page.getByText(/^Our own figures for /).locator('..');
-  await expect(figures).toContainText(/\d.* \(year to 31 March/);
+  await expect(figures).toContainText(/\d%?\s*(?:days)?\s*year to 31 March \d{4}/);
   await expect(page.getByRole('combobox', { name: /Guide/ }).locator('option:checked')).toHaveText(sample.title);
   await accessible(page);
   // The question is saved about the company in the box, or not at all. Left without a choice, the box puts the name back.
@@ -111,6 +112,11 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Save question' }).click();
   await expect(page.getByText('Choose a company from the list.')).toBeVisible();
+  // A company we know by name only is no dead end that shows itself after the question was asked.
+  await company.fill('State Bank');
+  await page.getByRole('option', { name: /State Bank of India/ }).click();
+  await expect(page.getByText('We have no figures for State Bank of India yet.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'add its annual report' })).toHaveAttribute('href', '/documents?company=NSE%3ASBIN');
   await company.fill(sample.company);
   await page.getByRole('option', { name: new RegExp(sample.company) }).first().click();
   await expect(figures).toBeVisible();
@@ -118,7 +124,7 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await page.getByRole('button', { name: 'Save question' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /My own words\.$/ })).toBeVisible();
   await expect(page.getByText('Not run yet.')).toBeVisible();
-  await expect(figures).toContainText(/\d.* \(year to 31 March/);
+  await expect(figures).toContainText(/\d%?\s*(?:days)?\s*year to 31 March \d{4}/);
   await page.getByRole('button', { name: 'Delete this question' }).click();
   await page.getByRole('button', { name: 'Confirm delete' }).click();
   await expect(page).toHaveURL(/\/admin\/test-questions$/);
@@ -128,4 +134,14 @@ test('a guide and a test question can start from a sample', async ({ page }, { p
   await expect(listed.getByRole('button')).toHaveCount(0);
   await listed.getByRole('link', { name: /^Open it/ }).click();
   await expect(page.getByRole('button', { name: /^View version/ })).toHaveCount(1);
+
+  // A draft that is not wanted goes for good, after a second question. The sample is then offered again.
+  await page.getByRole('button', { name: 'Delete this guide' }).click();
+  await expect(page.getByText('this cannot be undone')).toBeVisible();
+  await accessible(page);
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await page.getByRole('button', { name: 'Delete this guide' }).click();
+  await page.getByRole('button', { name: 'Yes, delete it' }).click();
+  await expect(page).toHaveURL(/\/admin\/lenses$/);
+  await expect(listed.getByRole('button', { name: /^Use this sample/ })).toBeVisible();
 });

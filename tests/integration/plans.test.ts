@@ -9,6 +9,7 @@ import { billingService } from '@/server/billing';
 import { createAiService } from '@/server/ai/service';
 import { throttleFreeDeep } from '@/server/ai/throttle';
 import { AppError } from '@/server/lib/errors';
+import { getBoardOfConversation } from '@/server/boards';
 import { db } from '@/server/db';
 import * as planRoute from '@/app/api/copilot/plans/[id]/route';
 
@@ -55,6 +56,26 @@ describe('a plan before a full report', () => {
     assert.ok(whatIf.message?.type === 'answer' && whatIf.message.outcome === 'BOARD_EDIT');
     const plain = await ask(p.id, deep(), { configured: false });
     assert.ok(plain.message?.type === 'answer' && plain.message.outcome === 'FACTS_ONLY');
+  });
+  it('draws the planned board when the model draws none, also when it takes the question for one about advice', async () => {
+    const report = async () => {
+      const p = await investor(), { plan } = await planned(p, { question: 'Is Example Industries healthy?' });
+      const mock = mockRuntime((_, prompt) => (/Write the memo from the findings/.test(prompt) ? { json: { ...answer.json, asksForAdvice: true } } : /tool-result|tool-call/.test(prompt) ? { json: { findings: [{ text: 'ROCE was 21.4%.', citationIds: ['f1'] }], gaps: [] } } : getRoce) as never);
+      const r = await ask(p.id, question({ question: 'start', depth: 'deep', instrumentIds: [], plan: { id: plan.planId, steps: STEPS } }), { deps: fakeDeps({ runtime: mock.runtime }) });
+      assert.ok(r.message?.type === 'answer', JSON.stringify(r.message));
+      return { gaps: r.message.answer.gaps.join('\n'), types: (await getBoardOfConversation(p.id, r.conversationId))?.board.blocks.map((b) => b.type) ?? [] };
+    };
+    // The database has no figures of this company yet. That is said, not passed over.
+    const none = await report();
+    assert.match(none.gaps, /Planned for the board but not on it.*charts over time/);
+    const about = { instrumentId: 'NSE:EXAMPLE', key: 'operating_margin', periodType: 'ANNUAL' as const };
+    const inputs = { licence: 'TEST', source: 'test-fixture', sourceUrl: null, asOf: '2026-05-10', currency: 'INR' };
+    await db.metricValue.createMany({ data: ['2025-03-31', '2026-03-31'].map((d, i) => ({ ...about, periodEnd: new Date(d), value: 14 + i, status: 'OK' as const, formulaVersion: 'operating_margin@1', inputs, isLatest: i === 1 })) });
+    try {
+      const some = await report();
+      assert.ok(some.types.includes('chart'), some.types.join());
+      assert.doesNotMatch(some.gaps, /Planned for the board/);
+    } finally { await db.metricValue.deleteMany({ where: about }); }
   });
   it('starts the work with the person’s own steps, and only then uses the allowance', async () => {
     const p = await investor();

@@ -99,6 +99,12 @@ describe('test questions', () => {
     assert.equal((await run(id)).answer?.outcome, 'VERIFIED');
   });
 
+  it('asks no model about a company we have nothing of, and says so', async () => {
+    const { id } = await write({ instrumentId: 'NSE:NODATA', question: 'Is it lending more carefully?' }), q = await run(id, () => { throw new Error('no model may be asked'); });
+    assert.equal(q.answer?.outcome, 'FACTS_ONLY');
+    assert.match(q.answer!.answer.gaps.join(' '), /We hold no accounts or reports of Nodata Mills/);
+    assert.doesNotMatch(JSON.stringify(q.answer), /here are the figures/);
+  });
   it('gives what a customer would get when AI is not set up', async () => {
     const q = await runTestQuestion(admin.id, (await write()).id, { configured: false, deps: fakeDeps() });
     assert.equal(q.answer?.outcome, 'FACTS_ONLY');
